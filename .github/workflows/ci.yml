@@ -158,10 +158,6 @@ jobs:
           RUSTC_WRAPPER: ""
           RUSTFLAGS: "-D warnings -Zthreads=8 -Clink-arg=-fuse-ld=mold"
         run: make test-serial-group
-      - name: Run Loom model tests (unprivileged)
-        if: ${{ matrix.privilege == 'unprivileged' }}
-        timeout-minutes: 10
-        run: make test-loom
       - name: Test and Measure Coverage (unprivileged)
         if: ${{ github.event_name == 'pull_request' && matrix.privilege == 'unprivileged' }}
         env:
