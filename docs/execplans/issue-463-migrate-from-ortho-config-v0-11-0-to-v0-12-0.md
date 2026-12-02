@@ -271,6 +271,12 @@ applicability-matrix and provenance expectations carried into this plan.
   pin; `range-diff` shows both branch commits replayed identically with no
   conflict, so the branch needs no source adaptation. The final gates are
   re-run on the new pin so the evidence matches the merged graph.
+- D12. Decision: mark both imported guides `-text` in `.gitattributes` rather
+  than normalizing line endings inside the checksum test. Rationale: `-text`
+  preserves the byte-for-byte import on every checkout, including Windows with
+  `core.autocrlf=true`, so the recorded SHA-256 values remain the contract.
+  Normalizing in the test would weaken that guarantee by hashing a form the
+  repository does not actually store.
 
 ## Outcomes & retrospective
 

@@ -1,8 +1,10 @@
 //! The vendored `OrthoConfig` guides stay byte-identical to the release.
 //!
 //! `docs/ortho-config-v0-12-0-provenance.md` records the SHA-256 values for
-//! the two imported documents. This test fails when either file is edited, so
-//! a local documentation fix cannot silently diverge from the pinned release.
+//! the two imported documents, and `.gitattributes` marks both paths `-text`
+//! so checkout cannot rewrite their line endings. This test fails when either
+//! file is edited, so a local documentation fix cannot silently diverge from
+//! the pinned release.
 
 use std::fmt::Write as _;
 

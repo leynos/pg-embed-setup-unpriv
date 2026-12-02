@@ -1,0 +1,5 @@
+# The OrthoConfig guides are imported byte-for-byte from the release tag and
+# their SHA-256 values are checked by tests/ortho_config_docs.rs. Disable text
+# conversion so a checkout never rewrites their line endings.
+docs/ortho-config-users-guide.md -text
+docs/ortho-config-v0-12-0-migration-guide.md -text

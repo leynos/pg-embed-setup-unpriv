@@ -28,7 +28,10 @@ git ls-remote https://github.com/leynos/ortho-config.git \
 
 The printed tag object and peeled commit match the values above. The import was
 verified with `sha256sum` against the checksums published for the migration,
-and with `cmp` against fresh downloads from the immutable commit.
+and with `cmp` against fresh downloads from the immutable commit. A
+`.gitattributes` entry marks both paths `-text`, so Git never converts their
+line endings on checkout and the recorded digests hold on every supported
+platform.
 
 ## Retained history
 
