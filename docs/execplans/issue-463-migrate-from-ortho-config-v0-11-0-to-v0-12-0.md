@@ -160,7 +160,11 @@ applicability-matrix and provenance expectations carried into this plan.
   PR CI passed MSRV, Linux root and unprivileged, Binstall, selftest,
   CodeScene, and Gecko; the Windows lane caught the test-only path-spelling
   assertion, now fixed and revalidated locally.
-- [ ] `EP-M4` Final CI re-run on the corrected head.
+- [x] (2026-12-02 22:05Z) `EP-M4` complete: CodeRabbit reported zero
+  findings, draft PR #465 is open, and all CI lanes passed on the corrected head
+  `43cb8eb` (MSRV, Linux root and unprivileged, macOS, Windows, Binstall,
+  selftest, CodeScene, Gecko). The macOS test job was cancelled once while
+  queued without a runner; the failed-job re-run passed.
 
 ## Surprises & discoveries
 
@@ -207,6 +211,11 @@ applicability-matrix and provenance expectations carried into this plan.
   comparing the full path was checkout-specific. Evidence:
   `/tmp/windows-fail-issue-463.log`. Impact: the test now asserts that the
   error names the selected file, which is stable across path spellings.
+- Observation: the first macOS CI job on the corrected head was cancelled
+  after 25 minutes without ever receiving a runner; no newer run superseded it.
+  Evidence: job `143799069249` has `runner_id: 0` and no steps. Impact:
+  re-running the failed jobs passed, and the cancellation was infrastructure,
+  not a test result.
 
 ## Decision log
 
@@ -290,10 +299,25 @@ applicability-matrix and provenance expectations carried into this plan.
 
 ## Outcomes & retrospective
 
-To be completed at `EP-M4`. The planned outcome is a focused dependency
-migration whose observable deltas are the fail-closed explicit selector, the
-scalar/object environment-key conflict diagnostic, and the 64-file `extends`
-bound, with regression coverage and a provenance record.
+The migration is complete on the rebased head `43cb8eb`. OrthoConfig 0.12.0 is
+the only resolved version; the application's configuration names, CLI help
+snapshot, zero-configuration fallback, and argument isolation are unchanged.
+The observable deltas are the three the release documents: a non-empty
+`PG_CONFIG_PATH` fails closed, scalar/object environment overlaps are
+configuration errors, and `extends` chains are bounded at 64 files. Each has
+regression coverage that failed on 0.11.0 and passed on 0.12.0.
+
+The full local gates passed on the rebased `nightly-2026-12-02` pin
+(`rustc 1.102.0-nightly (852931e6d 2026-12-01)`) and on the declared MSRV
+`1.94.1`. The nextest inventory grew by exactly the 14 new tests; doctests and
+the Python suites are unchanged. Local CodeRabbit reported zero findings, and
+all CI lanes passed on the final head.
+
+Lessons: split new discovery contracts into their own test file to keep
+`zero_config_load.rs` under the 400-line limit and make the red phase
+unambiguous. Vendored upstream docs need an adjacent navigation index and a
+`.gitattributes` `-text` pin from the start. Assert on a stable file name, not
+a full path, when a third-party error may canonicalize it.
 
 ## Context and orientation
 
@@ -702,6 +726,18 @@ doctests:              123 passed, 16 ignored
 
 The pre-rebase gate run at `ea4c72e` on `nightly-2026-11-30` produced the same
 test inventory; the rebase changed only the inherited compiler pin.
+
+Pull-request CI on `43cb8eb`:
+
+```plaintext
+pass  Build at the declared rust-version (MSRV)
+pass  Linux Build and Test (root)
+pass  Linux Build and Test (unprivileged)
+pass  Test (x86_64-pc-windows-msvc)
+pass  Test (aarch64-apple-darwin)  [failed-job re-run after a queued cancel]
+pass  Binstall (linux, windows, macos)
+pass  selftest, CodeScene Code Health Review, Gecko Security Review
+```
 
 ## Idempotence and recovery
 
