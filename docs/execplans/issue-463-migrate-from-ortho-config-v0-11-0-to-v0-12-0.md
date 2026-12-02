@@ -362,7 +362,7 @@ Trace links:
 ```plaintext
 REQ-docs-provenance      -> EP-M1 -> docs/ortho-config-v0-12-0-provenance.md + sha256sum
 REQ-version-alignment    -> EP-M2 -> Cargo.lock ortho packages at 0.12.0 + cargo tree -i
-REQ-selector-fail-closed -> EP-M2 -> tests/zero_config_load.rs selector cases
+REQ-selector-fail-closed -> EP-M2 -> tests/config_discovery.rs selector cases
 REQ-behaviour-preservation -> EP-M3 -> existing zero-config/CLI tests + gates
 REQ-applicability        -> EP-M3 -> migration matrix in this plan and CHANGELOG
 REQ-gates                -> EP-M4 -> scrutineer gate log and msrv result
@@ -419,18 +419,21 @@ surface as load errors even when another candidate is available.
   a security boundary is best expressed as a named regression test; a generated
   input space adds no value. Domain: an empty temporary directory and an
   environment containing only discovery locations. Artefact:
-  `tests/zero_config_load.rs`. Evidence:
-  `cargo nextest run --test zero_config_load` passes; the child process test
-  proves the process-backed path. Non-vacuity: the isolated environment is
-  asserted non-empty only for discovery variables, and a separate case supplies
-  `PG_PORT` to prove the same loader reads injected values.
+  `tests/zero_config_load.rs` and the direct-loader case in
+  `tests/config_discovery.rs`. Evidence:
+  `cargo nextest run --test zero_config_load` and
+  `cargo nextest run --test config_discovery generated_loader_defaults` pass;
+  the child process test proves the process-backed path. Non-vacuity: the
+  isolated environment is asserted non-empty only for discovery variables, and
+  a separate case supplies `PG_PORT` to prove the same loader reads injected
+  values.
 - Obligation: `INV-selector-required`, `INV-selector-empty`, and the positive
   control for a valid selector. Method: parameterized `rstest` table over
   missing, malformed, and unreadable (directory) selector targets, plus an
   empty-selector case and a valid-selector case. Rationale: a finite set of
   normative discovery outcomes; a property test would restate the same table.
   Domain: `BrokenSelector::{Missing, Malformed, Directory}` and
-  `Selector::Empty | Valid`. Artefact: `tests/zero_config_load.rs`. Evidence:
+  `Selector::Empty | Valid`. Artefact: `tests/config_discovery.rs`. Evidence:
   the broken cases fail on 0.11.0 and pass on 0.12.0; the empty and valid cases
   pass on both. Non-vacuity: the valid-selector case proves the selector is
   read; the empty-selector case proves the failure is specifically about
@@ -449,15 +452,17 @@ surface as load errors even when another candidate is available.
   Method: named tests for malformed TOML (existing), invalid `PG_PORT` (new),
   and a directory used as a selected file (new). Rationale: each is a distinct
   error class the empty-source fallback must not swallow. Domain: one malformed
-  input per class. Artefact: `tests/zero_config_load.rs`. Evidence: each returns
-  `Err`, and the report names the offending file where applicable.
-  Non-vacuity: each test asserts the error text, not merely `is_err`.
+  input per class. Artefact: `tests/zero_config_load.rs` for the existing
+  malformed file, plus `tests/config_discovery.rs` for the new typed-value and
+  directory cases. Evidence: each returns `Err`, and the report names the
+  offending file where applicable. Non-vacuity: each test asserts the error
+  text, not merely `is_err`.
 - Obligation: `INV-extends-bound`.
   Method: a parameterized boundary test that generates 64 and 65 files in one
   `extends` chain, with a port value in the deepest file. Rationale: the bound
   is a normative integer boundary, so 64 (accepted) and 65 (rejected) are the
   two cases that matter. Domain: exactly at and one over `MAX_EXTENDS_DEPTH`.
-  Artefact: `tests/zero_config_load.rs`. Evidence: the 64-file chain returns
+  Artefact: `tests/config_discovery.rs`. Evidence: the 64-file chain returns
   the deepest port; the 65-file chain returns
   `extends chain exceeds the maximum depth of 64 files`. Non-vacuity: the
   deepest file carries a distinct value, so a silently truncated chain would
@@ -542,7 +547,7 @@ the files are identical to the scratch copies (`cmp`).
 
 ### `EP-M2` Red selector test, then dependency bump
 
-Add the fail-closed selector cases to `tests/zero_config_load.rs` while the
+Add the fail-closed selector cases to `tests/config_discovery.rs` while the
 manifest still says 0.11.0. Run the focused test and record the expected
 failure: 0.11.0 falls back to the valid `.pg.toml` and returns `Ok`, so the
 test fails with the "expected a failure" message. Then change the requirement to
@@ -616,11 +621,14 @@ EP-M1:
   cmp /tmp/ortho-config-v0.12.0-import/v0-12-0-migration-guide.md docs/ortho-config-v0-12-0-migration-guide.md
 
 EP-M2 red:
-  cargo nextest run --test zero_config_load invalid_explicit_selector
+  cargo nextest run --test config_discovery broken_explicit_selector
   -> expected failure on ortho_config 0.11.0
+  cargo nextest run --test zero_config_load
+  -> expected green control for the pre-existing zero-source cases
 
 EP-M2 green:
   cargo update -p ortho_config --precise 0.12.0
+  cargo nextest run --test config_discovery
   cargo nextest run --test zero_config_load
   cargo tree -i ortho_config@0.12.0
   cargo tree -i ortho_config_macros@0.12.0
@@ -628,6 +636,8 @@ EP-M2 green:
 
 EP-M3:
   cargo nextest run --test config_precedence
+  cargo nextest run --test config_discovery
+  cargo nextest run --test ortho_config_docs
   cargo nextest run --test zero_config_load
 
 EP-M4:
