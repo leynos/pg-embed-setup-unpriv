@@ -104,12 +104,20 @@ fn broken_explicit_selector_fails_despite_a_valid_automatic_candidate(
         )),
         Err(err) => {
             let report = format!("{err:?}");
-            let path = selector.display().to_string();
-            if report.contains(&path) {
+            // The malformed-file error reports the canonicalized path, which
+            // on Windows expands the 8.3 short temp directory name. Compare
+            // the selected file name so the assertion is stable across path
+            // spellings while still proving the error names the selection.
+            let selected = selector
+                .file_name()
+                .expect("the selected path has a file name")
+                .to_string_lossy();
+            if report.contains(selected.as_ref()) {
                 Ok(())
             } else {
                 Err(eyre!(
-                    "the error does not name the selected path {path}: {report}"
+                    "the error does not name the selected path {}: {report}",
+                    selector.display()
                 ))
             }
         }

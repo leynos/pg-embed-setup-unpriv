@@ -156,7 +156,11 @@ applicability-matrix and provenance expectations carried into this plan.
   982/8 nextest, doctests 123/16, UI), typecheck, nixie, msrv (rustc 1.94.1),
   test-scripts (310 + 8), and workflow contracts. The rebased branch was
   force-pushed with lease.
-- [ ] `EP-M4` CodeRabbit review and CI monitoring.
+- [x] (2026-12-02 21:10Z) CodeRabbit reported zero findings on `bf63350`.
+  PR CI passed MSRV, Linux root and unprivileged, Binstall, selftest,
+  CodeScene, and Gecko; the Windows lane caught the test-only path-spelling
+  assertion, now fixed and revalidated locally.
+- [ ] `EP-M4` Final CI re-run on the corrected head.
 
 ## Surprises & discoveries
 
@@ -197,6 +201,12 @@ applicability-matrix and provenance expectations carried into this plan.
   reports exactly those five failures and five passing controls. Impact: the
   migration guide's discovery, nested-environment, and `extends` rows are all
   observable in this consumer, and the regression set covers each one.
+- Observation: the Windows CI lane failed only the malformed-selector
+  assertion. OrthoConfig reports the canonicalized path, which on Windows
+  expands the 8.3 short temp directory name (`RUNNER~1` to `runneradmin`), so
+  comparing the full path was checkout-specific. Evidence:
+  `/tmp/windows-fail-issue-463.log`. Impact: the test now asserts that the
+  error names the selected file, which is stable across path spellings.
 
 ## Decision log
 
