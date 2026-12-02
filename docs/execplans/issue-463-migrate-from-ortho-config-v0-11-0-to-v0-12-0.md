@@ -131,8 +131,9 @@ applicability-matrix and provenance expectations carried into this plan.
   during test compilation; the resumed `make test` completed green and is the
   canonical baseline.
 - [x] (2026-12-02 15:50Z) `EP-M1` Documentation imported and committed as
-  `6e6b37c`; docs-only `check-fmt`/`markdownlint` passed, CodeRabbit reported
-  zero findings after the index and alias were added.
+  `aaeeb22` (rebased from `6e6b37c`); docs-only `check-fmt`/`markdownlint`
+  passed, CodeRabbit reported zero findings after the index and alias were
+  added.
 - [x] (2026-12-02 16:35Z) `EP-M2` Red phase on 0.11.0 failed exactly five
   cases (three broken selectors, scalar/object conflict, over-limit extends)
   while five controls passed; after the 0.12.0 bump all 10 discovery cases, 3
