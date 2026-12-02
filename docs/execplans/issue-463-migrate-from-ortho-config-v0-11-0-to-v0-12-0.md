@@ -145,7 +145,12 @@ applicability-matrix and provenance expectations carried into this plan.
   `make nixie`, and `make msrv` (rustc 1.94.1). Nextest reports 1,274 passed
   with 22 skipped and 982 passed with 8 skipped; doctests 123 passed with 16
   ignored; Python 310 + 8 passed; Whitaker reports zero diagnostics.
-- [ ] `EP-M4` CodeRabbit review, push, draft PR, and CI monitoring.
+- [x] (2026-12-02 20:08Z) Rebasing onto `origin/main` `57bea44` (the
+  nightly-2026-12-02 bump) replayed both commits identically; `range-diff`
+  reports `=` for both. The active compiler is now
+  `rustc 1.102.0-nightly (852931e6d 2026-12-01)`, and the gates are re-run on
+  that pin.
+- [ ] `EP-M4` CodeRabbit review, force push, and CI monitoring.
 
 ## Surprises & discoveries
 
@@ -254,6 +259,12 @@ applicability-matrix and provenance expectations carried into this plan.
   package's documents. An adjacent index gives readers a working navigation
   route and states the test scope without duplicating the guide bytes.
   Date/Author: 2026-12-02, implementation agent (after CodeRabbit review).
+- D11. Decision: inherit main's `rust-toolchain` bump to
+  `nightly-2026-12-02` during the rebase rather than pinning the branch back to
+  `nightly-2026-11-30`. Rationale: main's only new commit changes the compiler
+  pin; `range-diff` shows both branch commits replayed identically with no
+  conflict, so the branch needs no source adaptation. The final gates are
+  re-run on the new pin so the evidence matches the merged graph.
 
 ## Outcomes & retrospective
 
@@ -269,10 +280,13 @@ The inspected base revision is `b01477372bfcebbada467d48433ae71b806ba77f` on
 `/home/leynos/.lody/repos/github---leynos---pg-embed-setup-unpriv/worktrees/d844ed25-cf00-40cc-abb1-1798c3306741`.
 
 The baseline compiler is `rustc 1.102.0-nightly (2be539647 2026-11-29)` with
-`cargo 1.102.0-nightly (39eba940b 2026-11-27)` from the pinned
-`nightly-2026-11-30` toolchain, on `x86_64-unknown-linux-gnu`. The lockfile
-resolves `ortho_config`, `ortho_config_macros`, and `ortho_l10n` at 0.11.0. The
-green baseline is recorded in `/tmp/make-all-baseline-issue-463.out` and
+`cargo 1.102.0-nightly (39eba940b 2026-11-27)` from the then-pinned
+`nightly-2026-11-30` toolchain, on `x86_64-unknown-linux-gnu`. After the rebase
+onto `57bea44`, the active pin is `nightly-2026-12-02`, which reports
+`rustc 1.102.0-nightly (852931e6d 2026-12-01)`; the final gates run on that
+pin. The lockfile resolves `ortho_config`, `ortho_config_macros`, and
+`ortho_l10n` at 0.11.0. The green baseline is recorded in
+`/tmp/make-all-baseline-issue-463.out` and
 `/tmp/make-test-baseline-issue-463.out`: 1,260 nextest cases passed with 22
 skipped under all features, 968 passed with 8 skipped under
 `--no-default-features --features dev-worker`, the `ui` trybuild target passed,
@@ -732,3 +746,6 @@ added. The test-only `MapEnv` type remains reachable through the facade.
   navigation index, the red/green evidence, the applicability matrix updates
   for scalar/object conflicts and the `extends` bound, and the targeted
   lockfile graph evidence.
+- 2026-12-02: Rebased onto `origin/main` `57bea44`, inheriting the
+  `nightly-2026-12-02` toolchain bump. Both commits replayed identically; the
+  final gate evidence is refreshed on the new compiler pin.
