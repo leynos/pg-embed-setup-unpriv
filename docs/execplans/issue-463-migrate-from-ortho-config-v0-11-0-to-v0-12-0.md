@@ -130,11 +130,22 @@ applicability-matrix and provenance expectations carried into this plan.
   first `make all` attempt was stopped by the harness's 2-hour background cap
   during test compilation; the resumed `make test` completed green and is the
   canonical baseline.
-- [ ] `EP-M1` Import documentation and provenance record.
-- [ ] `EP-M2` Red selector test on 0.11.0, then dependency bump and green.
-- [ ] `EP-M3` Precedence and error-classification regression coverage,
-  CHANGELOG, and applicability matrix.
-- [ ] `EP-M4` Full gates, CodeRabbit, push, draft PR.
+- [x] (2026-12-02 15:50Z) `EP-M1` Documentation imported and committed as
+  `6e6b37c`; docs-only `check-fmt`/`markdownlint` passed, CodeRabbit reported
+  zero findings after the index and alias were added.
+- [x] (2026-12-02 16:35Z) `EP-M2` Red phase on 0.11.0 failed exactly five
+  cases (three broken selectors, scalar/object conflict, over-limit extends)
+  while five controls passed; after the 0.12.0 bump all 10 discovery cases, 3
+  precedence cases, the integrity test, and the 7 zero-config cases pass. The
+  lockfile diff is three version-and-checksum changes with 110 dependencies
+  unchanged.
+- [x] (2026-12-02 18:57Z) `EP-M3` Precedence, error-classification, and
+  `extends` boundary coverage added; CHANGELOG and the applicability matrix
+  updated. The full gate is green: `make all` (413 s), `make typecheck`,
+  `make nixie`, and `make msrv` (rustc 1.94.1). Nextest reports 1,274 passed
+  with 22 skipped and 982 passed with 8 skipped; doctests 123 passed with 16
+  ignored; Python 310 + 8 passed; Whitaker reports zero diagnostics.
+- [ ] `EP-M4` CodeRabbit review, push, draft PR, and CI monitoring.
 
 ## Surprises & discoveries
 
@@ -148,8 +159,9 @@ applicability-matrix and provenance expectations carried into this plan.
   `load_from_iter_with_env`; no subcommand merging, localizers, metadata
   literals, generated docs, or Fluent catalogues exist. Evidence:
   repository-wide `rg` for the corresponding symbols. Impact: most
-  migration-guide rows are inapplicable; the discovery row is the only one that
-  changes observable behaviour here.
+  migration-guide rows are inapplicable; the discovery, nested-environment
+  conflict, and `extends`-bound rows are the ones that can change a downstream
+  load result.
 - Observation: `make all` regenerates `typos.toml` but left the tree clean.
   Evidence: `git status --short` after the baseline spelling step. Impact: no
   unrelated generated-file commit is needed.
@@ -160,6 +172,20 @@ applicability-matrix and provenance expectations carried into this plan.
   `/tmp/make-test-baseline-issue-463.out` reports the complete green run.
   Impact: long gates need resumable runs; the nine gates that passed before the
   stop remain valid because HEAD and the tree were unchanged.
+- Observation: CodeRabbit initially reviewed the byte-for-byte guides as
+  locally authored documents, repeatedly requesting rewritten links and an
+  executable-example harness. Adding an adjacent index
+  (`docs/ortho-config-docs.md`), the migration-guide alias, and the navigable
+  link table cleared the review to zero findings without editing the imported
+  bytes. Evidence: `/tmp/coderabbit-docs-issue-463-r1.out` through `r4.out`.
+  Impact: future vendored-document imports should add the adjacent index up
+  front.
+- Observation: 0.11.0 silently fell back for all three broken explicit
+  selectors, accepted the scalar/object environment overlap, and loaded the
+  65-file `extends` chain. Evidence: `/tmp/red-config-discovery-issue-463.out`
+  reports exactly those five failures and five passing controls. Impact: the
+  migration guide's discovery, nested-environment, and `extends` rows are all
+  observable in this consumer, and the regression set covers each one.
 
 ## Decision log
 
@@ -607,6 +633,24 @@ Logs are written with `tee` under `/tmp` using
   adds the selector/error, precedence, `extends` boundary, and
   documentation-integrity tests; any other difference must be explained.
 
+Final gate evidence at 2026-12-02 18:57Z:
+
+```plaintext
+make all         exit 0, 413 s; check-fmt, spelling, markdownlint,
+                 interrogate, rustdoc, clippy, Whitaker (0 diagnostics),
+                 yamllint, actionlint, test, test-scripts,
+                 test-workflow-contracts all passed
+make typecheck   exit 0
+make nixie       exit 0, all diagrams validated
+make msrv        exit 0, rustc 1.94.1, "builds at the declared rust-version 1.94"
+
+nextest all features: 1274 run, 1274 passed, 22 skipped
+nextest dev-worker:    982 run,  982 passed,  8 skipped
+ui trybuild:           1 passed (7 fixtures)
+doctests:              123 passed, 16 ignored
+test-scripts:          310 passed; 8 doctests passed
+```
+
 ## Idempotence and recovery
 
 Every step is re-runnable. The import can be repeated from the verified scratch
@@ -643,6 +687,33 @@ test-scripts:          310 passed; 8 doctests passed
 test-workflow-contracts: pass, no findings
 ```
 
+Red/green evidence for the dependency bump:
+
+```plaintext
+Red on ortho_config 0.11.0 (/tmp/red-config-discovery-issue-463.out):
+  10 tests run: 5 passed, 5 failed
+  FAIL broken_explicit_selector...::{missing, malformed, unreadable_directory}
+  FAIL scalar_and_object_environment_paths_conflict
+  FAIL extends_chain_respects_the_depth_limit::case_2_over_the_limit
+  PASS empty_explicit_selector_selects_nothing
+  PASS valid_explicit_selector_loads_the_selected_file
+  PASS invalid_typed_environment_value_fails
+  PASS generated_loader_defaults_when_every_source_is_blank
+  PASS extends_chain_respects_the_depth_limit::case_1_at_the_limit
+
+Green on ortho_config 0.12.0:
+  config_discovery    10 run, 10 passed
+  config_precedence    3 run,  3 passed
+  ortho_config_docs    1 run,  1 passed
+  zero_config_load     7 run,  7 passed
+
+Lockfile:
+  ortho_config         0.11.0 -> 0.12.0
+  ortho_config_macros  0.11.0 -> 0.12.0
+  ortho_l10n           0.11.0 -> 0.12.0
+  110 dependencies unchanged behind latest
+```
+
 ## Interfaces and dependencies
 
 No new public interface is planned. `PgEnvCfg` keeps its fields and inherent
@@ -657,3 +728,7 @@ added. The test-only `MapEnv` type remains reachable through the facade.
 - 2026-12-02: Initial draft and baseline start. Records the documentation
   import decision, the expected version-only bump, and the fail-closed selector
   regression plan.
+- 2026-12-02: `EP-M1` and `EP-M2` completed. Adds the CodeRabbit-driven
+  navigation index, the red/green evidence, the applicability matrix updates
+  for scalar/object conflicts and the `extends` bound, and the targeted
+  lockfile graph evidence.
