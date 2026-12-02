@@ -151,7 +151,12 @@ applicability-matrix and provenance expectations carried into this plan.
   reports `=` for both. The active compiler is now
   `rustc 1.102.0-nightly (852931e6d 2026-12-01)`, and the gates are re-run on
   that pin.
-- [ ] `EP-M4` CodeRabbit review, force push, and CI monitoring.
+- [x] (2026-12-02 20:20Z) Rebased gates green at `4317212`: check-fmt,
+  markdownlint/spelling, lint (Whitaker 0 diagnostics), test (1,274/22 and
+  982/8 nextest, doctests 123/16, UI), typecheck, nixie, msrv (rustc 1.94.1),
+  test-scripts (310 + 8), and workflow contracts. The rebased branch was
+  force-pushed with lease.
+- [ ] `EP-M4` CodeRabbit review and CI monitoring.
 
 ## Surprises & discoveries
 
@@ -648,23 +653,29 @@ Logs are written with `tee` under `/tmp` using
   adds the selector/error, precedence, `extends` boundary, and
   documentation-integrity tests; any other difference must be explained.
 
-Final gate evidence at 2026-12-02 18:57Z:
+Final gate evidence after the rebase, at HEAD `4317212` with
+`rustc 1.102.0-nightly (852931e6d 2026-12-01)`:
 
 ```plaintext
-make all         exit 0, 413 s; check-fmt, spelling, markdownlint,
-                 interrogate, rustdoc, clippy, Whitaker (0 diagnostics),
-                 yamllint, actionlint, test, test-scripts,
-                 test-workflow-contracts all passed
+make check-fmt   exit 0, 6 s
+make markdownlint exit 0 (spelling included), 4 s
+make lint        exit 0, 956 s; interrogate, rustdoc, clippy,
+                 Whitaker (0 diagnostics), yamllint, actionlint
+make test        exit 0, 1197 s; both nextest passes, UI, doctests
 make typecheck   exit 0
 make nixie       exit 0, all diagrams validated
 make msrv        exit 0, rustc 1.94.1, "builds at the declared rust-version 1.94"
+make test-scripts exit 0; 310 passed + 8 doctests
+make test-workflow-contracts exit 0, no findings
 
 nextest all features: 1274 run, 1274 passed, 22 skipped
 nextest dev-worker:    982 run,  982 passed,  8 skipped
 ui trybuild:           1 passed (7 fixtures)
 doctests:              123 passed, 16 ignored
-test-scripts:          310 passed; 8 doctests passed
 ```
+
+The pre-rebase gate run at `ea4c72e` on `nightly-2026-11-30` produced the same
+test inventory; the rebase changed only the inherited compiler pin.
 
 ## Idempotence and recovery
 
