@@ -55,14 +55,14 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Setup Rust
-        uses: leynos/shared-actions/.github/actions/setup-rust@46fdc6895e463f3b4eb6f015cdb983ba4b4e705f
+        uses: leynos/shared-actions/.github/actions/setup-rust@89cbead6fdb41b65a9916b48b94365d77953cef1
         with:
           install-mold: 'true'
       - name: Install mdtablefix
         # `make check-fmt` runs `mdtablefix --check --git`; 0.6.0 is the
         # first release with `--check` and `--git`.
         if: ${{ matrix.privilege == 'unprivileged' }}
-        uses: leynos/shared-actions/.github/actions/install-mdtablefix@46fdc6895e463f3b4eb6f015cdb983ba4b4e705f
+        uses: leynos/shared-actions/.github/actions/install-mdtablefix@89cbead6fdb41b65a9916b48b94365d77953cef1
         with:
           version: "0.6.1"
 
@@ -105,7 +105,7 @@ jobs:
         with:
           installer-version: ${{ env.WHITAKER_INSTALLER_VERSION }}
       - name: Install the YAML lint tools
-        uses: leynos/shared-actions/.github/actions/install-yaml-lint@46fdc6895e463f3b4eb6f015cdb983ba4b4e705f
+        uses: leynos/shared-actions/.github/actions/install-yaml-lint@89cbead6fdb41b65a9916b48b94365d77953cef1
       - name: Lint
         if: ${{ matrix.privilege == 'unprivileged' }}
         run: make lint
@@ -157,7 +157,7 @@ jobs:
           # measurement, so it takes neither the parallel frontend nor the mold linker.
           # Assigning RUSTFLAGS displaces every `rustflags` table in .cargo/config.toml.
           RUSTFLAGS: -D warnings
-        uses: leynos/shared-actions/.github/actions/generate-coverage@46fdc6895e463f3b4eb6f015cdb983ba4b4e705f
+        uses: leynos/shared-actions/.github/actions/generate-coverage@89cbead6fdb41b65a9916b48b94365d77953cef1
         with:
           output-path: lcov.info
           format: lcov
@@ -230,7 +230,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Rust
-        uses: leynos/shared-actions/.github/actions/setup-rust@46fdc6895e463f3b4eb6f015cdb983ba4b4e705f
+        uses: leynos/shared-actions/.github/actions/setup-rust@89cbead6fdb41b65a9916b48b94365d77953cef1
         with:
           install-mold: 'true'
       - name: Setup uv
@@ -270,7 +270,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Rust
-        uses: leynos/shared-actions/.github/actions/setup-rust@46fdc6895e463f3b4eb6f015cdb983ba4b4e705f
+        uses: leynos/shared-actions/.github/actions/setup-rust@89cbead6fdb41b65a9916b48b94365d77953cef1
         with:
           install-mold: 'true'
       # sccache expands every dependency search path into its rustc command.
@@ -361,7 +361,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Rust
-        uses: leynos/shared-actions/.github/actions/setup-rust@46fdc6895e463f3b4eb6f015cdb983ba4b4e705f
+        uses: leynos/shared-actions/.github/actions/setup-rust@89cbead6fdb41b65a9916b48b94365d77953cef1
         with:
           install-mold: 'true'
       # See the Windows test job: sccache exceeds the command limit with the
