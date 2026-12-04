@@ -3,6 +3,31 @@
 All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Breaking changes
+
+- A non-empty `PG_CONFIG_PATH` now names a required configuration file. A
+  missing, unreadable, or malformed selection fails the load even when a valid
+  `.pg.toml` is available. An unset or empty `PG_CONFIG_PATH` still selects
+  nothing, and automatic `.pg.toml` discovery is unchanged.
+- Deeply nested environment keys under one path are merged as siblings, and a
+  path set as both a scalar and an object is now a configuration error. `PG_`
+  names split on `__`, so `PG_PORT` beside `PG_PORT__NESTED` is rejected rather
+  than silently resolved.
+- An `extends` chain in a user `.pg.toml` may name at most 64 files, counting
+  the file that starts the chain. A deeper chain fails with
+  `OrthoError::ExtendsDepthExceeded` instead of loading without a bound.
+
+See the [v0.9.0 migration guide](docs/v0-9-0-migration-guide.md) for the
+actions these changes require.
+
+### Dependency updates
+
+- The crate requires `ortho_config` 0.12.0 (it was 0.11.0), so a project that
+  pins `ortho_config` itself must move to 0.12 to share one copy. The `json5`,
+  `yaml`, and `toml` features remain enabled.
+
 ## 0.8.0
 
 This release is breaking for callers that build `TestBootstrapSettings` with a
