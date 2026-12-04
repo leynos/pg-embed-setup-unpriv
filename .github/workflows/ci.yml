@@ -217,9 +217,11 @@ jobs:
     runs-on: >-
       ${{ (github.event.pull_request.head.repo.fork
       || github.event.pull_request.user.login == 'dependabot[bot]')
-      && 'ubuntu-24.04' || 'ubicloud-standard-4' }}
+      && 'ubuntu-24.04' || 'ubicloud-standard-2' }}
     # A cold build of every target on a stable toolchain, with no coverage
-    # instrumentation, takes about five minutes.
+    # instrumentation, takes about five minutes. The job is not required and no
+    # check waits on it, so it takes the smaller shape; the warm median is 155 s
+    # on standard-4.
     timeout-minutes: 30
     permissions:
       contents: read
