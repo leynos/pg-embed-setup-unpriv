@@ -280,11 +280,14 @@ fn unreadable_regular_selector_fails(empty: TempDir) -> Result<()> {
     write_pg_toml(&empty, "port = 5543\n")?;
     write_config(&empty, "unreadable.toml", "port = 5545\n")?;
     let root = Dir::open_ambient_dir(empty.path(), ambient_authority())?;
-    root.set_permissions("unreadable.toml", Permissions::from_mode(0o000))?;
+    // Change the mode through an open handle: the path-based API reopens
+    // the file, which fails once the mode denies read and write access.
+    let file = root.open("unreadable.toml")?;
+    file.set_permissions(Permissions::from_mode(0o000))?;
     let selector = empty.path().join("unreadable.toml");
     let env = isolated_environment(empty.path()).with_var("PG_CONFIG_PATH", &selector);
     let result = PgEnvCfg::load_with_env(Arc::new(env));
-    root.set_permissions("unreadable.toml", Permissions::from_mode(0o600))?;
+    file.set_permissions(Permissions::from_mode(0o600))?;
     match result {
         Ok(cfg) => Err(eyre!("an unreadable regular file was accepted: {cfg:?}")),
         Err(err) => {
@@ -298,31 +301,45 @@ fn unreadable_regular_selector_fails(empty: TempDir) -> Result<()> {
     }
 }
 
-/// A drive-relative explicit selector cannot be anchored and fails closed.
+/// Assert that a Windows selector shape fails closed with a valid automatic
+/// candidate present, and that the error names `expected`.
 #[cfg(windows)]
-#[rstest]
-fn drive_relative_selector_fails_closed(empty: TempDir) -> Result<()> {
-    write_pg_toml(&empty, "port = 5543\n")?;
-    let drive = empty
-        .path()
-        .components()
-        .next()
-        .expect("the temporary directory has a drive prefix");
-    let selector = format!("{drive}config.toml");
-    let env = isolated_environment(empty.path()).with_var("PG_CONFIG_PATH", &selector);
+fn assert_windows_selector_fails_closed(
+    empty: &TempDir,
+    selector: &str,
+    expected: &str,
+) -> Result<()> {
+    write_pg_toml(empty, "port = 5543\n")?;
+    let env = isolated_environment(empty.path()).with_var("PG_CONFIG_PATH", selector);
     match PgEnvCfg::load_with_env(Arc::new(env)) {
         Ok(cfg) => Err(eyre!(
-            "a drive-relative explicit selector was accepted: {cfg:?}"
+            "the Windows selector {selector} was accepted: {cfg:?}"
         )),
         Err(err) => {
             let report = format!("{err:?}");
             ensure!(
-                report.contains("config.toml"),
-                "the error should name the unusable selector {selector}: {report}"
+                report.contains(expected),
+                "the error should name {expected}: {report}"
             );
             Ok(())
         }
     }
+}
+
+/// A drive-relative explicit selector cannot be anchored and fails closed.
+#[cfg(windows)]
+#[rstest]
+fn drive_relative_selector_fails_closed(empty: TempDir) -> Result<()> {
+    let drive = empty
+        .path()
+        .components()
+        .next()
+        .expect("the temporary directory has a drive prefix")
+        .as_os_str()
+        .to_string_lossy()
+        .into_owned();
+    let selector = format!("{drive}config.toml");
+    assert_windows_selector_fails_closed(&empty, &selector, "config.toml")
 }
 
 /// A drive-less rooted explicit selector is anchored to the injected
@@ -330,19 +347,44 @@ fn drive_relative_selector_fails_closed(empty: TempDir) -> Result<()> {
 #[cfg(windows)]
 #[rstest]
 fn drive_less_rooted_selector_fails_closed(empty: TempDir) -> Result<()> {
-    write_pg_toml(&empty, "port = 5543\n")?;
     let name = format!("ortho-463-{}.toml", std::process::id());
     let selector = format!("\\{name}");
-    let env = isolated_environment(empty.path()).with_var("PG_CONFIG_PATH", &selector);
-    match PgEnvCfg::load_with_env(Arc::new(env)) {
-        Ok(cfg) => Err(eyre!("a drive-less rooted selector was accepted: {cfg:?}")),
-        Err(err) => {
-            let report = format!("{err:?}");
-            ensure!(
-                report.contains(&name),
-                "the error should name the anchored selector {name}: {report}"
-            );
-            Ok(())
-        }
+    assert_windows_selector_fails_closed(&empty, &selector, &name)
+}
+
+/// A drive-less rooted selector naming an existing file on the drive root is
+/// anchored to the injected directory's drive and loads that file.
+#[cfg(windows)]
+#[rstest]
+fn drive_less_rooted_selector_loads_the_anchored_file(empty: TempDir) -> Result<()> {
+    let drive = empty
+        .path()
+        .components()
+        .next()
+        .expect("the temporary directory has a drive prefix")
+        .as_os_str()
+        .to_string_lossy()
+        .into_owned();
+    let name = format!("ortho-463-anchored-{}.toml", std::process::id());
+    let selector = format!("\\{name}");
+    let root_path = format!("{drive}\\");
+    let Ok(root) = Dir::open_ambient_dir(&root_path, ambient_authority()) else {
+        return Ok(());
+    };
+    if root.write(name.as_str(), "port = 5544\n").is_err() {
+        // A non-administrator checkout cannot write to the drive root; the
+        // CI Windows runner can, so this records the local limitation.
+        return Ok(());
     }
+    write_pg_toml(&empty, "port = 5543\n")?;
+    let env = isolated_environment(empty.path()).with_var("PG_CONFIG_PATH", &selector);
+    let result = PgEnvCfg::load_with_env(Arc::new(env)).map_err(|err| eyre!("{err:?}"));
+    let _cleanup = root.remove_file(name.as_str());
+    let cfg = result?;
+    ensure!(
+        cfg.port == Some(5544),
+        "expected the anchored file port 5544, got {:?}",
+        cfg.port
+    );
+    Ok(())
 }

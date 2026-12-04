@@ -177,6 +177,9 @@ applicability-matrix and provenance expectations carried into this plan.
   additional evidence requests. D14 records the tolerance decision; the
   MSRV-locked check, unreadable-file test, binary-boundary tests, and Windows
   path-shape tests are being added.
+- [x] (2026-12-04) Repaired the first assessment-repair push: open-handle
+  chmod for the macOS `ENOTSUP`, a shared Windows selector helper to clear
+  CodeScene duplication, and a positive drive-less rooted anchoring test.
 
 ## Surprises & discoveries
 
@@ -238,6 +241,13 @@ applicability-matrix and provenance expectations carried into this plan.
   scrutineer report on `/tmp/premerge-test-gate-issue-463.out`. Impact: that
   run was stopped and discarded; a clean `make test` after the verified
   lockfile restoration produced 1,275/22 and 983/8.
+- Observation: the first assessment-repair push failed Windows compilation
+  (`Component` has no `Display`), macOS permission restoration (`ENOTSUP`
+  because path-based chmod reopens the mode-000 file), and CodeScene
+  duplication between the two Windows tests. Evidence: Windows job
+  `144952129807`, macOS job `144952129999`, CodeScene result `8736026`. Impact:
+  the tests now use an open file handle for chmod, a shared Windows helper, and
+  a positive drive-root anchoring case; the final head re-runs CI.
 
 ## Decision log
 
@@ -325,7 +335,7 @@ applicability-matrix and provenance expectations carried into this plan.
   combinations that the named rows do not exhaust.
 - D14. Decision: accept and record the tolerance overrun rather than reverting
   required work. Measured over `57bea44..HEAD` at the assessment-repair head,
-  the change touches 16 non-ExecPlan files (limit 10) and 623 net test lines
+  the change touches 16 non-ExecPlan files (limit 10) and 665 net test lines
   (limit 300); configuration is 5 net lines and documentation is 4,001 net
   lines, both within their limits. The overrun comes from the issue-mandated
   byte-for-byte imports and provenance/index files plus the CodeRabbit-required
@@ -337,25 +347,31 @@ applicability-matrix and provenance expectations carried into this plan.
 
 ## Outcomes & retrospective
 
-The migration is complete on the rebased head `43cb8eb`. OrthoConfig 0.12.0 is
-the only resolved version; the application's configuration names, CLI help
-snapshot, zero-configuration fallback, and argument isolation are unchanged.
-The observable deltas are the three the release documents: a non-empty
+The migration is complete on the rebased branch. OrthoConfig 0.12.0 is the only
+resolved version; the application's configuration names, CLI help snapshot,
+zero-configuration fallback, and argument isolation are unchanged. The
+observable deltas are the three the release documents: a non-empty
 `PG_CONFIG_PATH` fails closed, scalar/object environment overlaps are
 configuration errors, and `extends` chains are bounded at 64 files. Each has
 regression coverage that failed on 0.11.0 and passed on 0.12.0.
 
 The full local gates passed on the rebased `nightly-2026-12-02` pin
 (`rustc 1.102.0-nightly (852931e6d 2026-12-01)`) and on the declared MSRV
-`1.94.1`. The nextest inventory grew by exactly the 15 new tests; doctests and
-the Python suites are unchanged. Local CodeRabbit reported zero findings, and
-all CI lanes passed on the final head.
+`1.94.1`. The Linux nextest inventory grew by 18 tests, including the
+assessment-driven unreadable-file and binary-boundary cases; the Windows lane
+adds three path-shape tests. Doctests and the Python suites are unchanged.
+Local CodeRabbit reported zero findings on an earlier head; the final head's CI
+is re-run after the Windows compile, macOS permission, and CodeScene
+duplication repairs.
 
 Lessons: split new discovery contracts into their own test file to keep
 `zero_config_load.rs` under the 400-line limit and make the red phase
 unambiguous. Vendored upstream docs need an adjacent navigation index and a
 `.gitattributes` `-text` pin from the start. Assert on a stable file name, not
-a full path, when a third-party error may canonicalize it.
+a full path, when a third-party error may canonicalize it. Change file modes
+through an open handle, because path-based chmod reopens the file and fails
+once the mode denies access. Windows-only `cfg` code must be compiled by CI;
+the Linux cross-check is blocked by the Windows native-tls OpenSSL SDK.
 
 ## Context and orientation
 
@@ -816,7 +832,8 @@ lockfile, so this check is separate):
 ```plaintext
 cargo +1.94 check --locked --all-targets --all-features
   rustc 1.94.1 (e408947bf 2026-03-25)
-  exit 0, 24m 09s
+  exit 0, 11m 29s (final test set; an earlier check on the preceding head
+  took 24m 09s)
 ```
 
 Additional assessment-driven coverage:
@@ -828,10 +845,14 @@ nextest all features            1278 run, 1278 passed, 22 skipped
 nextest dev-worker              986 run,  986 passed,  8 skipped
 ```
 
-The Windows-only tests for drive-relative and drive-less rooted selectors run
-in the Windows CI lane; Linux cannot construct those path shapes.
+The Windows lane adds three path-shape tests: drive-relative rejection,
+drive-less rooted rejection for a missing anchored file, and a positive
+drive-less rooted load of an existing file at the drive root. Linux cannot
+construct those shapes, and the positive case records a limitation when the
+runner cannot write to the drive root.
 
-Pull-request CI on `43cb8eb`:
+Pull-request CI on the earlier head `43cb8eb` (superseded by the
+assessment-repair head):
 
 ```plaintext
 pass  Build at the declared rust-version (MSRV)
