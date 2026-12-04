@@ -12,6 +12,7 @@ use cap_std::{ambient_authority, fs::Dir};
 use color_eyre::eyre::{Result, ensure, eyre};
 use ortho_config::{MapEnv, OrthoConfig};
 use pg_embedded_setup_unpriv::PgEnvCfg;
+use proptest::prelude::*;
 use rstest::{fixture, rstest};
 use tempfile::TempDir;
 
@@ -99,4 +100,40 @@ fn explicit_cli_overrides_environment_and_file(empty: TempDir) -> Result<()> {
         cfg.port
     );
     Ok(())
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(32))]
+
+    /// The highest layer that supplies a port wins, and no layer means no
+    /// value.
+    #[test]
+    fn the_highest_present_layer_wins(
+        file in proptest::option::of(1024u16..=65535),
+        environment in proptest::option::of(1024u16..=65535),
+        cli in proptest::option::of(1024u16..=65535),
+    ) {
+        let empty = TempDir::new().expect("create the working directory");
+        if let Some(port) = file {
+            write_pg_toml(empty.path(), &format!("port = {port}\n"))
+                .expect("write the file layer");
+        }
+        let mut env = isolated_environment(empty.path());
+        if let Some(port) = environment {
+            env = env.with_var("PG_PORT", port.to_string());
+        }
+        let args = cli.map_or_else(
+            || vec![String::from("pg-embedded-setup-unpriv")],
+            |port| {
+                vec![
+                    String::from("pg-embedded-setup-unpriv"),
+                    String::from("--port"),
+                    port.to_string(),
+                ]
+            },
+        );
+        let cfg = PgEnvCfg::load_from_iter_with_env(args, Arc::new(env))
+            .expect("load the layered configuration");
+        prop_assert_eq!(cfg.port, cli.or(environment).or(file));
+    }
 }

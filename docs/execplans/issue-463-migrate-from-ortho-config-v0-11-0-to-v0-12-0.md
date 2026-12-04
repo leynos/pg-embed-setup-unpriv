@@ -165,6 +165,11 @@ applicability-matrix and provenance expectations carried into this plan.
   `43cb8eb` (MSRV, Linux root and unprivileged, macOS, Windows, Binstall,
   selftest, CodeScene, Gecko). The macOS test job was cancelled once while
   queued without a runner; the failed-job re-run passed.
+- [x] (2026-12-04) Cleared CodeRabbit's three pre-merge warnings: documented
+  `PG_CONFIG_PATH` and the configuration-file contract in
+  `docs/users-guide.md`, documented the vendored guides in
+  `docs/developers-guide.md`, and added a proptest for layer precedence in
+  `tests/config_precedence.rs`.
 
 ## Surprises & discoveries
 
@@ -216,6 +221,16 @@ applicability-matrix and provenance expectations carried into this plan.
   Evidence: job `143799069249` has `runner_id: 0` and no steps. Impact:
   re-running the failed jobs passed, and the cancellation was infrastructure,
   not a test result.
+- Observation: CodeRabbit's draft-time pre-merge table flagged user-facing
+  documentation, developer documentation, and missing property coverage even
+  though the hosted CodeScene gate passed. Evidence: summary comment
+  `7355733399`. Impact: the warnings were treated as required work, and the two
+  guides plus a precedence proptest were added.
+- Observation: one `make test` overlapped the `make msrv` gate's temporary
+  MSRV-resolved lockfile and built a mixed dependency graph. Evidence: the
+  scrutineer report on `/tmp/premerge-test-gate-issue-463.out`. Impact: that
+  run was stopped and discarded; a clean `make test` after the verified
+  lockfile restoration produced 1,275/22 and 983/8.
 
 ## Decision log
 
@@ -296,6 +311,11 @@ applicability-matrix and provenance expectations carried into this plan.
   `core.autocrlf=true`, so the recorded SHA-256 values remain the contract.
   Normalizing in the test would weaken that guarantee by hashing a form the
   repository does not actually store.
+- D13. Decision: treat CodeRabbit's three pre-merge warnings as in-scope work
+  and repair them rather than rebutting them. Rationale: `PG_CONFIG_PATH` is
+  user-visible, the vendored-documentation convention is developer-facing, and
+  a proptest states the precedence invariant over generated presence and value
+  combinations that the named rows do not exhaust.
 
 ## Outcomes & retrospective
 
@@ -309,7 +329,7 @@ regression coverage that failed on 0.11.0 and passed on 0.12.0.
 
 The full local gates passed on the rebased `nightly-2026-12-02` pin
 (`rustc 1.102.0-nightly (852931e6d 2026-12-01)`) and on the declared MSRV
-`1.94.1`. The nextest inventory grew by exactly the 14 new tests; doctests and
+`1.94.1`. The nextest inventory grew by exactly the 15 new tests; doctests and
 the Python suites are unchanged. Local CodeRabbit reported zero findings, and
 all CI lanes passed on the final head.
 
@@ -497,6 +517,15 @@ surface as load errors even when another candidate is available.
   directory cases. Evidence: each returns `Err`, and the report names the
   offending file where applicable. Non-vacuity: each test asserts the error
   text, not merely `is_err`.
+- Obligation: `INV-precedence-property`.
+  Method: a proptest generating an optional port for each of the file,
+  environment, and explicit CLI layers and asserting
+  `cli.or(environment).or(file)`. Rationale: the presence combinations and
+  value space are cheap and repeatable, and the property catches a layer
+  ordering regression that a three-row table might miss. Domain: 32 generated
+  cases. Artefact: `tests/config_precedence.rs`. Evidence: the property passes;
+  an inverted precedence would fail it. Non-vacuity: generated cases include
+  present and absent layers, and the all-absent case asserts `None`.
 - Obligation: `INV-extends-bound`.
   Method: a parameterized boundary test that generates 64 and 65 files in one
   `extends` chain, with a port value in the deepest file. Rationale: the bound
@@ -726,6 +755,24 @@ doctests:              123 passed, 16 ignored
 
 The pre-rebase gate run at `ea4c72e` on `nightly-2026-11-30` produced the same
 test inventory; the rebase changed only the inherited compiler pin.
+
+Pre-merge repair gates at `4f56517` with the warning repairs applied:
+
+```plaintext
+make test (clean)              exit 0, 845 s
+  nextest all features         1275 run, 1275 passed, 22 skipped
+  nextest dev-worker           983 run,  983 passed,  8 skipped
+  ui trybuild                  1 passed (7 fixtures)
+  doctests                     123 passed, 16 ignored
+make test-scripts              exit 0; 310 passed + 8 doctests
+make test-workflow-contracts   exit 0, no findings
+make typecheck                 exit 0
+make nixie                     exit 0, all diagrams validated
+make msrv                      exit 0, rustc 1.94.1
+make lint phases               check-fmt, markdownlint/spelling,
+                               interrogate, rustdoc, clippy, Whitaker
+                               (0 diagnostics), yamllint, actionlint pass
+```
 
 Pull-request CI on `43cb8eb`:
 

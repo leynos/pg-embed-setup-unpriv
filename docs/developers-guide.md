@@ -493,6 +493,24 @@ mistakes.
 Local Make does not provision Nixie, Merman or that toolchain, so `make all`
 omits `nixie`; run it by hand after changing a Mermaid diagram.
 
+## Vendored OrthoConfig documentation
+
+`docs/ortho-config-users-guide.md` and
+`docs/ortho-config-v0-12-0-migration-guide.md` are byte-for-byte imports of the
+OrthoConfig v0.12.0 release documentation. Do not edit either file. The
+provenance record at `docs/ortho-config-v0-12-0-provenance.md` holds the tag
+object, peeled commit, source and destination paths, SHA-256 values, and the
+relative-link map.
+
+`.gitattributes` marks both paths `-text`, so a checkout never converts their
+line endings, and `tests/ortho_config_docs.rs` fails when either digest changes.
+`docs/ortho-config-docs.md` is the navigation index beside the guides, and
+`docs/v0-12-0-migration-guide.md` is a local alias that keeps the imported user
+guide's upstream-relative migration link resolvable. To update the vendored
+documentation, import both files from a new immutable tag commit, update the
+provenance record and the integrity test, and retain the previous copies as
+historical records.
+
 ## Release process
 
 Tagging a release with `v*` triggers `.github/workflows/release.yml`. The
