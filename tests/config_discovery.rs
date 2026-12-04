@@ -8,7 +8,6 @@
 
 use std::{ffi::OsString, path::PathBuf, sync::Arc};
 
-use cap_std::{ambient_authority, fs::Dir};
 use color_eyre::eyre::{Result, ensure, eyre};
 use ortho_config::OrthoConfig;
 use pg_embedded_setup_unpriv::PgEnvCfg;
@@ -232,7 +231,10 @@ fn extends_chain_respects_the_depth_limit(
 #[cfg(unix)]
 #[rstest]
 fn unreadable_regular_selector_fails(empty: TempDir) -> Result<()> {
-    use cap_std::fs::{Permissions, PermissionsExt};
+    use cap_std::{
+        ambient_authority,
+        fs::{Dir, Permissions, PermissionsExt},
+    };
 
     if nix::unistd::geteuid().is_root() {
         return Ok(());
