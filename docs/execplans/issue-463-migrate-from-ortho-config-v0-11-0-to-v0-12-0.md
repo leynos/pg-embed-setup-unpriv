@@ -180,6 +180,9 @@ applicability-matrix and provenance expectations carried into this plan.
 - [x] (2026-12-04) Repaired the first assessment-repair push: open-handle
   chmod for the macOS `ENOTSUP`, a shared Windows selector helper to clear
   CodeScene duplication, and a positive drive-less rooted anchoring test.
+- [x] (2026-12-04) Final head `b1c8777` passed every CI lane. The Windows job
+  proves the positive anchoring assertion ran because the CI path fails when
+  the drive root is unavailable.
 
 ## Surprises & discoveries
 
@@ -360,9 +363,10 @@ The full local gates passed on the rebased `nightly-2026-12-02` pin
 `1.94.1`. The Linux nextest inventory grew by 18 tests, including the
 assessment-driven unreadable-file and binary-boundary cases; the Windows lane
 adds three path-shape tests. Doctests and the Python suites are unchanged.
-Local CodeRabbit reported zero findings on an earlier head; the final head's CI
-is re-run after the Windows compile, macOS permission, and CodeScene
-duplication repairs.
+Local CodeRabbit reported zero findings on an earlier head. The final head's CI
+passed every lane, and the Windows job proves the positive drive-less rooted
+anchoring assertion ran, because the test now fails the lane when the drive
+root cannot be opened or written.
 
 Lessons: split new discovery contracts into their own test file to keep
 `zero_config_load.rs` under the 400-line limit and make the red phase
@@ -852,6 +856,22 @@ construct those shapes. A non-administrator Windows checkout records the
 drive-root write limitation, while the CI lane fails loudly if the root cannot
 be opened or written, so a passing Windows test proves the anchoring assertion
 ran.
+
+Pull-request CI on the final head `b1c8777`:
+
+```plaintext
+pass  Build at the declared rust-version (MSRV)
+pass  Linux Build and Test (root)
+pass  Linux Build and Test (unprivileged)
+pass  Test (x86_64-pc-windows-msvc)
+pass  Test (aarch64-apple-darwin)
+pass  Binstall (linux, windows, macos)
+pass  selftest, CodeScene Code Health Review, Gecko Security Review
+```
+
+The Windows job passing proves the positive drive-less rooted anchoring
+assertion ran: `writable_drive_root` returns an error in CI when the drive root
+cannot be opened or written, so the test cannot silently skip there.
 
 Pull-request CI on the earlier head `43cb8eb` (superseded by the
 assessment-repair head):
