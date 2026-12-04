@@ -352,6 +352,24 @@ fn drive_less_rooted_selector_fails_closed(empty: TempDir) -> Result<()> {
     assert_windows_selector_fails_closed(&empty, &selector, &name)
 }
 
+/// Open the drive root when the checkout can write there.
+///
+/// A non-administrator Windows checkout may not be able to write to the drive
+/// root, so it records the limitation by returning `None`. In CI the
+/// limitation must be observable: a failure to open the root is returned as
+/// an error, so a passing CI test proves the anchoring assertion ran.
+#[cfg(windows)]
+fn writable_drive_root(drive: &str) -> Result<Option<Dir>> {
+    let root_path = format!("{drive}\\");
+    match Dir::open_ambient_dir(&root_path, ambient_authority()) {
+        Ok(root) => Ok(Some(root)),
+        Err(error) if std::env::var_os("CI").is_some() => {
+            Err(eyre!("CI cannot open the drive root {root_path}: {error}"))
+        }
+        Err(_) => Ok(None),
+    }
+}
+
 /// A drive-less rooted selector naming an existing file on the drive root is
 /// anchored to the injected directory's drive and loads that file.
 #[cfg(windows)]
@@ -367,13 +385,15 @@ fn drive_less_rooted_selector_loads_the_anchored_file(empty: TempDir) -> Result<
         .into_owned();
     let name = format!("ortho-463-anchored-{}.toml", std::process::id());
     let selector = format!("\\{name}");
-    let root_path = format!("{drive}\\");
-    let Ok(root) = Dir::open_ambient_dir(&root_path, ambient_authority()) else {
+    let Some(root) = writable_drive_root(&drive)? else {
         return Ok(());
     };
-    if root.write(name.as_str(), "port = 5544\n").is_err() {
-        // A non-administrator checkout cannot write to the drive root; the
-        // CI Windows runner can, so this records the local limitation.
+    if let Err(error) = root.write(name.as_str(), "port = 5544\n") {
+        if std::env::var_os("CI").is_some() {
+            return Err(eyre!(
+                "CI cannot write to the drive root {drive}\\: {error}"
+            ));
+        }
         return Ok(());
     }
     write_pg_toml(&empty, "port = 5543\n")?;

@@ -848,8 +848,10 @@ nextest dev-worker              986 run,  986 passed,  8 skipped
 The Windows lane adds three path-shape tests: drive-relative rejection,
 drive-less rooted rejection for a missing anchored file, and a positive
 drive-less rooted load of an existing file at the drive root. Linux cannot
-construct those shapes, and the positive case records a limitation when the
-runner cannot write to the drive root.
+construct those shapes. A non-administrator Windows checkout records the
+drive-root write limitation, while the CI lane fails loudly if the root cannot
+be opened or written, so a passing Windows test proves the anchoring assertion
+ran.
 
 Pull-request CI on the earlier head `43cb8eb` (superseded by the
 assessment-repair head):
