@@ -187,6 +187,13 @@ applicability-matrix and provenance expectations carried into this plan.
   keep `config_discovery.rs` under 400 lines, use a `NamedTempFile` guard for
   the drive-root file, and add the crate-level v0.9.0 migration guide. All
   three are implemented.
+- [x] (2026-12-04) CodeRabbit's focused documentation reply found two remaining
+  style-guide gaps in `docs/v0-9-0-migration-guide.md`: impact-table priority
+  labels outside the prescribed vocabulary, and no Common errors and fixes
+  section. The table now uses the five prescribed labels, and the new section
+  pairs the exact captured diagnostics for a missing, directory, malformed,
+  scalar/object, and over-deep `extends` case with their fixes. The "what does
+  not need to change" paragraph now names environment-key merging as affected.
 
 ## Surprises & discoveries
 

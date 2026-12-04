@@ -10,13 +10,13 @@ that pins `ortho_config` itself should move to 0.12.
 
 ## Impact at a glance
 
-| Priority         | Area               | What to do                                        |
-| ---------------- | ------------------ | ------------------------------------------------- |
-| Required if used | `PG_CONFIG_PATH`   | Point it at a readable file, or unset it.         |
-| Review           | Environment keys   | Remove a key that is both a scalar and an object. |
-| Review if deep   | `extends` chains   | Keep each chain at 64 files or fewer.             |
-| Recommended      | `ortho_config` pin | Move a project's own `ortho_config` pin to 0.12.  |
-| Recommended      | Dependency version | Raise the requirement to `0.9.0`.                 |
+| Priority           | Area               | What to do                                        |
+| ------------------ | ------------------ | ------------------------------------------------- |
+| Required if called | `PG_CONFIG_PATH`   | Point it at a readable file, or unset it.         |
+| Required if called | Environment keys   | Remove a key that is both a scalar and an object. |
+| Review if enabled  | `extends` chains   | Keep each chain at 64 files or fewer.             |
+| Recommended        | `ortho_config` pin | Move a project's own `ortho_config` pin to 0.12.  |
+| Recommended        | Dependency version | Raise the requirement to `0.9.0`.                 |
 
 _Table 1: Obligations when moving from v0.8.0 to v0.9.0._
 
@@ -101,7 +101,9 @@ pg-embed-setup-unpriv = "0.9.0"
 
 The public `PgEnvCfg` fields, the `PG_*` environment names, `.pg.toml`
 discovery, the CLI help and exit contracts, and the `TestCluster` APIs are
-unchanged. Only configuration-file handling changes.
+unchanged. What changes is how a selected configuration file fails, how
+configuration files and environment keys merge, and how deep an `extends` chain
+may grow.
 
 ## Migration checklist
 
@@ -110,6 +112,53 @@ unchanged. Only configuration-file handling changes.
 - [ ] Keep each `extends` chain at 64 files or fewer.
 - [ ] Move any project-level `ortho_config` pin to 0.12.0.
 - [ ] Raise the `pg-embed-setup-unpriv` requirement to `0.9.0`.
+
+## Common errors and fixes
+
+A selected file that does not exist:
+
+```text
+Configuration file error in '/path/to/selected.toml': required configuration file not found
+```
+
+- **Fix:** Point `PG_CONFIG_PATH` at a readable file, or unset it to return to
+  automatic discovery (task 1).
+
+A selected path that names a directory:
+
+```text
+Configuration file error in '/path/to/config-dir': configuration path is not a regular file
+```
+
+- **Fix:** Select a file rather than a directory, or unset the variable
+  (task 1).
+
+A selected file that is not valid TOML:
+
+```text
+Configuration file error in '/path/to/selected.toml': TOML parse error at line 1, column 1
+```
+
+- **Fix:** Correct the file, or select another file (task 1). The parse error
+  names the line and column.
+
+A scalar and an object at the same environment path. The report begins
+`Failed to merge CLI with configuration:` and continues:
+
+```text
+environment key `port` conflicts: found object and number for key "PORT" in `PG_` environment variable(s)
+```
+
+- **Fix:** Remove or rename one of the overlapping variables (task 2).
+
+An `extends` chain deeper than 64 files:
+
+```text
+extends chain exceeds the maximum depth of 64 files: /path/to/.pg.toml -> /path/to/parent.toml -> ...
+```
+
+- **Fix:** Flatten or split the chain so that it contains at most 64 files
+  (task 3). The error lists the chain in order.
 
 ## Further reading
 
