@@ -8,7 +8,6 @@
 use std::{io::Write as _, sync::Arc};
 
 use color_eyre::eyre::{Result, ensure, eyre};
-use ortho_config::OrthoConfig;
 use pg_embedded_setup_unpriv::PgEnvCfg;
 use rstest::rstest;
 use tempfile::{Builder, TempDir};
