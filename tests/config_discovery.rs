@@ -6,59 +6,19 @@
 //! environment errors, scalar/object environment conflicts, and the bounded
 //! `extends` chain.
 
-use std::{
-    ffi::OsString,
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+use std::{ffi::OsString, path::PathBuf, sync::Arc};
 
 use cap_std::{ambient_authority, fs::Dir};
 use color_eyre::eyre::{Result, ensure, eyre};
-use ortho_config::{MapEnv, OrthoConfig};
+use ortho_config::OrthoConfig;
 use pg_embedded_setup_unpriv::PgEnvCfg;
-use rstest::{fixture, rstest};
+use rstest::rstest;
 use tempfile::TempDir;
 
-/// Locations where `ortho_config` looks for a user-level configuration file.
-///
-/// Every entry names the isolated temporary directory, because an unset
-/// `XDG_CONFIG_DIRS` would make the loader search `/etc/xdg`.
-const DISCOVERY_VARS: [&str; 5] = [
-    "XDG_CONFIG_HOME",
-    "XDG_CONFIG_DIRS",
-    "HOME",
-    "APPDATA",
-    "USERPROFILE",
-];
+#[path = "support/ortho_env.rs"]
+mod ortho_env;
 
-/// An environment with nothing configured, rooted at `empty`.
-fn isolated_environment(empty: &Path) -> MapEnv {
-    DISCOVERY_VARS
-        .into_iter()
-        .fold(MapEnv::new().with_current_dir(empty), |env, name| {
-            env.with_var(name, empty)
-        })
-}
-
-/// Write a configuration file named `name` with `contents` into `dir`.
-fn write_config(dir: &TempDir, name: &str, contents: &str) -> Result<()> {
-    let root = Dir::open_ambient_dir(dir.path(), ambient_authority())?;
-    root.write(name, contents)?;
-    Ok(())
-}
-
-/// Write `.pg.toml` with `contents` into `dir`.
-fn write_pg_toml(dir: &TempDir, contents: &str) -> Result<()> {
-    write_config(dir, ".pg.toml", contents)
-}
-
-/// An empty directory that doubles as the injected working directory.
-#[fixture]
-fn empty() -> TempDir {
-    let dir = TempDir::new().expect("create an empty working directory");
-    assert!(dir.path().is_dir(), "the working directory should exist");
-    dir
-}
+use ortho_env::{empty, isolated_environment, write_config, write_pg_toml};
 
 /// How a selected configuration file is broken.
 #[derive(Clone, Copy, Debug)]
@@ -299,112 +259,4 @@ fn unreadable_regular_selector_fails(empty: TempDir) -> Result<()> {
             Ok(())
         }
     }
-}
-
-/// Assert that a Windows selector shape fails closed with a valid automatic
-/// candidate present, and that the error names `expected`.
-#[cfg(windows)]
-fn assert_windows_selector_fails_closed(
-    empty: &TempDir,
-    selector: &str,
-    expected: &str,
-) -> Result<()> {
-    write_pg_toml(empty, "port = 5543\n")?;
-    let env = isolated_environment(empty.path()).with_var("PG_CONFIG_PATH", selector);
-    match PgEnvCfg::load_with_env(Arc::new(env)) {
-        Ok(cfg) => Err(eyre!(
-            "the Windows selector {selector} was accepted: {cfg:?}"
-        )),
-        Err(err) => {
-            let report = format!("{err:?}");
-            ensure!(
-                report.contains(expected),
-                "the error should name {expected}: {report}"
-            );
-            Ok(())
-        }
-    }
-}
-
-/// A drive-relative explicit selector cannot be anchored and fails closed.
-#[cfg(windows)]
-#[rstest]
-fn drive_relative_selector_fails_closed(empty: TempDir) -> Result<()> {
-    let drive = empty
-        .path()
-        .components()
-        .next()
-        .expect("the temporary directory has a drive prefix")
-        .as_os_str()
-        .to_string_lossy()
-        .into_owned();
-    let selector = format!("{drive}config.toml");
-    assert_windows_selector_fails_closed(&empty, &selector, "config.toml")
-}
-
-/// A drive-less rooted explicit selector is anchored to the injected
-/// directory's drive; a missing anchored file is still a required failure.
-#[cfg(windows)]
-#[rstest]
-fn drive_less_rooted_selector_fails_closed(empty: TempDir) -> Result<()> {
-    let name = format!("ortho-463-{}.toml", std::process::id());
-    let selector = format!("\\{name}");
-    assert_windows_selector_fails_closed(&empty, &selector, &name)
-}
-
-/// Open the drive root when the checkout can write there.
-///
-/// A non-administrator Windows checkout may not be able to write to the drive
-/// root, so it records the limitation by returning `None`. In CI the
-/// limitation must be observable: a failure to open the root is returned as
-/// an error, so a passing CI test proves the anchoring assertion ran.
-#[cfg(windows)]
-fn writable_drive_root(drive: &str) -> Result<Option<Dir>> {
-    let root_path = format!("{drive}\\");
-    match Dir::open_ambient_dir(&root_path, ambient_authority()) {
-        Ok(root) => Ok(Some(root)),
-        Err(error) if std::env::var_os("CI").is_some() => {
-            Err(eyre!("CI cannot open the drive root {root_path}: {error}"))
-        }
-        Err(_) => Ok(None),
-    }
-}
-
-/// A drive-less rooted selector naming an existing file on the drive root is
-/// anchored to the injected directory's drive and loads that file.
-#[cfg(windows)]
-#[rstest]
-fn drive_less_rooted_selector_loads_the_anchored_file(empty: TempDir) -> Result<()> {
-    let drive = empty
-        .path()
-        .components()
-        .next()
-        .expect("the temporary directory has a drive prefix")
-        .as_os_str()
-        .to_string_lossy()
-        .into_owned();
-    let name = format!("ortho-463-anchored-{}.toml", std::process::id());
-    let selector = format!("\\{name}");
-    let Some(root) = writable_drive_root(&drive)? else {
-        return Ok(());
-    };
-    if let Err(error) = root.write(name.as_str(), "port = 5544\n") {
-        if std::env::var_os("CI").is_some() {
-            return Err(eyre!(
-                "CI cannot write to the drive root {drive}\\: {error}"
-            ));
-        }
-        return Ok(());
-    }
-    write_pg_toml(&empty, "port = 5543\n")?;
-    let env = isolated_environment(empty.path()).with_var("PG_CONFIG_PATH", &selector);
-    let result = PgEnvCfg::load_with_env(Arc::new(env)).map_err(|err| eyre!("{err:?}"));
-    let _cleanup = root.remove_file(name.as_str());
-    let cfg = result?;
-    ensure!(
-        cfg.port == Some(5544),
-        "expected the anchored file port 5544, got {:?}",
-        cfg.port
-    );
-    Ok(())
 }

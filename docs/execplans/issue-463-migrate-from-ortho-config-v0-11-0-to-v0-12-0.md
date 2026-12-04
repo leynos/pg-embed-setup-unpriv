@@ -183,6 +183,10 @@ applicability-matrix and provenance expectations carried into this plan.
 - [x] (2026-12-04) Final head `b1c8777` passed every CI lane. The Windows job
   proves the positive anchoring assertion ran because the CI path fails when
   the drive root is unavailable.
+- [x] (2026-12-04) Formal review requested changes: split the Windows tests to
+  keep `config_discovery.rs` under 400 lines, use a `NamedTempFile` guard for
+  the drive-root file, and add the crate-level v0.9.0 migration guide. All
+  three are implemented.
 
 ## Surprises & discoveries
 
@@ -338,8 +342,8 @@ applicability-matrix and provenance expectations carried into this plan.
   combinations that the named rows do not exhaust.
 - D14. Decision: accept and record the tolerance overrun rather than reverting
   required work. Measured over `57bea44..HEAD` at the assessment-repair head,
-  the change touches 16 non-ExecPlan files (limit 10) and 665 net test lines
-  (limit 300); configuration is 5 net lines and documentation is 4,001 net
+  the change touches 19 non-ExecPlan files (limit 10) and 720 net test lines
+  (limit 300); configuration is 5 net lines and documentation is 4,130 net
   lines, both within their limits. The overrun comes from the issue-mandated
   byte-for-byte imports and provenance/index files plus the CodeRabbit-required
   user-guide, developer-guide, and proptest repairs and the assessment-driven
@@ -347,6 +351,14 @@ applicability-matrix and provenance expectations carried into this plan.
   explicit pr-babysitting-and-merge instruction on 2026-12-04 authorizes those
   review-driven repairs; no production source line changed. Date/Author:
   2026-12-04, implementation agent (after CodeRabbit assessment).
+- D15. Decision: split the Windows path tests into
+  `tests/config_discovery_windows.rs`, share the injected-environment helpers
+  through `tests/support/ortho_env.rs`, use a `NamedTempFile` guard for the
+  drive-root file, and add `docs/v0-9-0-migration-guide.md` linked from the
+  users' guide and CHANGELOG. Rationale: the original discovery file exceeded
+  the repository's 400-line limit, the manual drive-root cleanup leaked on an
+  early return, and the formal pre-merge check requires a crate-level migration
+  guide for the behaviour changes.
 
 ## Outcomes & retrospective
 

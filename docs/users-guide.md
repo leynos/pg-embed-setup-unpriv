@@ -109,7 +109,8 @@ let config = TestBootstrapConfig::new(PgEnvCfg::default())
 The opt-out is a builder option and not an environment variable.
 
 The [v0.8.0 migration guide](v0-8-0-migration-guide.md) lists what changes for
-an existing consumer.
+an existing consumer. The [v0.9.0 migration guide](v0-9-0-migration-guide.md)
+covers the configuration-file changes staged for the next release.
 
 ### Supported host images
 
@@ -527,7 +528,9 @@ back to an automatic candidate, and sibling environment keys merge while a
 scalar/object overlap is a configuration error. The
 [OrthoConfig v0.12.0 migration guide](ortho-config-v0-12-0-migration-guide.md)
 records the full set of changes, and the
-[documentation index](ortho-config-docs.md) describes the local copies.
+[documentation index](ortho-config-docs.md) describes the local copies. The
+[v0.9.0 migration guide](v0-9-0-migration-guide.md) lists the actions for an
+existing consumer.
 
 ## Explicit configuration
 

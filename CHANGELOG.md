@@ -5,11 +5,8 @@ All notable changes to this crate are recorded here. The format follows
 
 ## Unreleased
 
-### Dependency updates
+### Breaking changes
 
-- The crate requires `ortho_config` 0.12.0 (it was 0.11.0), so a project that
-  pins `ortho_config` itself must move to 0.12 to share one copy. The `json5`,
-  `yaml`, and `toml` features remain enabled.
 - A non-empty `PG_CONFIG_PATH` now names a required configuration file. A
   missing, unreadable, or malformed selection fails the load even when a valid
   `.pg.toml` is available. An unset or empty `PG_CONFIG_PATH` still selects
@@ -21,6 +18,15 @@ All notable changes to this crate are recorded here. The format follows
 - An `extends` chain in a user `.pg.toml` may name at most 64 files, counting
   the file that starts the chain. A deeper chain fails with
   `OrthoError::ExtendsDepthExceeded` instead of loading without a bound.
+
+See the [v0.9.0 migration guide](docs/v0-9-0-migration-guide.md) for the
+actions these changes require.
+
+### Dependency updates
+
+- The crate requires `ortho_config` 0.12.0 (it was 0.11.0), so a project that
+  pins `ortho_config` itself must move to 0.12 to share one copy. The `json5`,
+  `yaml`, and `toml` features remain enabled.
 
 ## 0.8.0
 
