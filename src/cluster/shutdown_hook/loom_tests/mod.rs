@@ -33,6 +33,7 @@ use harness::{
     spawn_panicking_caller,
 };
 use loom::{sync::Arc, thread};
+use rstest::rstest;
 
 use super::coordinator::{self, RegisterOutcome, SnapshotState};
 use crate::loom_model::run_loom_model;
@@ -181,11 +182,28 @@ fn shutdown_hook_waiter_observes_success_notification() {
     });
 }
 
-#[test]
+#[rstest]
+#[case::preflight_failure(
+    vec![StepOutcome::Fail],
+    Vec::new(),
+    PREFLIGHT_FAILURE,
+    1
+)]
+#[case::callback_failure(
+    Vec::new(),
+    vec![StepOutcome::Fail],
+    CALLBACK_FAILURE,
+    2
+)]
 #[ignore = "requires Loom model checking"]
-fn shutdown_hook_waiter_takes_over_after_preflight_failure() {
-    run_loom_model(|| {
-        let model = Model::with_scripts(vec![StepOutcome::Fail], Vec::new());
+fn shutdown_hook_waiter_takes_over_after_failure(
+    #[case] preflight_script: Vec<StepOutcome>,
+    #[case] callback_script: Vec<StepOutcome>,
+    #[case] expected_error: &'static str,
+    #[case] expected_callback_attempts: usize,
+) {
+    run_loom_model(move || {
+        let model = Model::with_scripts(preflight_script.clone(), callback_script.clone());
         let outcomes = run_pair(
             &model,
             &model.gated_effects(MAIN_PAYLOAD),
@@ -195,10 +213,10 @@ fn shutdown_hook_waiter_takes_over_after_preflight_failure() {
         assert_eq!(
             outcomes
                 .iter()
-                .filter(|(_, outcome)| *outcome == Err(PREFLIGHT_FAILURE))
+                .filter(|(_, outcome)| *outcome == Err(expected_error))
                 .count(),
             1,
-            "the first attempt should report the preflight failure"
+            "the first attempt should report the scripted failure"
         );
         assert_eq!(
             outcomes
@@ -209,44 +227,7 @@ fn shutdown_hook_waiter_takes_over_after_preflight_failure() {
             "the waiting caller should take over"
         );
         assert_eq!(model.shared.preflight_attempts(), 2);
-        assert_eq!(model.shared.callback_attempts(), 1);
-        assert_eq!(model.shared.callback_successes(), 1);
-        assert_eq!(
-            published_payload(&model.sync),
-            registered_payload(&outcomes)
-        );
-    });
-}
-
-#[test]
-#[ignore = "requires Loom model checking"]
-fn shutdown_hook_waiter_takes_over_after_callback_failure() {
-    run_loom_model(|| {
-        let model = Model::with_scripts(Vec::new(), vec![StepOutcome::Fail]);
-        let outcomes = run_pair(
-            &model,
-            &model.gated_effects(MAIN_PAYLOAD),
-            model.gated_effects(PARTNER_PAYLOAD),
-        );
-
-        assert_eq!(
-            outcomes
-                .iter()
-                .filter(|(_, outcome)| *outcome == Err(CALLBACK_FAILURE))
-                .count(),
-            1,
-            "the first attempt should report the callback failure"
-        );
-        assert_eq!(
-            outcomes
-                .iter()
-                .filter(|(_, outcome)| *outcome == Ok(RegisterOutcome::Registered))
-                .count(),
-            1,
-            "the waiting caller should take over"
-        );
-        assert_eq!(model.shared.preflight_attempts(), 2);
-        assert_eq!(model.shared.callback_attempts(), 2);
+        assert_eq!(model.shared.callback_attempts(), expected_callback_attempts);
         assert_eq!(model.shared.callback_successes(), 1);
         assert_eq!(
             published_payload(&model.sync),

@@ -689,10 +689,10 @@ second copy of the state machine. The models verify:
 
 - a caller that finds `Registering` waits on the production condition variable
   and rechecks the slot after waking, rather than polling;
-- commit publishes the value and `callback_installed` together and wakes every
+- commit publishes the value and `callback_installed` together and wakes the
   waiting caller;
 - rollback after a preflight or callback failure returns the slot to `Empty`
-  and wakes waiting callers, so a waiter can take over;
+  and wakes the waiting caller, so it can take over;
 - rollback during unwinding also releases the reservation, so a panicking
   constructor cannot strand later callers;
 - the external callback is installed at most once across failure, retry and
@@ -700,6 +700,10 @@ second copy of the state machine. The models verify:
 - the non-blocking snapshot used by the `atexit` callback observes `Busy`,
   `NotPublished`, or a fully published value with `callback_installed = true`,
   never a partially published registration.
+
+Every shutdown model has one registrant and at most one waiting caller, so the
+suite verifies that a waiting caller is notified; it does not distinguish
+`notify_all` from `notify_one`. The production coordinator uses `notify_all`.
 
 These are assumed external effects and are not verified by Loom: `libc::atexit`
 and the real process-exit callback, PID-file contents and identity, platform
