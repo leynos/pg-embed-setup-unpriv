@@ -111,6 +111,16 @@ fn apply_profile(builder: &mut loom::model::Builder, profile: LoomProfile) {
     builder.checkpoint_file = None;
 }
 
+/// Returns the builder a model for `profile` runs on.
+///
+/// The unit tests inspect this value directly, so a profile that stops
+/// setting a bound fails without running a model.
+fn builder_for(profile: LoomProfile) -> loom::model::Builder {
+    let mut builder = loom::model::Builder::new();
+    apply_profile(&mut builder, profile);
+    builder
+}
+
 /// Returns `value` as text, or `none` when it is unset.
 fn optional<T: std::fmt::Display>(value: Option<T>) -> String {
     value.map_or_else(|| "none".to_owned(), |inner| inner.to_string())
@@ -164,8 +174,7 @@ where
     F: Fn() + Send + Sync + 'static,
 {
     let profile = LoomProfile::from_value(env::var(PROFILE_VARIABLE).ok().as_deref());
-    let mut builder = loom::model::Builder::new();
-    apply_profile(&mut builder, profile);
+    let builder = builder_for(profile);
     emit("loom-model-start", profile, &builder);
     builder.check(f);
     emit("loom-model-complete", profile, &builder);
@@ -206,6 +215,24 @@ mod tests {
 
         apply_profile(&mut builder, profile);
 
+        assert_eq!(builder.max_duration, None);
+        assert_eq!(builder.max_permutations, None);
+        assert_eq!(builder.checkpoint_file, None);
+    }
+
+    #[rstest]
+    #[case(LoomProfile::Pr, 64, 3)]
+    #[case(LoomProfile::Scheduled, 65_536, 10)]
+    fn builder_for_applies_every_profiled_bound(
+        #[case] profile: LoomProfile,
+        #[case] branches: usize,
+        #[case] preemption: usize,
+    ) {
+        let builder = builder_for(profile);
+
+        assert_eq!(builder.max_threads, MAX_THREADS);
+        assert_eq!(builder.max_branches, branches);
+        assert_eq!(builder.preemption_bound, Some(preemption));
         assert_eq!(builder.max_duration, None);
         assert_eq!(builder.max_permutations, None);
         assert_eq!(builder.checkpoint_file, None);
