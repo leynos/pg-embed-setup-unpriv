@@ -8,9 +8,9 @@ files each binary compiles in.
 
 This module owns that reading. ``load_test_sources`` does every filesystem
 call and reports a failure as ``SourceLoadError``; ``binary_sources``
-resolves each binary's crate root and the modules it compiles in;
-``module_sources`` resolves one module file's own namespace. Keeping the
-split explicit means a classifier can be tested against a constructed tree
+resolves each binary's crate root and the modules it compiles in, and
+``binary_own_sources`` does the same while treating one module's
+declarations as another namespace. Keeping the split explicit means a classifier can be tested against a constructed tree
 without touching the disk. The cluster-tier classifier itself lives in
 :mod:`cluster_tier_inventory`.
 
@@ -157,18 +157,19 @@ def _source_files(
         yield "test_cluster_fixture", fixture
 
 
-def _module_directory(declaring_file: Path, *, is_crate_root: bool) -> Path:
-    """Return where a plain ``mod name;`` declared by this file lives.
+def _child_directory(module: Path, *, loaded_by_path: bool) -> Path:
+    """Return where ``module``'s plain declarations are searched.
 
-    A crate root and a ``mod.rs`` both search their own directory: for
-    ``tests/parent.rs``, ``mod child;`` is ``tests/child.rs``, not
-    ``tests/parent/child.rs``. Only an ordinary module file, such as
-    ``tests/parent.rs``'s ``tests/parent/child.rs``, searches a
-    directory named after itself.
+    A crate root, a ``mod.rs`` and a file loaded through ``#[path]`` all
+    search their own directory: for a crate root ``tests/parent.rs``,
+    ``mod child;`` is ``tests/child.rs``, and a bare declaration in a
+    ``#[path]``-loaded file is looked for beside that file. Only an
+    ordinary module file, such as ``tests/parent.rs``'s
+    ``tests/parent/child.rs``, searches a directory named after itself.
     """
-    if is_crate_root or declaring_file.name == "mod.rs":
-        return declaring_file.parent
-    return declaring_file.parent / declaring_file.stem
+    if loaded_by_path or module.name == "mod.rs":
+        return module.parent
+    return module.parent / module.stem
 
 
 def _lexically_normalized(path: Path) -> Path:
@@ -202,35 +203,47 @@ def _module_file(
     declaring_file: Path,
     declared: re.Match[str],
     *,
-    is_crate_root: bool,
+    child_directory: Path,
     sources: cabc.Mapping[Path, str],
-) -> Path | None:
+) -> tuple[Path, bool] | None:
     """Return the loaded file a module declaration compiles in, if any.
 
     A ``#[path]`` attribute overrides the search and is taken relative
     to the declaring file, which is how the test crates reach
     ``tests/support``. It may be followed by other attributes, such as
     ``#[cfg]`` or ``#[expect]``, before the declaration. A plain
-    declaration searches the sibling file and then the directory form.
-    Declarations nested inside inline ``mod`` blocks are not modelled;
-    no test crate uses that shape.
+    declaration searches ``child_directory``, which the caller derives
+    from how the declaring file was itself reached. Declarations nested
+    inside inline ``mod`` blocks are not modelled; no test crate uses
+    that shape.
+
+    Returns
+    -------
+    tuple[Path, bool] or None
+        The file, and whether it was reached through ``#[path]``, which
+        decides where its own plain declarations are searched.
     """
     path_attribute = _PATH_ATTRIBUTE.search(declared.group("attributes"))
     name = declared.group("name")
     if path_attribute is not None:
         override = path_attribute.group("path")
         candidates = [_lexically_normalized(declaring_file.parent / override)]
+        loaded_by_path = True
     else:
-        base = _module_directory(declaring_file, is_crate_root=is_crate_root)
-        candidates = [base / f"{name}.rs", base / name / "mod.rs"]
-    return next((path for path in candidates if path in sources), None)
+        candidates = [
+            child_directory / f"{name}.rs",
+            child_directory / name / "mod.rs",
+        ]
+        loaded_by_path = False
+    found = next((path for path in candidates if path in sources), None)
+    return None if found is None else (found, loaded_by_path)
 
 
 def _compiled_sources(
     path: Path,
     seen: dict[Path, str],
     *,
-    is_crate_root: bool,
+    child_directory: Path,
     sources: cabc.Mapping[Path, str],
 ) -> dict[Path, str]:
     """Return every source file a test binary compiles in, by path.
@@ -243,9 +256,9 @@ def _compiled_sources(
     seen : dict[Path, str]
         The files already visited, mapping each to its text, which also
         stops a module cycle from recursing.
-    is_crate_root : bool
-        Whether ``path`` is the binary's root, which changes where its
-        plain module declarations resolve.
+    child_directory : Path
+        Where a plain ``mod name;`` in ``path`` is searched, which the
+        caller derives from how ``path`` was reached.
     sources : Mapping[Path, str]
         The loaded test sources, keyed by resolved path.
 
@@ -260,12 +273,18 @@ def _compiled_sources(
     source = sources[path]
     seen[path] = source
     for declared in _MODULE_DECLARATION.finditer(source):
-        module = _module_file(
-            path, declared, is_crate_root=is_crate_root, sources=sources
+        found = _module_file(
+            path, declared, child_directory=child_directory, sources=sources
         )
-        if module is not None:
+        if found is not None:
+            module, loaded_by_path = found
             _compiled_sources(
-                module, seen, is_crate_root=False, sources=sources
+                module,
+                seen,
+                child_directory=_child_directory(
+                    module, loaded_by_path=loaded_by_path
+                ),
+                sources=sources,
             )
     return seen
 
@@ -295,7 +314,9 @@ def binary_sources(
     """
     return {
         name: frozenset(
-            _compiled_sources(path, {}, is_crate_root=True, sources=sources)
+            _compiled_sources(
+                path, {}, child_directory=path.parent, sources=sources
+            )
         )
         for name, path in sorted(_source_files(sources, root))
     }
@@ -339,54 +360,8 @@ def binary_own_sources(
     return {
         name: frozenset(
             _compiled_sources(
-                path, {}, is_crate_root=True, sources=without_barrier
+                path, {}, child_directory=path.parent, sources=without_barrier
             )
         )
         for name, path in sorted(_source_files(sources, root))
     }
-
-
-def module_sources(
-    sources: cabc.Mapping[Path, str], *, path: Path
-) -> frozenset[Path]:
-    """Return the files a module file compiles in, including itself.
-
-    A module file resolves a plain ``mod`` declaration in a directory
-    named after itself, which is what separates ``support/serial.rs``
-    from a crate root: its children are the files Cargo names under the
-    ``serial`` module rather than under the binary. Reachability is the
-    question here, because the files a module compiles are the namespace
-    its tests are named under.
-
-    Parameters
-    ----------
-    sources : Mapping[Path, str]
-        The loaded test sources, keyed by resolved path.
-    path : Path
-        A module file the loader has already read, such as
-        ``tests/support/serial.rs``.
-
-    Returns
-    -------
-    frozenset[Path]
-        ``path`` and, transitively, every file it declares. A ``path``
-        the loader did not read compiles nothing, so the result is empty
-        rather than a ``KeyError``: the caller is asking which namespace
-        exists, and a missing module has none.
-
-    Examples
-    --------
-    >>> sources = {
-    ...     Path("support/serial.rs"): "mod cases;\\n",
-    ...     Path("support/serial/cases.rs"): "",
-    ... }
-    >>> sorted(p.as_posix() for p in module_sources(
-    ...     sources, path=Path("support/serial.rs")
-    ... ))
-    ['support/serial.rs', 'support/serial/cases.rs']
-    """
-    if path not in sources:
-        return frozenset()
-    return frozenset(
-        _compiled_sources(path, {}, is_crate_root=False, sources=sources)
-    )
