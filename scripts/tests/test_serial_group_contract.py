@@ -199,11 +199,13 @@ def test_a_directory_target_is_discovered(tmp_path: Path) -> None:
     (target.parent / "inner.rs").write_text(
         "fn f(_guard: serial::ScenarioSerialGuard) {}\n", encoding="utf-8"
     )
-    faults = serial_group_faults(
-        GOOD_CONFIG, REFERENCE_INVENTORY, tests_directory
+    discovered, faults = scan_lock_consuming_binaries(tests_directory)
+    assert "late_zeta" in discovered, (
+        f"a directory-backed target must be discovered: {sorted(discovered)}"
     )
-    assert any("late_zeta" in fault for fault in faults), (
-        f"a directory-backed target must be discovered: {faults}"
+    nested = str(Path("late_zeta") / "inner.rs")
+    assert not any(nested in fault for fault in faults), (
+        f"a lock use inside the target must not be an orphan: {faults}"
     )
 
 

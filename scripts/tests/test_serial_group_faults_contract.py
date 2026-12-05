@@ -151,6 +151,9 @@ def test_a_source_outside_the_tree_does_not_stop_the_scan(tmp_path: Path) -> Non
     (tests_directory / "linked.rs").symlink_to(outside)
     discovered, faults = scan_lock_consuming_binaries(tests_directory)
     assert isinstance(discovered, frozenset)
-    assert any("outside" in fault for fault in faults), (
-        f"an unattributable lock use must be reported: {faults}"
+    # The boilerplate names the problem as a lock use "outside any test
+    # binary", so matching that word alone would pass for any fault; the
+    # source's resolved path is what proves this one was reported.
+    assert any(str(outside.resolve()) in fault for fault in faults), (
+        f"the outside source must be named by its resolved path: {faults}"
     )
