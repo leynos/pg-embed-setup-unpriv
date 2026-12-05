@@ -335,3 +335,35 @@ def test_a_lock_directory_file_declared_by_a_binary_is_a_member() -> None:
         "a lock-directory file the crate root declares belongs to the "
         f"binary: got {sorted(discovered)}"
     )
+
+def test_a_file_declared_twice_belongs_to_the_binary(tmp_path: Path) -> None:
+    """A crate root's own declaration compiles tests nothing covers.
+
+    The lock module declares ``case_x``, so that copy is named
+    ``serial::case_x`` and the embedded term schedules it. The binary also
+    declares the same file at its crate root, which compiles a second copy
+    named under the binary; those tests are not covered, so the binary is a
+    member even though the file is in the lock module's namespace.
+    """
+    tests_directory = tmp_path / "tests"
+    (tests_directory / "support" / "serial").mkdir(parents=True)
+    (tests_directory / "support" / "serial.rs").write_text(
+        _LOCKING + "mod case_x;\n", encoding="utf-8"
+    )
+    (tests_directory / "support" / "serial" / "case_x.rs").write_text(
+        _LOCKING, encoding="utf-8"
+    )
+    (tests_directory / "dual.rs").write_text(
+        '#[path = "support/serial.rs"]\nmod serial;\n'
+        '#[path = "support/serial/case_x.rs"]\nmod own_copy;\n',
+        encoding="utf-8",
+    )
+    root = tests_directory.resolve()
+    discovered, faults = lock_consuming_binaries(
+        load_test_sources(root), root=root
+    )
+    assert faults == [], f"the dual-declaration tree must be fault-free: {faults}"
+    assert discovered == frozenset({"dual"}), (
+        "a crate root's own declaration belongs to the binary: "
+        f"got {sorted(discovered)}"
+    )
