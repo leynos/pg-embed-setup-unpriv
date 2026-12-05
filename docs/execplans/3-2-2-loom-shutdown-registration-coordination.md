@@ -141,7 +141,7 @@ implementation pull request.
   - All five mutations are detected by both the per-model runs and the full
     `make test-loom` lane; the table is recorded below.
   - CodeRabbit CLI reviews cleared to zero findings.
-  - `make all` and `make test-loom` pass locally; hosted CI run 47564186508
+  - `make all` and `make test-loom` pass locally; hosted CI run 47566080124
     passed every job, including `Run Loom model tests (unprivileged)`.
   - Pull request #470 carries the change and the evidence above.
 
@@ -215,8 +215,8 @@ Validation evidence:
 - `make test-loom` passed 20 Loom tests, including the eight shutdown cases
   within the shared bounds.
 - Hosted CI run
-  [47564186508](https://github.com/leynos/pg-embed-setup-unpriv/actions/runs/47564186508)
-  succeeded on every job at the final head, and its
+  [47566080124](https://github.com/leynos/pg-embed-setup-unpriv/actions/runs/47566080124)
+  succeeded on every job at the final head in attempt 2, and its
   `Run Loom model tests (unprivileged)` step passed with 20 Loom tests.
 - The hosted CodeScene Code Health Review passed, and the local `cs delta`
   between the comparison base and the final head reported no issues.
@@ -365,7 +365,7 @@ committing.
 - Issue comment linking the session:
   <https://github.com/leynos/pg-embed-setup-unpriv/issues/233#issuecomment-7430162026>
 - CI run:
-  <https://github.com/leynos/pg-embed-setup-unpriv/actions/runs/47564186508>
+  <https://github.com/leynos/pg-embed-setup-unpriv/actions/runs/47566080124>
 - Pull request: <https://github.com/leynos/pg-embed-setup-unpriv/pull/470>
 
 ### Mutation evidence
