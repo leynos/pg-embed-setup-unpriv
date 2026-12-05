@@ -224,7 +224,6 @@ def _compiled_sources(
     *,
     is_crate_root: bool,
     sources: cabc.Mapping[Path, str],
-    barrier: Path | None = None,
 ) -> dict[Path, str]:
     """Return every source file a test binary compiles in, by path.
 
@@ -241,37 +240,24 @@ def _compiled_sources(
         plain module declarations resolve.
     sources : Mapping[Path, str]
         The loaded test sources, keyed by resolved path.
-    barrier : Path or None
-        A file whose own declarations are not followed. The file itself
-        is still recorded when reached, but the modules it declares are
-        not, which is how a caller separates a file reached through the
-        barrier from the same file declared directly.
 
     Returns
     -------
     dict[Path, str]
         The text of ``path`` and, transitively, of every module it
-        declares, except those reachable only through ``barrier``.
+        declares.
     """
     if path in seen:
         return seen
     source = sources[path]
     seen[path] = source
-    if path == barrier:
-        # The barrier's children compile under its namespace; a caller
-        # asking what the crate root owns must not inherit them.
-        return seen
     for declared in _MODULE_DECLARATION.finditer(source):
         module = _module_file(
             path, declared, is_crate_root=is_crate_root, sources=sources
         )
         if module is not None:
             _compiled_sources(
-                module,
-                seen,
-                is_crate_root=False,
-                sources=sources,
-                barrier=barrier,
+                module, seen, is_crate_root=False, sources=sources
             )
     return seen
 
@@ -316,9 +302,11 @@ def binary_own_sources(
     barrier or declared by the crate root itself. A file the barrier
     declares, and that a binary also declares at its crate root, is
     compiled twice: once under the barrier's namespace and once under the
-    binary's, so only the second copy belongs to the binary. Walking from
-    the crate root without following the barrier's modules keeps that
-    distinction.
+    binary's, so only the second copy belongs to the binary. Walking the
+    tree with the barrier removed keeps that distinction: a file reachable
+    only through the barrier disappears, while a file the crate root
+    declares itself is still found. The barrier file itself is absent for
+    the same reason; callers exclude it explicitly.
 
     Parameters
     ----------
@@ -327,25 +315,23 @@ def binary_own_sources(
     root : Path
         The resolved directory holding the integration-test sources.
     barrier : Path
-        The file whose own declarations are not followed, such as the
-        lock module. The file itself is still recorded when a crate root
-        declares it.
+        The file to remove before walking, such as the lock module, whose
+        declarations compile under its own namespace rather than a
+        binary's.
 
     Returns
     -------
     dict[str, frozenset[Path]]
         One entry per binary, in a stable order, each holding its crate
-        root and every file reachable from it without following
-        ``barrier``.
+        root and every file reachable from it with ``barrier`` removed.
     """
+    without_barrier = {
+        path: text for path, text in sources.items() if path != barrier
+    }
     return {
         name: frozenset(
             _compiled_sources(
-                path,
-                {},
-                is_crate_root=True,
-                sources=sources,
-                barrier=barrier,
+                path, {}, is_crate_root=True, sources=without_barrier
             )
         )
         for name, path in sorted(_source_files(sources, root))
