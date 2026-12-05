@@ -56,8 +56,11 @@ _SUPPORT_DIR = f"support{os.sep}"
 #: does not allow for on a loaded runner. A slow example is not a defect.
 _GENERATED = settings(max_examples=25, deadline=None)
 
+#: Binary names are file names, so they carry a prefix: a bare generated name
+#: such as ``con`` or ``aux`` is a reserved device name on Windows, and the
+#: tree could not be written there.
 _NAMES = st.lists(
-    st.from_regex(r"[a-z][a-z0-9_]{0,8}", fullmatch=True),
+    st.from_regex(r"bin_[a-z][a-z0-9_]{0,8}", fullmatch=True),
     min_size=1,
     max_size=5,
     unique=True,

@@ -21,10 +21,11 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-#: A group's heading, carrying the limit that makes nextest queue a test
-#: before its per-test ``slow-timeout`` clock starts.
+#: A group's heading. Only a custom group carries the limit that makes
+#: nextest queue a test before its per-test ``slow-timeout`` clock starts;
+#: ``@global`` is printed without one.
 _GROUP_HEADING = re.compile(
-    r"^group: (?P<name>\S+) \(max threads = (?P<threads>\d+)\)$"
+    r"^group: (?P<name>\S+)(?: \(max threads = (?P<threads>\d+)\))?$"
 )
 
 #: A binary's heading inside a group. nextest prints an integration test as
@@ -81,9 +82,10 @@ def parse_groups(listing: str) -> dict[str, Group]:
     Returns
     -------
     dict[str, Group]
-        Each group's thread limit and the binaries listed beneath it, keyed
-        by the group's name. A group that schedules nothing is present with
-        an empty set rather than absent.
+        Each custom group's thread limit and the binaries listed beneath it,
+        keyed by the group's name. A group that schedules nothing is present
+        with an empty set rather than absent. ``@global`` is reported without
+        a limit, so it is not a key; its entries belong to no custom group.
 
     Examples
     --------
@@ -99,6 +101,21 @@ def parse_groups(listing: str) -> dict[str, Group]:
     ...     )["serial"].binaries
     ... )
     ['alpha', 'probe']
+
+    A heading without a limit is ``@global``. The binaries printed beneath it
+    must not be attributed to the custom group printed before it.
+    >>> listing = (
+    ...     "group: serial (max threads = 1)\\n"
+    ...     "      probe::alpha:\\n"
+    ...     "          alpha\\n"
+    ...     "group: @global\\n"
+    ...     "  * override for default profile:\\n"
+    ...     "      probe::beta:\\n"
+    ...     "          beta\\n"
+    ... )
+    >>> groups = parse_groups(listing)
+    >>> sorted(groups), sorted(groups["serial"].binaries)
+    (['serial'], ['alpha'])
     """
     limits: dict[str, int] = {}
     binaries: dict[str, set[str]] = {}
@@ -106,9 +123,14 @@ def parse_groups(listing: str) -> dict[str, Group]:
     for line in listing.splitlines():
         heading = _GROUP_HEADING.match(line)
         if heading:
-            current = heading.group("name")
-            limits[current] = int(heading.group("threads"))
-            binaries.setdefault(current, set())
+            limit = heading.group("threads")
+            # ``@global`` carries no limit and is not a group this contract
+            # reads, but the binaries printed beneath it must not be added to
+            # the custom group printed before it.
+            current = heading.group("name") if limit is not None else None
+            if current is not None:
+                limits[current] = int(limit)
+                binaries.setdefault(current, set())
             continue
         entry = _BINARY_HEADING.match(line)
         if entry is not None and current is not None:
