@@ -148,36 +148,31 @@ fn classify(caught: Result<CallResult, Box<dyn Any + Send>>) -> PairResult {
     }
 }
 
-#[test]
+#[rstest]
+#[case::concurrent_calls(false)]
+#[case::success_notification(true)]
 #[ignore = "requires Loom model checking"]
-fn shutdown_hook_registers_once_under_concurrent_calls() {
-    run_loom_model(|| {
+fn shutdown_hook_registers_once_under_concurrent_calls(#[case] gated: bool) {
+    run_loom_model(move || {
         let model = Model::new();
-        let outcomes = run_pair(
-            &model,
-            &model.effects(MAIN_PAYLOAD),
-            model.effects(PARTNER_PAYLOAD),
-        );
+        let outcomes = if gated {
+            run_pair(
+                &model,
+                &model.gated_effects(MAIN_PAYLOAD),
+                model.gated_effects(PARTNER_PAYLOAD),
+            )
+        } else {
+            run_pair(
+                &model,
+                &model.effects(MAIN_PAYLOAD),
+                model.effects(PARTNER_PAYLOAD),
+            )
+        };
 
         assert_one_registered(&outcomes, Ok(RegisterOutcome::AlreadyRegistered));
-        assert_eq!(model.shared.callback_successes(), 1);
-        assert_published(&model, &outcomes);
-    });
-}
-
-#[test]
-#[ignore = "requires Loom model checking"]
-fn shutdown_hook_waiter_observes_success_notification() {
-    run_loom_model(|| {
-        let model = Model::new();
-        let outcomes = run_pair(
-            &model,
-            &model.gated_effects(MAIN_PAYLOAD),
-            model.gated_effects(PARTNER_PAYLOAD),
-        );
-
-        assert_one_registered(&outcomes, Ok(RegisterOutcome::AlreadyRegistered));
-        assert_waiter_parked(&model);
+        if gated {
+            assert_waiter_parked(&model);
+        }
         assert_eq!(model.shared.callback_successes(), 1);
         assert_published(&model, &outcomes);
     });
