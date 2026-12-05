@@ -298,6 +298,16 @@ impl ClusterHandle {
     /// The method is idempotent: subsequent calls after the first
     /// successful registration are no-ops. Only one cluster can be
     /// tracked per process, matching the one-shared-cluster pattern.
+    /// Concurrent callers wait for an in-flight registration and then observe
+    /// its outcome; a failed attempt releases the reservation so a later call
+    /// can retry, and an already installed `atexit` callback is not installed
+    /// again.
+    ///
+    /// Process exit while registration is in progress, while the registration
+    /// lock is held, or while the state is being published is not supported:
+    /// the exit callback observes no work in those windows. `abort`, forced
+    /// termination and `_exit` paths that skip `atexit` handlers are also
+    /// outside the contract.
     ///
     /// # Platform Support
     ///
@@ -309,8 +319,8 @@ impl ClusterHandle {
     ///
     /// # Errors
     ///
-    /// Returns an error if `libc::atexit` registration fails on a supported
-    /// platform.
+    /// Returns an error if the postmaster PID file is malformed or unreadable,
+    /// or if `libc::atexit` registration fails on a supported platform.
     ///
     /// # Examples
     ///

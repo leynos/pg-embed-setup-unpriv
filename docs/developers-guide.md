@@ -1159,6 +1159,47 @@ PG_EMBED_LOOM_PROFILE=pr target/debug/deps/pg_embedded_setup_unpriv-<hash> \
   --exact --ignored --nocapture --test-threads=1
 ```
 
+### Shutdown-hook registration verification
+
+The shutdown-hook models in `src/cluster/shutdown_hook/loom_tests/mod.rs`
+drive the production coordinator in `src/cluster/shutdown_hook/coordinator.rs`
+through the `loom::sync` adapter in
+`src/cluster/shutdown_hook/loom_tests/harness.rs`. They do not contain a second
+copy of the state machine. The models verify:
+
+- a caller that finds `Registering` waits on the production condition variable
+  and rechecks the slot after waking, rather than polling; an early wake while
+  the slot is still `Registering` makes the waiter park again;
+- commit publishes the value and `callback_installed` together and wakes the
+  waiting caller;
+- rollback after a preflight, callback or failsafe failure returns the slot to
+  `Empty` and wakes the waiting caller, so it can take over;
+- rollback during unwinding also releases the reservation, so a panicking
+  constructor cannot strand later callers;
+- the external callback is installed at most once across failure, retry and
+  unwind, and attempts and successes are counted separately;
+- the non-blocking snapshot used by the `atexit` callback observes `Busy`,
+  `NotPublished`, or a fully published value with `callback_installed = true`,
+  never a partially published registration, and a snapshot taken while the
+  slot lock is held reports `Busy`.
+
+Every shutdown model has one registrant and at most one waiting caller, so the
+suite verifies that a waiting caller is notified; it does not distinguish
+`notify_all` from `notify_one`. The production coordinator uses `notify_all`.
+
+These are assumed external effects and are not verified by Loom: `libc::atexit`
+and the real process-exit callback, PID-file contents and identity, platform
+signals and Job Objects, and actual postmaster termination. Native unit tests,
+subprocess lifecycle tests and cleanup tests cover the parts that can be
+exercised in-process.
+
+Process exit during registration is explicitly unsupported. The exit callback
+yields no work when the slot is busy or has not published a registration. It
+can observe a published registration if publication completes and unlocks the
+slot before registration returns. It also provides no guarantee for `abort`,
+forced termination, or process-level `_exit` paths that skip `atexit`
+handlers. Do not present the registration models as exit-race coverage.
+
 ### Scoped environment modelling
 
 Production and Loom both route `ScopedEnv` environment access through the same
