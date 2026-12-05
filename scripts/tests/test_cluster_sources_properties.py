@@ -24,6 +24,7 @@ import dataclasses
 import typing as typ
 from pathlib import Path
 
+from cluster_sources import binary_sources
 from cluster_tier_inventory import spawning_cluster_binaries
 from hypothesis import given
 from hypothesis import strategies as st
@@ -118,10 +119,13 @@ def _nested(crate_root: Path, name: str, *, is_fixture: bool) -> list[tuple[Path
     """A module that declares a module of its own.
 
     ``#[path]`` is relative to the declaring file, so the fixture's
-    private module directory sits inside the fixture directory too.
+    private module directory sits inside the fixture directory too. The
+    helper is itself reached through ``#[path]``, and rustc searches a
+    bare declaration beside such a file, so the inner file sits beside
+    the helper rather than in a directory named after it.
     """
     helper = crate_root.parent / name / "helper.rs"
-    inner = helper.parent / "helper" / "inner.rs"
+    inner = helper.parent / "inner.rs"
     return [
         (crate_root, f'#[path = "{name}/helper.rs"]\nmod helper;\n'),
         (helper, "mod inner;\n"),
@@ -296,3 +300,22 @@ def test_the_scan_reports_exactly_the_binaries_compiling_both_markers(
     """
     sources, root, expected = tree
     assert spawning_cluster_binaries(sources, root=root) == expected
+
+
+def test_a_plain_child_of_a_path_loaded_module_is_searched_beside_it() -> None:
+    """rustc looks for a bare declaration beside a ``#[path]``-loaded file."""
+    root = Path("/generated/tests")
+    sources = {
+        root / "probe.rs": '#[path = "support/parent.rs"]\nmod parent;\n',
+        root / "support" / "parent.rs": "mod child;\n",
+        root / "support" / "child.rs": "",
+        root / "support" / "parent" / "child.rs": "",
+    }
+    compiled = binary_sources(sources, root=root)["probe"]
+    assert compiled == frozenset(
+        {
+            root / "probe.rs",
+            root / "support" / "parent.rs",
+            root / "support" / "child.rs",
+        }
+    ), f"the stem-named copy must not be compiled: {sorted(compiled)}"

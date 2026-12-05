@@ -339,19 +339,23 @@ def test_a_lock_directory_file_declared_by_a_binary_is_a_member() -> None:
 def test_a_file_declared_twice_belongs_to_the_binary(tmp_path: Path) -> None:
     """A crate root's own declaration compiles tests nothing covers.
 
-    The lock module declares ``case_x``, so that copy is named
-    ``serial::case_x`` and the embedded term schedules it. The binary also
-    declares the same file at its crate root, which compiles a second copy
-    named under the binary; those tests are not covered, so the binary is a
-    member even though the file is in the lock module's namespace. The
-    crate root's ``#[path]`` is followed by another attribute, the shape
-    ``tests/durability_defaults.rs`` uses, so the declaration is only
-    found when a path attribute need not come last.
+    The lock module declares ``case_x`` through an explicit path, so that
+    copy is named ``serial::case_x`` and the embedded term schedules it.
+    The binary also declares the same file at its crate root, which
+    compiles a second copy named under the binary; those tests are not
+    covered, so the binary is a member even though the file is in the lock
+    module's namespace. The crate root's ``#[path]`` is followed by
+    another attribute, the shape ``tests/durability_defaults.rs`` uses, so
+    the declaration is only found when a path attribute need not come
+    last.
     """
     tests_directory = tmp_path / "tests"
     (tests_directory / "support" / "serial").mkdir(parents=True)
+    # rustc searches a bare declaration in a ``#[path]``-loaded file
+    # beside that file, so the lock module needs the explicit path.
     (tests_directory / "support" / "serial.rs").write_text(
-        _LOCKING + "mod case_x;\n", encoding="utf-8"
+        _LOCKING + '#[path = "serial/case_x.rs"]\nmod case_x;\n',
+        encoding="utf-8",
     )
     (tests_directory / "support" / "serial" / "case_x.rs").write_text(
         _LOCKING, encoding="utf-8"
