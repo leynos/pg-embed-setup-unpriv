@@ -672,11 +672,45 @@ The Loom models cover the schedule-sensitive lifecycle paths: scoped
 environment state, per-template database creation, shared singleton
 initialization, and shutdown-hook registration.
 
-The scheduler budget in `src/env/loom_tests.rs` currently uses
-`max_threads = 3`, `max_branches = 64`, and `preemption_bound = Some(3)`. The
-three bounds jointly constrain the search space so the suite stays tractable.
-Changing any of them requires justification, and may need matching CI timeout
-adjustments.
+The shared scheduler budget in `src/loom_model.rs` uses `max_threads = 3`,
+`max_branches = 64`, and `preemption_bound = Some(3)`. The three bounds jointly
+constrain the search space so the suite stays tractable. Changing any of them
+requires justification, and may need matching CI timeout adjustments.
+Individual models may carry their own copies of these bounds; those copies must
+stay in step with the shared budget.
+
+### Shutdown-hook registration verification
+
+The shutdown-hook Loom models in `src/cluster/shutdown_hook/loom_tests.rs`
+drive the production coordinator in `src/cluster/shutdown_hook/coordinator.rs`
+through a `loom::sync` adapter. They do not contain a second copy of the state
+machine. The models verify:
+
+- a caller that finds `Registering` waits on the production condition variable
+  and rechecks the slot after waking, rather than polling;
+- commit publishes the value and `callback_installed` together and wakes every
+  waiting caller;
+- rollback after a preflight or callback failure returns the slot to `Empty`
+  and wakes waiting callers, so a waiter can take over;
+- rollback during unwinding also releases the reservation, so a panicking
+  constructor cannot strand later callers;
+- the external callback is installed at most once across failure, retry and
+  unwind, and attempts and successes are counted separately;
+- the non-blocking snapshot used by the `atexit` callback observes `Busy`,
+  `NotPublished`, or a fully published value with `callback_installed = true`,
+  never a partially published registration.
+
+These are assumed external effects and are not verified by Loom: `libc::atexit`
+and the real process-exit callback, PID-file contents and identity, platform
+signals and Job Objects, and actual postmaster termination. Native unit tests,
+subprocess lifecycle tests and cleanup tests cover the parts that can be
+exercised in-process.
+
+Process exit during registration is explicitly unsupported. The exit callback
+takes no work while a reservation is in flight, while the state lock is held,
+or while registration is being published; it also provides no guarantee for
+`abort`, forced termination, or processor-level `_exit` paths that skip
+`atexit` handlers. Do not present the registration models as exit-race coverage.
 
 Production and Loom both route `ScopedEnv` environment access through the same
 guard-aware `EnvLockOps` boundary. `lock_env_mutex` acquires the lock guard,
