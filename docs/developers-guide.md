@@ -692,8 +692,8 @@ second copy of the state machine. The models verify:
   the slot is still `Registering` makes the waiter park again;
 - commit publishes the value and `callback_installed` together and wakes the
   waiting caller;
-- rollback after a preflight or callback failure returns the slot to `Empty`
-  and wakes the waiting caller, so it can take over;
+- rollback after a preflight, callback or failsafe failure returns the slot
+  to `Empty` and wakes the waiting caller, so it can take over;
 - rollback during unwinding also releases the reservation, so a panicking
   constructor cannot strand later callers;
 - the external callback is installed at most once across failure, retry and
@@ -713,10 +713,11 @@ subprocess lifecycle tests and cleanup tests cover the parts that can be
 exercised in-process.
 
 Process exit during registration is explicitly unsupported. The exit callback
-takes no work while a reservation is in flight, while the state lock is held,
-or while registration is being published; it also provides no guarantee for
-`abort`, forced termination, or processor-level `_exit` paths that skip
-`atexit` handlers. Do not present the registration models as exit-race coverage.
+yields no work when the slot is busy or has not published a registration. It
+can observe a published registration if publication completes and unlocks the
+slot before registration returns. It also provides no guarantee for `abort`,
+forced termination, or processor-level `_exit` paths that skip `atexit`
+handlers. Do not present the registration models as exit-race coverage.
 
 Production and Loom both route `ScopedEnv` environment access through the same
 guard-aware `EnvLockOps` boundary. `lock_env_mutex` acquires the lock guard,

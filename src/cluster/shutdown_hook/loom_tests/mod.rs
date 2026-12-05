@@ -30,15 +30,16 @@ use assertions::{
     assert_waiter_entries,
     observe_snapshot,
     published_payload,
+    slot_is_empty,
 };
 use harness::{
     CALLBACK_FAILURE,
+    FAILSAFE_FAILURE,
     FakeEffects,
     LoomRegistrationSync,
     Model,
     PREFLIGHT_FAILURE,
     StepOutcome,
-    slot_is_empty,
     spawn_caller,
     spawn_panicking_caller,
 };
@@ -55,6 +56,13 @@ const PARTNER_PAYLOAD: usize = 22;
 
 type CallResult = Result<RegisterOutcome, &'static str>;
 type PairOutcomes = [(usize, CallResult); 2];
+
+/// Expected scripted failure and callback attempt count for one case.
+#[derive(Clone, Copy)]
+struct ExpectedFailure {
+    message: &'static str,
+    callback_attempts: usize,
+}
 
 /// Outcome of one caller in a scenario that permits unwinding.
 enum PairResult {
@@ -216,32 +224,51 @@ fn shutdown_hook_waiter_rechecks_after_early_notification() {
 #[case::preflight_failure(
     vec![StepOutcome::Fail],
     Vec::new(),
-    PREFLIGHT_FAILURE,
-    1
+    Vec::new(),
+    ExpectedFailure {
+        message: PREFLIGHT_FAILURE,
+        callback_attempts: 1,
+    }
 )]
 #[case::callback_failure(
     Vec::new(),
     vec![StepOutcome::Fail],
-    CALLBACK_FAILURE,
-    2
+    Vec::new(),
+    ExpectedFailure {
+        message: CALLBACK_FAILURE,
+        callback_attempts: 2,
+    }
+)]
+#[case::failsafe_failure(
+    Vec::new(),
+    Vec::new(),
+    vec![StepOutcome::Fail],
+    ExpectedFailure {
+        message: FAILSAFE_FAILURE,
+        callback_attempts: 1,
+    }
 )]
 #[ignore = "requires Loom model checking"]
 fn shutdown_hook_waiter_takes_over_after_failure(
     #[case] preflight_script: Vec<StepOutcome>,
     #[case] callback_script: Vec<StepOutcome>,
-    #[case] expected_error: &'static str,
-    #[case] expected_callback_attempts: usize,
+    #[case] failsafe_script: Vec<StepOutcome>,
+    #[case] expected: ExpectedFailure,
 ) {
     run_loom_model(move || {
-        let model = Model::with_scripts(preflight_script.clone(), callback_script.clone());
+        let model = Model::with_scripts(
+            preflight_script.clone(),
+            callback_script.clone(),
+            failsafe_script.clone(),
+        );
         let outcomes = run_pair(
             &model,
             &model.gated_effects(MAIN_PAYLOAD),
             model.gated_effects(PARTNER_PAYLOAD),
         );
 
-        assert_one_registered(&outcomes, Err(expected_error));
-        assert_attempts(&model, expected_callback_attempts);
+        assert_one_registered(&outcomes, Err(expected.message));
+        assert_attempts(&model, expected.callback_attempts);
         assert_published(&model, &outcomes);
     });
 }
@@ -250,7 +277,7 @@ fn shutdown_hook_waiter_takes_over_after_failure(
 #[ignore = "requires Loom model checking"]
 fn shutdown_hook_retry_succeeds_after_rollback() {
     run_loom_model(|| {
-        let model = Model::with_scripts(vec![StepOutcome::Fail], Vec::new());
+        let model = Model::with_scripts(vec![StepOutcome::Fail], Vec::new(), Vec::new());
         let failing = model.effects(MAIN_PAYLOAD);
 
         let failing_outcome = spawn_caller(Arc::clone(&model.sync), failing)

@@ -101,8 +101,8 @@ Methods and evidence:
   is removed.
 - Invariant 5 is checked natively with fake effects and in Loom by counting
   installation attempts and successes separately.
-- Native unit tests cover the std adapter, poison recovery, error rollback,
-  retry, and unwind rollback.
+- Native unit tests cover the std adapter, poison recovery, preflight,
+  callback and failsafe rollback, retry, and unwind rollback.
 - Axioms: `libc::atexit`, platform process control, PID-file contents and real
   process termination remain outside the model. Native subprocess and cleanup
   tests cover the parts that can be exercised in-process.
@@ -120,8 +120,8 @@ implementation pull request.
   tests, and pass the native gates.
   - Coordinator, production effects, snapshot and reset are written.
   - Native coordinator tests, including poisoned-lock recovery through `lock`,
-    `try_lock` and `wait`, and the two exit-hook busy-state tests are written
-    and pass.
+    `try_lock` and `wait`, failsafe-failure rollback, and the two exit-hook
+    busy-state tests are written and pass.
   - `make all` passes, including the native shutdown, cleanup and subprocess
     lifecycle tests.
 - [x] (2026-12-05) M2: replace the Loom model with production-driven gated
@@ -131,7 +131,7 @@ implementation pull request.
   - The first bounded runs exceeded 64 branches in the three takeover
     scenarios. Consolidating shared harness state behind one `Arc` and making
     the takeover scripts role-agnostic (two threads, one gate) brought every
-    model inside the shared bounds. `make test-loom` passes: 20 Loom tests,
+    model inside the shared bounds. `make test-loom` passes: 21 Loom tests,
     including 8 shutdown cases across 6 test functions. The registration and
     takeover cases each share one `#[rstest]` function.
 - [x] (2026-12-05) M3: record mutation evidence, update developer documentation
@@ -188,10 +188,10 @@ implementation pull request.
   the 400-line limit, and the coordinator tests form a coherent unit.
   Date/Author: 2026-12-05 / Claude
 - Decision: record an explicit scope exception for the line-count tolerance.
-  The final change is 11 non-ExecPlan files and 1,546 net lines measured from
+  The final change is 11 non-ExecPlan files and 1,633 net lines measured from
   the merge base `57bea44`, mainly the coordinator (352 lines), its native
-  tests (338), the Loom harness (387), scenarios (348) and assertion helpers
-  (152). The initial 900-line estimate was too small for the approved coding
+  tests (381), the Loom harness (390), scenarios (363) and assertion helpers
+  (174). The initial 900-line estimate was too small for the approved coding
   plan, but no feature beyond that plan was added; splitting the coordinator,
   its native tests or the Loom harness would break the verified correspondence
   the plan exists to establish. A review-time two-dot comparison against a moved
@@ -213,14 +213,15 @@ Validation evidence:
 
 - `make all` passed: formatting, Markdown lint and spelling, Clippy, Whitaker,
   native and script tests, and workflow contracts.
-- `make test-loom` passed 20 Loom tests, including the eight shutdown cases
+- `make test-loom` passed 21 Loom tests, including the nine shutdown cases
   within the shared bounds.
 - Hosted CI run
   [47566080124](https://github.com/leynos/pg-embed-setup-unpriv/actions/runs/47566080124)
   succeeded on every job at head `0ab1a71` in attempt 2, and its
   `Run Loom model tests (unprivileged)` step passed with 20 Loom tests.
   `0ab1a71` was a documentation-only head with the same code as `7555173`, the
-  last code-changing head.
+  last code-changing head. The failsafe takeover case was added after that run;
+  the final tree's hosted run is recorded in pull request #470.
 - The hosted CodeScene Code Health Review passed, and the local `cs delta`
   between the comparison base and the final head reported no issues.
 
@@ -312,9 +313,8 @@ successes. Every scenario joins every thread and never spins.
 
 Scenarios: concurrent pair; waiter observes success; waiter rechecks after an
 early notification while the slot is still `Registering`; waiter takes over
-after preflight failure; waiter takes over after callback failure; retry after
-rollback; unwind releases the reservation; callback snapshot never sees partial
-registration.
+after preflight, callback or failsafe failure; retry after rollback; unwind
+releases the reservation; callback snapshot never sees partial registration.
 
 M3: Prove sensitivity and document.
 
@@ -384,7 +384,7 @@ mutation:
 The pristine coordinator was restored after each run (`cmp` confirmed the
 restore). All five full-lane runs failed with exit status 2. The lane aborts
 inside the first deadlocking model, so the per-model matrix below records the
-complete detector set; M5 failed cleanly with 19 passed and 1 failed. Every run
+complete detector set; M5 failed cleanly with 19 passed and 2 failed. Every run
 ended well inside the ten-minute CI step.
 
 | Mutation                                              | Failing models                                                                                                                                                                       | Failure form                                                                      |
@@ -395,11 +395,11 @@ ended well inside the ten-minute CI step.
 | M4: disarm the reservation guard during unwind        | `shutdown_hook_unwind_releases_reservation`                                                                                                                                          | Loom deadlock report                                                              |
 | M5: drop `callback_installed` persistence on rollback | `shutdown_hook_unwind_releases_reservation`                                                                                                                                          | Assertion `the takeover must reuse the installed callback`: `left: 2`, `right: 1` |
 
-Full-lane observations: M1 was first detected by
-`shutdown_hook_waiter_rechecks_after_early_notification` (deadlock), M2 by
-`shutdown_hook_unwind_releases_reservation` (deadlock after the scripted
-panic), M3 by the preflight-failure takeover case (deadlock), M4 by the unwind
-model (deadlock), and M5 by the unwind model's assertion.
+Full-lane observations: M1 was first detected by the success-notification case
+(deadlock), M2 by the preflight-failure takeover case (deadlock), M3 by
+`shutdown_hook_retry_succeeds_after_rollback` (assertion) and the unwind model
+(deadlock), M4 by the unwind model (deadlock), and M5 by the unwind model and
+the failsafe takeover case (assertions).
 
 The callback-snapshot model passes under every mutation, as expected: the
 mutations affect publication, wake-up or installation bookkeeping, while the

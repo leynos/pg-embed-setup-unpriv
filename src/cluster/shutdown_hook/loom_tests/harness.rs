@@ -27,7 +27,6 @@ use super::super::coordinator::{
     self,
     RegisterOutcome,
     RegistrationEffects,
-    RegistrationState,
     RegistrationSync,
     SlotState,
     TryLock,
@@ -35,6 +34,7 @@ use super::super::coordinator::{
 
 pub(super) const PREFLIGHT_FAILURE: &str = "scripted preflight failure";
 pub(super) const CALLBACK_FAILURE: &str = "scripted callback failure";
+pub(super) const FAILSAFE_FAILURE: &str = "scripted failsafe failure";
 pub(super) const UNWIND_MESSAGE: &str = "scripted unwind after callback installation";
 
 type CallResult = Result<RegisterOutcome, &'static str>;
@@ -163,6 +163,8 @@ impl StepScript {
 
     pub(super) fn attempts(&self) -> usize { self.attempts.load(Ordering::SeqCst) }
 
+    const fn is_scripted(&self) -> bool { !self.outcomes.is_empty() }
+
     fn next(&self) -> StepOutcome {
         let attempt = self.attempts.fetch_add(1, Ordering::SeqCst);
         self.outcomes
@@ -183,6 +185,7 @@ enum PartnerGate {
 pub(super) struct ModelShared {
     preflight_script: StepScript,
     callback_script: StepScript,
+    failsafe_script: StepScript,
     callback_successes: AtomicUsize,
     reserved_gate: OneShotGate,
     waiter_gate: OneShotGate,
@@ -289,7 +292,13 @@ impl RegistrationEffects for FakeEffects {
         {
             panic::panic_any(UNWIND_MESSAGE);
         }
-        Ok(self.payload)
+        if !self.shared.failsafe_script.is_scripted() {
+            return Ok(self.payload);
+        }
+        match self.shared.failsafe_script.next() {
+            StepOutcome::Succeed => Ok(self.payload),
+            StepOutcome::Fail => Err(FAILSAFE_FAILURE),
+        }
     }
 }
 
@@ -300,25 +309,31 @@ pub(super) struct Model {
 }
 
 impl Model {
-    pub(super) fn new() -> Self { Self::build(Vec::new(), Vec::new(), false) }
+    pub(super) fn new() -> Self { Self::build(Vec::new(), Vec::new(), Vec::new(), false) }
 
-    /// Creates a model whose first preflight/callback attempts follow `scripts`.
-    pub(super) fn with_scripts(preflight: Vec<StepOutcome>, callback: Vec<StepOutcome>) -> Self {
-        Self::build(preflight, callback, false)
+    /// Creates a model whose scripted attempts follow the supplied outcomes.
+    pub(super) fn with_scripts(
+        preflight: Vec<StepOutcome>,
+        callback: Vec<StepOutcome>,
+        failsafe: Vec<StepOutcome>,
+    ) -> Self {
+        Self::build(preflight, callback, failsafe, false)
     }
 
     /// Creates a model whose first successful build unwinds after installing
     /// the callback.
-    pub(super) fn panicking() -> Self { Self::build(Vec::new(), Vec::new(), true) }
+    pub(super) fn panicking() -> Self { Self::build(Vec::new(), Vec::new(), Vec::new(), true) }
 
     fn build(
         preflight: Vec<StepOutcome>,
         callback: Vec<StepOutcome>,
+        failsafe: Vec<StepOutcome>,
         panic_after_callback: bool,
     ) -> Self {
         let shared = Arc::new(ModelShared {
             preflight_script: StepScript::new(preflight),
             callback_script: StepScript::new(callback),
+            failsafe_script: StepScript::new(failsafe),
             callback_successes: AtomicUsize::new(0),
             reserved_gate: OneShotGate::new(),
             waiter_gate: OneShotGate::new(),
@@ -372,16 +387,4 @@ pub(super) fn spawn_panicking_caller(
     thread::spawn(move || {
         panic::catch_unwind(AssertUnwindSafe(|| coordinator::register(&*sync, &effects)))
     })
-}
-
-pub(super) fn panic_message(payload: &(dyn Any + Send)) -> &str {
-    payload
-        .downcast_ref::<&'static str>()
-        .copied()
-        .unwrap_or("<non-string panic payload>")
-}
-
-pub(super) fn slot_is_empty(sync: &LoomRegistrationSync<usize>) -> bool {
-    let guard = sync.lock();
-    matches!(&guard.registration, RegistrationState::Empty)
 }
