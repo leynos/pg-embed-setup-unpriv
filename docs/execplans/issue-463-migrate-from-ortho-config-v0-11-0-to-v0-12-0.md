@@ -64,7 +64,8 @@ on 0.12.0, and the dependency graph contains exactly one `ortho_config`,
 
 ## Tolerances (exception triggers)
 
-The authorized overrun measured at the final assessment head is recorded in D14.
+The authorized overrun measured at the assessed head `e8a764b` is recorded in
+D14.
 
 - Files: stop if implementation changes more than 10 non-ExecPlan files.
   Exclude this ExecPlan from the count.
@@ -200,6 +201,13 @@ applicability-matrix and provenance expectations carried into this plan.
   selection rules as a design addendum in
   `docs/zero-config-raii-postgres-test-fixture-design.md`, and this plan's
   final status.
+- [x] (2026-12-05) The ExecPlan and original-issue assessments for `e8a764b`
+  confirmed the implementation and found only plan-traceability gaps. Corrected
+  the Windows test artefact, replaced the removed `writable_drive_root`
+  reference with the `NamedTempFile` guard, recorded `b1c8777` as an earlier
+  head and named the assessed head's Actions run, corrected the binary-case
+  non-vacuity statement, and updated D14 to the 20-file/721-test-line
+  measurement over `57bea44..e8a764b`.
 
 ## Surprises & discoveries
 
@@ -354,16 +362,22 @@ applicability-matrix and provenance expectations carried into this plan.
   a proptest states the precedence invariant over generated presence and value
   combinations that the named rows do not exhaust.
 - D14. Decision: accept and record the tolerance overrun rather than reverting
-  required work. Measured over `57bea44..HEAD` at the assessment-repair head,
-  the change touches 19 non-ExecPlan files (limit 10) and 720 net test lines
-  (limit 300); configuration is 5 net lines and documentation is 4,130 net
-  lines, both within their limits. The overrun comes from the issue-mandated
-  byte-for-byte imports and provenance/index files plus the CodeRabbit-required
-  user-guide, developer-guide, and proptest repairs and the assessment-driven
+  required work. Measured over `57bea44..e8a764b` at the assessed head, the
+  change touches 20 non-ExecPlan files (limit 10) and 721 net test lines (limit
+  300); configuration is 0 net lines (7 added and 7 removed, version-only) and
+  documentation is 4,201 net lines, both within their limits. At the earlier
+  assessment-repair head `c677111` the same measurement was 19 files and 720
+  net test lines (documentation 4,105 net lines); the later design addendum
+  adds the twentieth file, the test-import fix adds one net test line, and the
+  later documentation repairs add the remaining documentation lines. The
+  overrun comes from the issue-mandated byte-for-byte imports and
+  provenance/index files plus the CodeRabbit-required user-guide,
+  developer-guide, and proptest repairs and the assessment-driven
   unreadable-file, binary-boundary, and Windows path-shape tests. The user's
   explicit pr-babysitting-and-merge instruction on 2026-12-04 authorizes those
   review-driven repairs; no production source line changed. Date/Author:
-  2026-12-04, implementation agent (after CodeRabbit assessment).
+  2026-12-04, implementation agent (after CodeRabbit assessment); measurement
+  updated 2026-12-05.
 - D15. Decision: split the Windows path tests into
   `tests/config_discovery_windows.rs`, share the injected-environment helpers
   through `tests/support/ortho_env.rs`, use a `NamedTempFile` guard for the
@@ -588,16 +602,18 @@ surface as load errors even when another candidate is available.
   Unix non-root; two binary failure cases. Artefacts:
   `tests/config_discovery.rs` and `tests/config_error_boundary.rs`. Evidence:
   each returns a non-zero exit or a load error naming the offending path.
-  Non-vacuity: the binary cases include a valid `.pg.toml`, so a fallback would
-  succeed if fail-closed were broken. Limitation: root can read mode-000 files,
-  so the root lane records a privilege limitation rather than a false pass.
+  Non-vacuity: the missing-selector binary case also creates a valid
+  `.pg.toml`, so a fallback would succeed if fail-closed were broken; the
+  invalid-`PG_PORT` case has no automatic candidate and fails for the typed
+  value. Limitation: root can read mode-000 files, so the root lane records a
+  privilege limitation rather than a false pass.
 - Obligation: `INV-windows-path-shapes`.
   Method: Windows-only tests for a drive-relative selector and a drive-less
   rooted selector, each with a valid `.pg.toml` present. Rationale: these
   shapes cannot be constructed on Linux; the Windows CI lane is the platform
   evidence. Domain: `C:config.toml` and `\<unique>.toml`. Artefact:
-  `tests/config_discovery.rs`. Evidence: both load attempts fail closed.
-  Non-vacuity: the automatic candidate would otherwise load.
+  `tests/config_discovery_windows.rs`. Evidence: both load attempts fail
+  closed. Non-vacuity: the automatic candidate would otherwise load.
 - Obligation: `INV-precedence-property`.
   Method: a proptest generating an optional port for each of the file,
   environment, and explicit CLI layers and asserting
@@ -882,7 +898,7 @@ drive-root write limitation, while the CI lane fails loudly if the root cannot
 be opened or written, so a passing Windows test proves the anchoring assertion
 ran.
 
-Pull-request CI on the final head `b1c8777`:
+Pull-request CI on the assessed head `e8a764b`:
 
 ```plaintext
 pass  Build at the declared rust-version (MSRV)
@@ -894,12 +910,15 @@ pass  Binstall (linux, windows, macos)
 pass  selftest, CodeScene Code Health Review, Gecko Security Review
 ```
 
-The Windows job passing proves the positive drive-less rooted anchoring
-assertion ran: `writable_drive_root` returns an error in CI when the drive root
-cannot be opened or written, so the test cannot silently skip there.
+Actions run 47559792631 (selftest in run 47559792615). The earlier head
+`b1c8777` passed the same lanes.
 
-Pull-request CI on the earlier head `43cb8eb` (superseded by the
-assessment-repair head):
+The Windows job passing proves the positive drive-less rooted anchoring
+assertion ran: creating the drive-root `NamedTempFile` returns an error in CI
+when the file cannot be written, so the test cannot silently skip there.
+
+Pull-request CI on the earlier head `43cb8eb` (superseded by the later heads
+`b1c8777` and `e8a764b`):
 
 ```plaintext
 pass  Build at the declared rust-version (MSRV)
