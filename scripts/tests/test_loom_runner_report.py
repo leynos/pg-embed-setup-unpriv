@@ -303,6 +303,15 @@ def test_survives_a_malformed_start_marker(tmp_path: Path) -> None:
     loom_runner.write_summary(report, tmp_path / "report", {})
 
     assert report.settings.max_threads == 0, "an unreadable marker leaves no bounds"
+    assert report.settings.known is False, "unreadable bounds must read as unknown"
+    document = json.loads((tmp_path / "report" / "summary.json").read_text())
+    assert document["settings"]["known"] is False, (
+        "the JSON summary must mark the bounds unknown"
+    )
+    markdown = (tmp_path / "report" / "summary.md").read_text()
+    assert "unknown (no model reported its bounds)" in markdown, (
+        "the Markdown summary must not present the sentinel as real bounds"
+    )
     assert (tmp_path / "report" / "summary.json").exists(), (
         "the summary must be written even when a marker cannot be read"
     )

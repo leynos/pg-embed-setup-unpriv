@@ -235,4 +235,6 @@ def settings_from_logs(logs: Path, models: Sequence[Model]) -> EffectiveSettings
         )
         if settings is not None:
             return settings
-    return EffectiveSettings(0, 0, None, "unknown", "unknown", "unknown")
+    return EffectiveSettings(
+        0, 0, None, "unknown", "unknown", "unknown", known=False
+    )
