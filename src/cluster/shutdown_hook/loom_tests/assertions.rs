@@ -3,13 +3,35 @@
 //! Keeping the model criteria in one place stops the scenarios from repeating
 //! large assertion blocks and keeps each scenario focused on its schedule.
 
+use std::any::Any;
+
 use super::{
-    super::coordinator::{self, RegisterOutcome, SnapshotState},
+    super::coordinator::{
+        self,
+        RegisterOutcome,
+        RegistrationState,
+        RegistrationSync,
+        SnapshotState,
+    },
     CallResult,
     PairOutcomes,
     PairResult,
-    harness::{LoomRegistrationSync, Model, UNWIND_MESSAGE, panic_message},
+    harness::{LoomRegistrationSync, Model, UNWIND_MESSAGE},
 };
+
+/// Formats a panic payload produced by the scripted effects.
+fn panic_message(payload: &(dyn Any + Send)) -> &str {
+    payload
+        .downcast_ref::<&'static str>()
+        .copied()
+        .unwrap_or("<non-string panic payload>")
+}
+
+/// Returns whether the slot is empty.
+pub(super) fn slot_is_empty(sync: &LoomRegistrationSync<usize>) -> bool {
+    let guard = sync.lock();
+    matches!(&guard.registration, RegistrationState::Empty)
+}
 
 /// Returns the published payload, or `None` when the snapshot is not
 /// published.

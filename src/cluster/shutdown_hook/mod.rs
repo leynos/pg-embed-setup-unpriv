@@ -80,9 +80,11 @@ const POST_SIGKILL_GRACE: Duration = Duration::from_millis(100);
 ///
 /// Process exit while registration is in progress, while the slot lock is
 /// held, or while the state is being published is not supported. The exit
-/// callback takes no work in those windows, so no shutdown is attempted. This
-/// also means `abort`, forced termination and `_exit` paths that skip `atexit`
-/// handlers are outside the contract.
+/// callback yields no work only when the slot is busy or has not published a
+/// registration; the coordinator can publish and unlock the slot before
+/// registration returns, so a callback racing publication may observe the
+/// registered state. `abort`, forced termination and `_exit` paths that skip
+/// `atexit` handlers are also outside the contract.
 ///
 /// # Errors
 ///

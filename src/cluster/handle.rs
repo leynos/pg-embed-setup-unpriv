@@ -305,10 +305,11 @@ impl ClusterHandle {
     /// again.
     ///
     /// Process exit while registration is in progress, while the registration
-    /// lock is held, or while the state is being published is not supported:
-    /// the exit callback observes no work in those windows. `abort`, forced
-    /// termination and `_exit` paths that skip `atexit` handlers are also
-    /// outside the contract.
+    /// lock is held, or while the state is being published is not supported.
+    /// The exit callback yields no work only when the slot is busy or has not
+    /// published a registration; a callback racing publication may observe the
+    /// registered state. `abort`, forced termination and `_exit` paths that
+    /// skip `atexit` handlers are also outside the contract.
     ///
     /// # Platform Support
     ///
