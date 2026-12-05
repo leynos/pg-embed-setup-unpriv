@@ -26,6 +26,7 @@ from loom_report import EffectiveSettings, Report  # noqa: E402
 from loom_discovery import DiscoveryError  # noqa: E402
 
 from loom_runner_fakes import (  # noqa: E402
+    FAKE_EXECUTABLE,
     MODELS,
     Completed,
     FakeAnswers,
@@ -144,6 +145,48 @@ def test_a_missing_cargo_still_publishes_a_failed_summary(tmp_path: Path) -> Non
     )
     assert any("No such file" in note for note in document["notes"]), (
         "the summary must name the process that could not start"
+    )
+
+
+class _FailingSecondModel(FakeRunner):
+    """A seam whose second model cannot start."""
+
+    def __call__(
+        self,
+        command: list[str],
+        cwd: Path,
+        environment: dict[str, str],
+        timeout: float | None = None,
+    ) -> Completed:
+        """Fail the second model the way an unstartable process does."""
+        if (
+            command[0] == FAKE_EXECUTABLE
+            and "--list" not in command
+            and command[1] == MODELS[1][0]
+        ):
+            raise OSError(5, "Input/output error")
+        return super().__call__(command, cwd, environment, timeout)
+
+
+def test_a_later_failure_keeps_the_earlier_results(tmp_path: Path) -> None:
+    """A process that cannot start does not erase the models that already ran."""
+    with pytest.raises(DiscoveryError, match="required Loom step failed"):
+        run(tmp_path, _FailingSecondModel())
+
+    document = json.loads((tmp_path / "report" / "summary.json").read_text())
+    first, second = document["models"]
+    assert first["outcome"] == "passed", "the completed model keeps its outcome"
+    assert first["log"], "the completed model keeps its log"
+    assert second["outcome"] == "incomplete", "the model that could not start is not run"
+    assert document["counts"] == {
+        "passed": 1,
+        "failed": 0,
+        "branch_limit": 0,
+        "timeout": 0,
+        "incomplete": 1,
+    }, "the counts must reflect the model that actually ran"
+    assert document["settings"]["max_threads"] == 3, (
+        "the bounds the completed model reported must survive"
     )
 
 

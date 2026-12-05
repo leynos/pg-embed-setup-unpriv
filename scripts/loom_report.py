@@ -99,6 +99,9 @@ class ModelResult:
         The path of the per-model log, relative to the output directory.
     failure_tail : str
         The last lines of output, empty for a passing model.
+    started : bool
+        Whether the model process was started. A model skipped because the
+        whole-run budget expired never ran, which is not a killed process.
     """
 
     name: str
@@ -110,6 +113,7 @@ class ModelResult:
     exit_code: int | None
     log: str
     failure_tail: str = ""
+    started: bool = True
 
 
 @dataclass(frozen=True)
@@ -288,9 +292,10 @@ def _settings_line(settings: EffectiveSettings) -> str:
 def _model_row(model: ModelResult) -> str:
     """Return one Markdown table row for a model.
 
-    A model the run never started has no log; it is not a killed process.
+    A model the run never started is not a killed process, even when a
+    budget-skip note occupies its log.
     """
-    if not model.log:
+    if not model.started:
         exit_code = "not run"
     else:
         exit_code = "killed" if model.exit_code is None else model.exit_code
