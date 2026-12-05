@@ -15,6 +15,8 @@ Examples
 
 from __future__ import annotations
 
+import os
+import signal
 import subprocess
 import typing as typ
 from collections.abc import Callable, Mapping
@@ -62,6 +64,27 @@ class Completed:
 #: Signature of the function that runs one child process.
 type Runner = Callable[[list[str], Path, Mapping[str, str], float | None], Completed]
 
+#: How long reaping may wait after the deadline killed the process group.
+REAP_SECONDS: typ.Final = 5.0
+
+
+def _kill_process_group(process: subprocess.Popen[str]) -> None:
+    """Kill the child and the processes it started, tolerating an exit race.
+
+    The child leads its own session, so a signal to its process group reaches
+    descendants that inherited the output pipes. Killing only the direct child
+    would leave such a descendant running and `communicate` waiting on the open
+    pipe, past the deadline the caller asked for.
+    """
+    kill_group = getattr(os, "killpg", None)
+    if kill_group is not None:
+        try:
+            kill_group(process.pid, signal.SIGKILL)
+            return
+        except (ProcessLookupError, PermissionError):
+            pass
+    process.kill()
+
 
 def run_process(
     command: list[str],
@@ -69,7 +92,7 @@ def run_process(
     environment: Mapping[str, str],
     timeout: float | None = None,
 ) -> Completed:
-    """Run `command` in `cwd`, killing and reaping it at `timeout`.
+    """Run `command` in `cwd`, killing and reaping its process group at `timeout`.
 
     Examples
     --------
@@ -77,6 +100,8 @@ def run_process(
     0
     """
     # The argv is composed by this module and never passes through a shell.
+    # `start_new_session` makes the child the leader of a new process group,
+    # so a deadline can terminate everything it starts, not just itself.
     process = subprocess.Popen(  # noqa: S603
         command,
         cwd=cwd,
@@ -84,12 +109,21 @@ def run_process(
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
+        start_new_session=True,
     )
     try:
         stdout, stderr = process.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
-        process.kill()
-        stdout, stderr = process.communicate()
+        _kill_process_group(process)
+        try:
+            stdout, stderr = process.communicate(timeout=REAP_SECONDS)
+        except subprocess.TimeoutExpired:
+            # A descendant outside the child's process group still holds the
+            # pipes. The child itself is killed and reaped here, so the run is
+            # bounded even though its output is lost.
+            stdout, stderr = "", ""
+            process.kill()
+            process.wait()
         return Completed(process.returncode, stdout, stderr, timed_out=True)
     return Completed(process.returncode, stdout, stderr)
 
