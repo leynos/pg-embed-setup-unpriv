@@ -1,10 +1,10 @@
-"""Render the Loom run report as JSON and Markdown.
+"""Render and write the Loom run report as JSON and Markdown.
 
 The runner records one result per model and this module turns those results
 into the two artefacts a reviewer reads: `summary.json` for machines and a
-Markdown summary for the job page. Both state the exploration bounds, because
-a passing Loom run means "explored completely within these bounds", never
-"proved correct for every schedule".
+Markdown summary for the job page, plus the copy the job summary receives.
+Both state the exploration bounds, because a passing Loom run means "explored
+completely within these bounds", never "proved correct for every schedule".
 
 Examples
 --------
@@ -20,6 +20,7 @@ import json
 import typing as typ
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
+from pathlib import Path
 
 #: The outcomes a model can be classified as.
 OUTCOMES: typ.Final = ("passed", "failed", "branch_limit", "timeout", "incomplete")
@@ -50,6 +51,9 @@ class EffectiveSettings:
         The permutation bound as the marker printed it, usually `none`.
     checkpoint : str
         The checkpoint file as the marker printed it, usually `none`.
+    known : bool
+        Whether a model reported these bounds. A refused run leaves them
+        unknown, which is not the same as an unbounded setting.
     """
 
     max_threads: int
@@ -58,6 +62,7 @@ class EffectiveSettings:
     max_duration: str
     max_permutations: str
     checkpoint: str
+    known: bool = True
 
     def as_dict(self) -> dict[str, typ.Any]:
         """Return the settings as a JSON-ready mapping.
@@ -267,6 +272,8 @@ def render_json(report: Report) -> str:
 
 def _settings_line(settings: EffectiveSettings) -> str:
     """Return the settings as one Markdown line."""
+    if not settings.known:
+        return "unknown (no model reported its bounds)"
     bound = "none" if settings.preemption_bound is None else settings.preemption_bound
     return (
         f"`max_threads={settings.max_threads}`, "
@@ -279,8 +286,14 @@ def _settings_line(settings: EffectiveSettings) -> str:
 
 
 def _model_row(model: ModelResult) -> str:
-    """Return one Markdown table row for a model."""
-    exit_code = "killed" if model.exit_code is None else model.exit_code
+    """Return one Markdown table row for a model.
+
+    A model the run never started has no log; it is not a killed process.
+    """
+    if not model.log:
+        exit_code = "not run"
+    else:
+        exit_code = "killed" if model.exit_code is None else model.exit_code
     return (
         f"| `{model.name}` | {model.suite} | {model.spawned_threads} | "
         f"{model.context_threads} | {model.outcome} | "
@@ -310,7 +323,13 @@ def render_markdown(report: Report) -> str:
         f"- Bounds: {_settings_line(report.settings)}",
         f"- Build: {report.build_seconds:.1f}s",
         "- Tools: "
-        + ", ".join(f"`{name}` {version}" for name, version in sorted(report.tool_versions.items())),
+        + (
+            ", ".join(
+                f"`{name}` {version}"
+                for name, version in sorted(report.tool_versions.items())
+            )
+            or "unknown"
+        ),
         f"- Result: {'passed' if report.is_success() else 'failed'} "
         f"({counts['passed']} passed, {counts['failed']} failed, "
         f"{counts['branch_limit']} branch-limit, {counts['timeout']} timeout, "
@@ -344,3 +363,29 @@ def render_markdown(report: Report) -> str:
             )
     lines.extend(["", "### Reproduce", "", "```sh", report.reproduction, "```", ""])
     return "\n".join(lines)
+
+
+def write_summary(report: Report, output_dir: Path, environment: Mapping[str, str]) -> None:
+    """Write `summary.json` and `summary.md`, and append to the job summary.
+
+    Parameters
+    ----------
+    report : Report
+        The finished run to render.
+    output_dir : Path
+        The directory that receives both summaries.
+    environment : Mapping[str, str]
+        The environment whose `GITHUB_STEP_SUMMARY`, when set, receives the
+        Markdown summary as well.
+
+    Returns
+    -------
+    None
+        The summaries are written as a side effect.
+    """
+    (output_dir / "summary.json").write_text(render_json(report), encoding="utf-8")
+    markdown = render_markdown(report)
+    (output_dir / "summary.md").write_text(markdown, encoding="utf-8")
+    if step_summary := environment.get("GITHUB_STEP_SUMMARY"):
+        with Path(step_summary).open("a", encoding="utf-8") as handle:
+            handle.write(markdown + "\n")

@@ -139,6 +139,7 @@ def test_the_makefile_runs_the_runner_without_a_bare_ignored_filter() -> None:
     )
     assert "LOOM_PROFILE" in recipe, "the recipe must forward the profile"
     assert "LOOM_OUTPUT_DIR" in recipe, "the recipe must forward the report directory"
+    assert "LOOM_MANIFEST" in recipe, "the recipe must forward the manifest path"
     assert "-- --ignored" not in recipe, (
         "the recipe must not fall back to a bare ignored filter"
     )

@@ -683,7 +683,9 @@ make test-loom LOOM_PROFILE=pr
 workflow runs `pr` for pull requests, `scheduled` for the daily `45 17 * * *`
 UTC schedule, and the profile a manual dispatch chooses (defaulting to
 `scheduled`). Set `LOOM_OUTPUT_DIR` to place the report somewhere other than
-`target/loom-report`.
+`target/loom-report`, `LOOM_MANIFEST` to run a different inventory, and `CARGO`
+to select the Cargo executable. Each summary records the command that repeats
+the run with those inputs, quoting any path that needs it.
 
 ### Inventory
 

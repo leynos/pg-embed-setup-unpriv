@@ -70,13 +70,8 @@ from loom_process import (
     run_process,
     tool_version,
 )
-from loom_report import (
-    EffectiveSettings,
-    ModelResult,
-    Report,
-    render_json,
-    render_markdown,
-)
+from loom_report import Report, render_json, render_markdown, write_summary
+from loom_run import initial_facts, reproduction, write_failure_summary
 
 #: The default report directory, uploaded by the workflow.
 DEFAULT_OUTPUT_DIR: typ.Final = Path("target/loom-report")
@@ -141,22 +136,16 @@ def run_loom(
     Raises
     ------
     DiscoveryError
-        If the environment, manifest, build or inventory cannot be trusted. A
-        failed summary naming the expected models and the refusal is written
-        before the error propagates, so the uploaded report never omits the
-        run that failed.
+        If the environment, manifest, build or inventory cannot be trusted, or
+        a required child process cannot start. A failed summary naming the
+        facts established so far and the refusal is written before the error
+        propagates, so the uploaded report never omits the run that failed.
     """
     inherited = dict(os.environ if environment is None else environment)
     _reset_report(output_dir)
-    try:
-        return _execute_loom(
-            repo, profile, manifest_path, output_dir, cargo, runner, inherited
-        )
-    except DiscoveryError as err:
-        _write_failure_summary(
-            repo, profile, manifest_path, output_dir, str(err), inherited
-        )
-        raise
+    return _execute_loom(
+        repo, profile, manifest_path, output_dir, cargo, runner, inherited
+    )
 
 
 def _execute_loom(
@@ -168,156 +157,90 @@ def _execute_loom(
     runner: Runner,
     environment: Mapping[str, str],
 ) -> Report:
-    """Build, discover and run the inventory after the report was cleared."""
+    """Build, discover and run the inventory, summarising any refusal."""
     logs = output_dir / "logs"
-    if rejected := rejected_variables(environment):
-        raise DiscoveryError(
-            "refusing to run with Loom limit variables set: " + ", ".join(rejected)
-        )
-    manifest: Manifest = load_manifest(manifest_path)
-    if profile not in manifest.timeouts:
-        raise DiscoveryError(f"unknown Loom profile {profile!r}")
-    deadline = time.monotonic() + float(manifest.budgets[profile])
-
-    build_started = time.monotonic()
-    # A hung build would otherwise run past the whole-run budget and be killed
-    # by the workflow step before `build.log` was written.
-    build = runner(
-        build_command(cargo),
-        repo,
-        build_environment(environment),
-        max(deadline - build_started, 1.0),
+    facts = initial_facts(
+        repo, profile, manifest_path, output_dir, cargo, environment
     )
-    build_seconds = time.monotonic() - build_started
-    (output_dir / "build.log").write_text(
-        build.stdout + build.stderr, encoding="utf-8"
-    )
-    if build.returncode != 0:
-        raise DiscoveryError(
-            f"the Loom test binary failed to build; see {output_dir / 'build.log'}"
-        )
-    executable = select_test_executable(parse_cargo_messages(build.stdout))
+    try:
+        if rejected := rejected_variables(environment):
+            raise DiscoveryError(
+                "refusing to run with Loom limit variables set: "
+                + ", ".join(rejected)
+            )
+        manifest: Manifest = load_manifest(manifest_path)
+        if profile not in manifest.timeouts:
+            raise DiscoveryError(f"unknown Loom profile {profile!r}")
+        deadline = time.monotonic() + float(manifest.budgets[profile])
 
-    listing = runner(
-        [str(executable), "--list", "--ignored"], repo, environment, 120
-    )
-    if listing.returncode != 0:
-        raise DiscoveryError("the test binary could not list its ignored tests")
-    validate_inventory(manifest, parse_listing(listing.stdout), profile)
-
-    model_environment_ = model_environment(environment, profile)
-    ceiling = float(manifest.timeouts[profile])
-    results = tuple(
-        run_model(
-            model,
-            executable,
-            profile,
-            ceiling,
-            deadline,
+        build_started = time.monotonic()
+        # A hung build would otherwise run past the whole-run budget and be
+        # killed by the workflow step before `build.log` was written.
+        build = runner(
+            build_command(cargo),
             repo,
-            model_environment_,
-            runner,
-            logs,
+            build_environment(environment),
+            max(deadline - build_started, 1.0),
         )
-        for model in manifest.models
-    )
-    settings = settings_from_logs(logs, manifest.models)
-    lockfile = (repo / "Cargo.lock").read_text(encoding="utf-8")
-    return Report(
-        commit=commit_under_test(repo, environment),
-        profile=profile,
-        settings=settings,
-        tool_versions={
+        facts.build_seconds = time.monotonic() - build_started
+        (output_dir / "build.log").write_text(
+            build.stdout + build.stderr, encoding="utf-8"
+        )
+        lockfile = (repo / "Cargo.lock").read_text(encoding="utf-8")
+        facts.tool_versions = {
             "cargo": tool_version(runner, cargo, repo, environment),
             "rustc": tool_version(runner, "rustc", repo, environment),
             "loom": loom_version(lockfile),
-        },
-        build_seconds=build_seconds,
-        models=results,
-        reproduction=(
-            f"make test-loom LOOM_PROFILE={profile} "
-            f"LOOM_OUTPUT_DIR={output_dir}"
-        ),
-    )
+        }
+        if build.returncode != 0:
+            raise DiscoveryError(
+                f"the Loom test binary failed to build; see "
+                f"{output_dir / 'build.log'}"
+            )
+        executable = select_test_executable(parse_cargo_messages(build.stdout))
 
-
-def _expected_results(manifest_path: Path, reason: str) -> tuple[ModelResult, ...]:
-    """Return every model the manifest expected, each marked as never run."""
-    try:
-        manifest = load_manifest(manifest_path)
-    except DiscoveryError:
-        return ()
-    return tuple(
-        ModelResult(
-            name=model.name,
-            suite=model.suite,
-            spawned_threads=model.spawned_threads,
-            context_threads=model.context_threads,
-            outcome="incomplete",
-            duration_seconds=0.0,
-            exit_code=None,
-            log="",
-            failure_tail=reason,
+        listing = runner(
+            [str(executable), "--list", "--ignored"], repo, environment, 120
         )
-        for model in manifest.models
-    )
+        if listing.returncode != 0:
+            raise DiscoveryError("the test binary could not list its ignored tests")
+        validate_inventory(manifest, parse_listing(listing.stdout), profile)
 
-
-def _write_failure_summary(
-    repo: Path,
-    profile: str,
-    manifest_path: Path,
-    output_dir: Path,
-    reason: str,
-    environment: Mapping[str, str],
-) -> None:
-    """Write the summary a refused run publishes.
-
-    The issue contract covers refused runs too: the summary names the commit,
-    the profile, the expected models and why none of them ran. The report
-    directory was cleared before discovery, so this summary replaces any
-    earlier success rather than sitting beside it.
-    """
-    report = Report(
-        commit=commit_under_test(repo, environment),
-        profile=profile,
-        settings=EffectiveSettings(0, 0, None, "unknown", "unknown", "unknown"),
-        tool_versions={},
-        build_seconds=0.0,
-        models=_expected_results(manifest_path, reason),
-        reproduction=(
-            f"make test-loom LOOM_PROFILE={profile} "
-            f"LOOM_OUTPUT_DIR={output_dir}"
-        ),
-        notes=(f"the run was refused before every model could run: {reason}",),
-    )
-    write_summary(report, output_dir, environment)
-
-
-def write_summary(report: Report, output_dir: Path, environment: Mapping[str, str]) -> None:
-    """Write `summary.json` and `summary.md`, and append to the job summary.
-
-    Parameters
-    ----------
-    report : Report
-        The finished run to render.
-    output_dir : Path
-        The directory that receives both summaries.
-    environment : Mapping[str, str]
-        The environment whose `GITHUB_STEP_SUMMARY`, when set, receives the
-        Markdown summary as well.
-
-    Returns
-    -------
-    None
-        The summaries are written as a side effect.
-    """
-    (output_dir / "summary.json").write_text(render_json(report), encoding="utf-8")
-    markdown = render_markdown(report)
-    (output_dir / "summary.md").write_text(markdown, encoding="utf-8")
-    if step_summary := environment.get("GITHUB_STEP_SUMMARY"):
-        with Path(step_summary).open("a", encoding="utf-8") as handle:
-            handle.write(markdown + "\n")
+        model_environment_ = model_environment(environment, profile)
+        ceiling = float(manifest.timeouts[profile])
+        results = tuple(
+            run_model(
+                model,
+                executable,
+                profile,
+                ceiling,
+                deadline,
+                repo,
+                model_environment_,
+                runner,
+                logs,
+            )
+            for model in manifest.models
+        )
+        facts.settings = settings_from_logs(logs, manifest.models)
+        return Report(
+            commit=facts.commit,
+            profile=profile,
+            settings=facts.settings,
+            tool_versions=facts.tool_versions,
+            build_seconds=facts.build_seconds,
+            models=results,
+            reproduction=reproduction(
+                profile, manifest_path, output_dir, cargo
+            ),
+        )
+    except DiscoveryError as err:
+        write_failure_summary(output_dir, facts, str(err), environment)
+        raise
+    except OSError as err:
+        reason = f"a required Loom step failed: {err}"
+        write_failure_summary(output_dir, facts, reason, environment)
+        raise DiscoveryError(reason) from err
 
 
 app = App(help=__doc__)
