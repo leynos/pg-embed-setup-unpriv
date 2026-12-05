@@ -262,6 +262,24 @@ def test_run_process_kills_a_child_at_its_deadline(tmp_path: Path) -> None:
     assert elapsed < 5, "the deadline must not wait for the child"
 
 
+def test_run_process_kills_a_descendant_holding_the_pipes(tmp_path: Path) -> None:
+    """A pipe-inheriting descendant cannot keep the deadline waiting."""
+    script = (
+        "import subprocess, sys, time; "
+        "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(10)']); "
+        "time.sleep(10)"
+    )
+    started = time.monotonic()
+
+    completed = run_process(
+        [sys.executable, "-c", script], tmp_path, dict(os.environ), 0.3
+    )
+
+    elapsed = time.monotonic() - started
+    assert completed.timed_out is True, "the deadline must be reported"
+    assert elapsed < 5, "the deadline must bound the whole process tree"
+
+
 @pytest.mark.parametrize(
     ("output", "exit_code", "timed_out", "expected"),
     [
