@@ -11,6 +11,7 @@
 //! reservation, and the scripted attempt counters make the first attempt fail
 //! and the later takeover succeed. This keeps each model at two threads.
 
+mod assertions;
 mod harness;
 
 use std::{
@@ -18,15 +19,24 @@ use std::{
     panic::{self, AssertUnwindSafe},
 };
 
+use assertions::{
+    assert_attempts,
+    assert_callback_reused,
+    assert_one_completed_registration,
+    assert_one_registered,
+    assert_one_unwound,
+    assert_published,
+    assert_unwind_published,
+    assert_waiter_parked,
+};
 use harness::{
     CALLBACK_FAILURE,
     FakeEffects,
+    LoomRegistrationSync,
     Model,
     PREFLIGHT_FAILURE,
     StepOutcome,
-    UNWIND_MESSAGE,
     observe_snapshot,
-    panic_message,
     published_payload,
     slot_is_empty,
     spawn_caller,
@@ -52,24 +62,60 @@ enum PairResult {
     Unwound(Box<dyn Any + Send>),
 }
 
-/// Runs one caller on the model thread and one on a spawned thread.
-fn run_pair(
+/// Call construction for one concurrent pair.
+struct PairCalls<M, S, F> {
+    run_main: M,
+    spawn_partner: S,
+    finish_partner: F,
+}
+
+/// Runs a caller on the model thread and one on a spawned thread.
+fn run_concurrent<T, P, M, S, F>(
     model: &Model,
     main_effects: &FakeEffects,
     partner_effects: FakeEffects,
-) -> PairOutcomes {
+    calls: PairCalls<M, S, F>,
+) -> [(usize, T); 2]
+where
+    M: FnOnce(&FakeEffects) -> T,
+    S: FnOnce(Arc<LoomRegistrationSync<usize>>, FakeEffects) -> thread::JoinHandle<P>,
+    F: FnOnce(P) -> T,
+{
+    let PairCalls {
+        run_main,
+        spawn_partner,
+        finish_partner,
+    } = calls;
     let main_payload = main_effects.payload();
     let partner_payload = partner_effects.payload();
-    let partner = spawn_caller(Arc::clone(&model.sync), partner_effects);
-    let main_outcome = coordinator::register(&*model.sync, main_effects);
+    let partner = spawn_partner(Arc::clone(&model.sync), partner_effects);
+    let main_outcome = run_main(main_effects);
     let partner_outcome = match partner.join() {
-        Ok(outcome) => outcome,
+        Ok(outcome) => finish_partner(outcome),
         Err(payload) => std::panic::resume_unwind(payload),
     };
     [
         (main_payload, main_outcome),
         (partner_payload, partner_outcome),
     ]
+}
+
+/// Runs one caller on the model thread and one on a spawned thread.
+fn run_pair(
+    model: &Model,
+    main_effects: &FakeEffects,
+    partner_effects: FakeEffects,
+) -> PairOutcomes {
+    run_concurrent(
+        model,
+        main_effects,
+        partner_effects,
+        PairCalls {
+            run_main: |effects: &FakeEffects| coordinator::register(&*model.sync, effects),
+            spawn_partner: spawn_caller,
+            finish_partner: std::convert::identity,
+        },
+    )
 }
 
 /// Runs a caller on the model thread and one on a spawned thread, catching an
@@ -79,20 +125,20 @@ fn run_panicking_pair(
     main_effects: &FakeEffects,
     partner_effects: FakeEffects,
 ) -> [(usize, PairResult); 2] {
-    let main_payload = main_effects.payload();
-    let partner_payload = partner_effects.payload();
-    let partner = spawn_panicking_caller(Arc::clone(&model.sync), partner_effects);
-    let main_caught = panic::catch_unwind(AssertUnwindSafe(|| {
-        coordinator::register(&*model.sync, main_effects)
-    }));
-    let partner_caught = match partner.join() {
-        Ok(outcome) => outcome,
-        Err(payload) => std::panic::resume_unwind(payload),
-    };
-    [
-        (main_payload, classify(main_caught)),
-        (partner_payload, classify(partner_caught)),
-    ]
+    run_concurrent(
+        model,
+        main_effects,
+        partner_effects,
+        PairCalls {
+            run_main: |effects: &FakeEffects| {
+                classify(panic::catch_unwind(AssertUnwindSafe(|| {
+                    coordinator::register(&*model.sync, effects)
+                })))
+            },
+            spawn_partner: spawn_panicking_caller,
+            finish_partner: classify,
+        },
+    )
 }
 
 fn classify(caught: Result<CallResult, Box<dyn Any + Send>>) -> PairResult {
@@ -100,12 +146,6 @@ fn classify(caught: Result<CallResult, Box<dyn Any + Send>>) -> PairResult {
         Ok(outcome) => PairResult::Completed(outcome),
         Err(payload) => PairResult::Unwound(payload),
     }
-}
-
-fn registered_payload(outcomes: &PairOutcomes) -> Option<usize> {
-    outcomes.iter().find_map(|(payload, outcome)| {
-        (*outcome == Ok(RegisterOutcome::Registered)).then_some(*payload)
-    })
 }
 
 #[test]
@@ -119,27 +159,9 @@ fn shutdown_hook_registers_once_under_concurrent_calls() {
             model.effects(PARTNER_PAYLOAD),
         );
 
-        assert_eq!(
-            outcomes
-                .iter()
-                .filter(|(_, outcome)| *outcome == Ok(RegisterOutcome::Registered))
-                .count(),
-            1,
-            "exactly one caller should register"
-        );
-        assert_eq!(
-            outcomes
-                .iter()
-                .filter(|(_, outcome)| *outcome == Ok(RegisterOutcome::AlreadyRegistered))
-                .count(),
-            1,
-            "the losing caller should observe the published slot"
-        );
+        assert_one_registered(&outcomes, Ok(RegisterOutcome::AlreadyRegistered));
         assert_eq!(model.shared.callback_successes(), 1);
-        assert_eq!(
-            published_payload(&model.sync),
-            registered_payload(&outcomes)
-        );
+        assert_published(&model, &outcomes);
     });
 }
 
@@ -154,31 +176,10 @@ fn shutdown_hook_waiter_observes_success_notification() {
             model.gated_effects(PARTNER_PAYLOAD),
         );
 
-        assert_eq!(
-            outcomes
-                .iter()
-                .filter(|(_, outcome)| *outcome == Ok(RegisterOutcome::Registered))
-                .count(),
-            1,
-            "the registrant should publish its value"
-        );
-        assert_eq!(
-            outcomes
-                .iter()
-                .filter(|(_, outcome)| *outcome == Ok(RegisterOutcome::AlreadyRegistered))
-                .count(),
-            1,
-            "the waiter should observe the published slot"
-        );
-        assert!(
-            model.sync.waiter_entries() >= 1,
-            "the waiter must park on the production condition variable"
-        );
+        assert_one_registered(&outcomes, Ok(RegisterOutcome::AlreadyRegistered));
+        assert_waiter_parked(&model);
         assert_eq!(model.shared.callback_successes(), 1);
-        assert_eq!(
-            published_payload(&model.sync),
-            registered_payload(&outcomes)
-        );
+        assert_published(&model, &outcomes);
     });
 }
 
@@ -210,29 +211,9 @@ fn shutdown_hook_waiter_takes_over_after_failure(
             model.gated_effects(PARTNER_PAYLOAD),
         );
 
-        assert_eq!(
-            outcomes
-                .iter()
-                .filter(|(_, outcome)| *outcome == Err(expected_error))
-                .count(),
-            1,
-            "the first attempt should report the scripted failure"
-        );
-        assert_eq!(
-            outcomes
-                .iter()
-                .filter(|(_, outcome)| *outcome == Ok(RegisterOutcome::Registered))
-                .count(),
-            1,
-            "the waiting caller should take over"
-        );
-        assert_eq!(model.shared.preflight_attempts(), 2);
-        assert_eq!(model.shared.callback_attempts(), expected_callback_attempts);
-        assert_eq!(model.shared.callback_successes(), 1);
-        assert_eq!(
-            published_payload(&model.sync),
-            registered_payload(&outcomes)
-        );
+        assert_one_registered(&outcomes, Err(expected_error));
+        assert_attempts(&model, expected_callback_attempts);
+        assert_published(&model, &outcomes);
     });
 }
 
@@ -257,9 +238,7 @@ fn shutdown_hook_retry_succeeds_after_rollback() {
         let retry_outcome = coordinator::register(&*model.sync, &retrying);
 
         assert_eq!(retry_outcome, Ok(RegisterOutcome::Registered));
-        assert_eq!(model.shared.preflight_attempts(), 2);
-        assert_eq!(model.shared.callback_attempts(), 1);
-        assert_eq!(model.shared.callback_successes(), 1);
+        assert_attempts(&model, 1);
         assert_eq!(published_payload(&model.sync), Some(MAIN_PAYLOAD));
     });
 }
@@ -275,41 +254,10 @@ fn shutdown_hook_unwind_releases_reservation() {
             model.gated_effects(PARTNER_PAYLOAD),
         );
 
-        assert_eq!(
-            outcomes
-                .iter()
-                .filter(|(_, result)| matches!(result, PairResult::Unwound(_)))
-                .count(),
-            1,
-            "exactly one registration attempt should unwind"
-        );
-        let panic_payload = outcomes.iter().find_map(|(_, result)| match result {
-            PairResult::Unwound(payload) => Some(panic_message(&**payload)),
-            PairResult::Completed(_) => None,
-        });
-        assert_eq!(panic_payload, Some(UNWIND_MESSAGE));
-        assert_eq!(
-            outcomes
-                .iter()
-                .filter(|(_, result)| matches!(
-                    result,
-                    PairResult::Completed(Ok(RegisterOutcome::Registered))
-                ))
-                .count(),
-            1,
-            "the other caller should take over"
-        );
-        assert_eq!(
-            model.shared.callback_attempts(),
-            1,
-            "the takeover must reuse the installed callback"
-        );
-        assert_eq!(model.shared.callback_successes(), 1);
-        let registered = outcomes.iter().find_map(|(payload, result)| match result {
-            PairResult::Completed(Ok(RegisterOutcome::Registered)) => Some(*payload),
-            PairResult::Completed(_) | PairResult::Unwound(_) => None,
-        });
-        assert_eq!(published_payload(&model.sync), registered);
+        assert_one_unwound(&outcomes);
+        assert_one_completed_registration(&outcomes);
+        assert_callback_reused(&model);
+        assert_unwind_published(&model, &outcomes);
     });
 }
 

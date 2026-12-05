@@ -157,6 +157,39 @@ fn panic_message(payload: &(dyn Any + Send)) -> &str {
         .unwrap_or("<non-string panic payload>")
 }
 
+/// Asserts that a failed attempt left an empty slot and installed nothing.
+fn assert_rollback_without_installation<T>(slot: &StdRegistrationSync<T>) {
+    assert!(is_empty(slot), "rollback should release the slot");
+    assert!(
+        !callback_installed(slot),
+        "a failed installation must not be recorded"
+    );
+}
+
+/// Asserts that an unwound attempt released the slot but kept the installed
+/// callback.
+fn assert_unwind_released_slot<T>(slot: &StdRegistrationSync<T>) {
+    assert!(is_empty(slot), "unwind must release the slot");
+    assert!(
+        callback_installed(slot),
+        "a successful installation must survive rollback"
+    );
+}
+
+fn assert_install_counts(effects: &FakeEffects, attempts: usize, successes: usize) {
+    assert_eq!(effects.callback_attempts(), attempts);
+    assert_eq!(effects.callback_successes(), successes);
+}
+
+fn assert_payload(slot: &StdRegistrationSync<u32>, expected: u32) {
+    assert_eq!(published_value(slot), Some(expected));
+}
+
+fn assert_effects_skipped(effects: &FakeEffects) {
+    assert_eq!(effects.preflight_attempts(), 0);
+    assert_eq!(effects.callback_attempts(), 0);
+}
+
 #[test]
 fn register_rolls_back_after_callback_failure() {
     let slot = StdRegistrationSync::<u32>::new();
@@ -165,13 +198,8 @@ fn register_rolls_back_after_callback_failure() {
     let result = coordinator::register(&slot, &effects);
 
     assert_eq!(result, Err("atexit failed"));
-    assert!(is_empty(&slot), "rollback should release the slot");
-    assert!(
-        !callback_installed(&slot),
-        "failed installation is not recorded"
-    );
-    assert_eq!(effects.callback_attempts(), 1);
-    assert_eq!(effects.callback_successes(), 0);
+    assert_rollback_without_installation(&slot);
+    assert_install_counts(&effects, 1, 0);
 }
 
 #[test]
@@ -188,9 +216,8 @@ fn register_retry_succeeds_after_callback_failure() {
     let outcome = coordinator::register(&slot, &effects).expect("retry should succeed");
 
     assert_eq!(outcome, RegisterOutcome::Registered);
-    assert_eq!(effects.callback_attempts(), 2);
-    assert_eq!(effects.callback_successes(), 1);
-    assert_eq!(published_value(&slot), Some(7));
+    assert_install_counts(&effects, 2, 1);
+    assert_payload(&slot, 7);
 }
 
 #[test]
@@ -205,23 +232,13 @@ fn register_unwind_after_installation_rolls_back_without_reinstalling() {
         panic_message(&*payload),
         "scripted unwind after callback installation"
     );
-    assert!(is_empty(&slot), "unwind must release the slot");
-    assert!(
-        callback_installed(&slot),
-        "a successful installation must survive rollback"
-    );
-    assert_eq!(effects.callback_attempts(), 1);
+    assert_unwind_released_slot(&slot);
 
     let outcome = coordinator::register(&slot, &effects).expect("retry should succeed");
 
     assert_eq!(outcome, RegisterOutcome::Registered);
-    assert_eq!(
-        effects.callback_attempts(),
-        1,
-        "retry must skip installation"
-    );
-    assert_eq!(effects.callback_successes(), 1);
-    assert_eq!(published_value(&slot), Some(7));
+    assert_install_counts(&effects, 1, 1);
+    assert_payload(&slot, 7);
 }
 
 #[test]
@@ -242,9 +259,8 @@ fn register_unwind_before_installation_installs_once_on_retry() {
     let outcome = coordinator::register(&slot, &effects).expect("retry should succeed");
 
     assert_eq!(outcome, RegisterOutcome::Registered);
-    assert_eq!(effects.callback_attempts(), 1);
-    assert_eq!(effects.callback_successes(), 1);
-    assert_eq!(published_value(&slot), Some(7));
+    assert_install_counts(&effects, 1, 1);
+    assert_payload(&slot, 7);
 }
 
 #[test]
@@ -257,9 +273,8 @@ fn register_skips_effects_when_already_registered() {
     let outcome = coordinator::register(&slot, &second).expect("second call should be a no-op");
 
     assert_eq!(outcome, RegisterOutcome::AlreadyRegistered);
-    assert_eq!(second.preflight_attempts(), 0);
-    assert_eq!(second.callback_attempts(), 0);
-    assert_eq!(published_value(&slot), Some(1));
+    assert_effects_skipped(&second);
+    assert_payload(&slot, 1);
 }
 
 #[test]
