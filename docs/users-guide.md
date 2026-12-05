@@ -903,9 +903,25 @@ between parallel tests and with databases retained from earlier runs.
 
 The `ensure_template_exists` method provides concurrency-safe template creation
 with per-template locking to prevent race conditions when multiple tests try to
-initialize the same template simultaneously. If the setup callback fails or
-panics after creating the template, the helper drops that partially created
-template before returning the error or resuming the panic:
+initialize the same template simultaneously. The per-name lock is held while
+the template is created and while the setup callback runs, so an ordinary
+success return observes a template whose setup completed. A caller that finds
+the template already present accepts it without rerunning setup; as described
+below, a failed rollback can leave a partial template that later callers accept
+in this way.
+
+If setup fails after the helper created the template, the helper makes one
+rollback attempt by dropping the partial template. A successful rollback
+returns the original setup error, or resumes a setup panic. A failed rollback
+returns a combined error that describes both failures and does not resume a
+setup panic.
+
+Rollback uses PostgreSQL's `DROP DATABASE`, which PostgreSQL refuses while the
+template has active connections. A failed rollback can therefore leave the
+partial template in place, and later calls treat it as already existing without
+rerunning setup. If you must not reuse such a template, drop it explicitly or
+choose a different template name. Errors and unwinds release the per-name lock
+in every case:
 
 ```rust,no_run
 use pg_embedded_setup_unpriv::TestCluster;

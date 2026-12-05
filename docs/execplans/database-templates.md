@@ -162,10 +162,21 @@ Add template database cloning and concurrency-safe template creation.
         did not create.
 
 Concurrency safety is additionally verified by Loom model checks in
-`src/cluster/lifecycle_loom_tests.rs`:
-`same_template_setup_runs_once_under_race` and
-`different_template_setups_do_not_deadlock`. Run these under the `loom-tests`
-feature as documented in `docs/developers-guide.md`.
+`src/cluster/lifecycle_loom_tests/`. The models drive the production
+`ensure_template_exists_with_lock` through a traced fake backend and assert the
+state each caller observed when it returned. The scenarios are
+`same_template_setup_runs_once_under_race`,
+`different_template_names_progress_independently`,
+`setup_error_rollback_then_retry_recreates_template`,
+`rollback_failure_leaves_reusable_partial_template`,
+`existence_error_releases_lock_for_other_caller`, and
+`create_error_releases_lock_for_other_caller`. Native conformance tests in
+`src/cluster/lifecycle_template/lock_conformance_tests.rs` cover the production
+`StdTemplateLocks` adapter, including stable lock identity, same-name
+exclusion, release of the registry entry guard before user setup,
+poison-tolerant recovery after a real setup panic, and supervised distinct-name
+progress. Run the Loom suite under the `loom-tests` feature as documented in
+`docs/developers-guide.md`.
 
 - [ ] **3.2.4.** Add behavioural tests
   - [ ] Test full template workflow (create, migrate, clone).

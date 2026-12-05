@@ -225,16 +225,23 @@ impl TestClusterConnection {
 
     /// Ensures a template database exists, creating it if necessary.
     ///
-    /// Uses per-template locking to prevent concurrent creation attempts when
-    /// multiple tests race to initialize the same template. The `setup_fn` is
-    /// called only if the template does not already exist.
+    /// The `setup_fn` runs only if the template does not already exist, while
+    /// the per-name lock is held, so an ordinary success observes completed
+    /// setup. A caller that finds the template present accepts it without
+    /// rerunning setup.
     ///
     /// # Errors
     ///
-    /// Returns an error if database creation fails or if `setup_fn` returns
-    /// an error. If setup fails or panics after this call creates the template,
-    /// the partially created template is dropped before the error is returned
-    /// or the panic resumes.
+    /// Returns an error if creation fails or `setup_fn` returns an error. A
+    /// failed setup makes one rollback attempt by dropping the partial
+    /// template: success returns the original error or resumes a setup panic;
+    /// failure returns a combined error and does not resume the panic.
+    ///
+    /// `DROP DATABASE` fails while the template has active connections, so a
+    /// failed rollback may leave the partial template in place. Later calls
+    /// treat it as existing and do not rerun setup; callers that must not
+    /// reuse it should drop it or choose another name. Errors and unwinds
+    /// release the per-name lock either way.
     ///
     /// # Examples
     ///
