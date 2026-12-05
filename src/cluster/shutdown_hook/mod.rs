@@ -68,7 +68,8 @@ const POST_SIGKILL_GRACE: Duration = Duration::from_millis(100);
 /// process exit.
 ///
 /// The hook is registered at most once per process. Concurrent callers wait
-/// for an in-flight registration and then observe its outcome; calls after a
+/// for an in-flight registration: after a success they observe the published
+/// registration, and after a failure one of them takes over. Calls after a
 /// successful registration are idempotent no-ops and return `Ok(())` without
 /// rebuilding the shutdown state.
 ///
