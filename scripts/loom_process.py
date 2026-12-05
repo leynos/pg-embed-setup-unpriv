@@ -53,12 +53,16 @@ class Completed:
         The captured standard error.
     timed_out : bool
         Whether the deadline killed the process.
+    reaped : bool
+        Whether the child was reaped. A process stuck in uninterruptible I/O
+        cannot be, and the run must not wait on it without a bound.
     """
 
     returncode: int
     stdout: str
     stderr: str
     timed_out: bool = False
+    reaped: bool = True
 
 
 #: Signature of the function that runs one child process.
@@ -84,6 +88,33 @@ def _kill_process_group(process: subprocess.Popen[str]) -> None:
         except (ProcessLookupError, PermissionError):
             pass
     process.kill()
+
+
+def reap_killed_process(process: subprocess.Popen[str]) -> tuple[str, str, bool]:
+    """Collect a killed child's output, bounding the final wait.
+
+    Returns
+    -------
+    tuple[str, str, bool]
+        The remaining standard output and error, and whether the child was
+        reaped. A child stuck in uninterruptible I/O is reported as unreaped
+        rather than blocking the run past its budget.
+
+    Examples
+    --------
+    Reaping is exercised against real processes in the behavioural tests;
+    this helper needs a live child, so it has no inline example.
+    """
+    try:
+        stdout, stderr = process.communicate(timeout=REAP_SECONDS)
+        return stdout, stderr, True
+    except subprocess.TimeoutExpired:
+        process.kill()
+        try:
+            process.wait(timeout=REAP_SECONDS)
+        except subprocess.TimeoutExpired:
+            return "", "", False
+        return "", "", True
 
 
 def run_process(
@@ -115,16 +146,11 @@ def run_process(
         stdout, stderr = process.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
         _kill_process_group(process)
-        try:
-            stdout, stderr = process.communicate(timeout=REAP_SECONDS)
-        except subprocess.TimeoutExpired:
-            # A descendant outside the child's process group still holds the
-            # pipes. The child itself is killed and reaped here, so the run is
-            # bounded even though its output is lost.
-            stdout, stderr = "", ""
-            process.kill()
-            process.wait()
-        return Completed(process.returncode, stdout, stderr, timed_out=True)
+        stdout, stderr, reaped = reap_killed_process(process)
+        returncode = process.returncode if process.returncode is not None else -1
+        return Completed(
+            returncode, stdout, stderr, timed_out=True, reaped=reaped
+        )
     return Completed(process.returncode, stdout, stderr)
 
 
