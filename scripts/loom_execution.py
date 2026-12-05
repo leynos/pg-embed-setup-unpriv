@@ -151,6 +151,7 @@ def budget_exhausted(model: Model, log: str, logs: Path) -> ModelResult:
         exit_code=None,
         log=f"logs/{log}",
         failure_tail=BUDGET_EXHAUSTED,
+        started=False,
     )
 
 

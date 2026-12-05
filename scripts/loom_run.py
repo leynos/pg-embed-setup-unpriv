@@ -75,6 +75,7 @@ def expected_results(manifest_path: Path) -> tuple[ModelResult, ...]:
             duration_seconds=0.0,
             exit_code=None,
             log="",
+            started=False,
         )
         for model in manifest.models
     )
@@ -121,7 +122,8 @@ def write_failure_summary(
         tool_versions=facts.tool_versions,
         build_seconds=facts.build_seconds,
         models=tuple(
-            replace(model, failure_tail=reason) for model in facts.models
+            model if model.log else replace(model, failure_tail=reason)
+            for model in facts.models
         ),
         reproduction=reproduction(
             facts.profile, facts.manifest_path, facts.output_dir, facts.cargo

@@ -70,7 +70,13 @@ from loom_process import (
     run_process,
     tool_version,
 )
-from loom_report import Report, render_json, render_markdown, write_summary
+from loom_report import (
+    ModelResult,
+    Report,
+    render_json,
+    render_markdown,
+    write_summary,
+)
 from loom_run import initial_facts, reproduction, write_failure_summary
 
 #: The default report directory, uploaded by the workflow.
@@ -208,21 +214,28 @@ def _execute_loom(
 
         model_environment_ = model_environment(environment, profile)
         ceiling = float(manifest.timeouts[profile])
-        results = tuple(
-            run_model(
-                model,
-                executable,
-                profile,
-                ceiling,
-                deadline,
-                repo,
-                model_environment_,
-                runner,
-                logs,
+        results: list[ModelResult] = []
+        for index, model in enumerate(manifest.models):
+            results.append(
+                run_model(
+                    model,
+                    executable,
+                    profile,
+                    ceiling,
+                    deadline,
+                    repo,
+                    model_environment_,
+                    runner,
+                    logs,
+                )
             )
-            for model in manifest.models
-        )
-        facts.settings = settings_from_logs(logs, manifest.models)
+            # A later model that cannot start must not erase what the earlier
+            # ones established, so both the results and the bounds they
+            # reported are recorded as each model finishes.
+            facts.models = tuple(results) + facts.models[index + 1 :]
+            facts.settings = settings_from_logs(
+                logs, manifest.models[: index + 1]
+            )
         return Report(
             commit=facts.commit,
             profile=profile,

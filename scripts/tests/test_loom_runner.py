@@ -186,6 +186,10 @@ def test_stops_starting_models_once_the_run_budget_is_spent(
     assert (tmp_path / "report" / "summary.json").exists(), (
         "the summary must be written even when the budget is spent"
     )
+    assert second.started is False, "the model was never started"
+    assert "not run" in (tmp_path / "report" / "summary.md").read_text(), (
+        "a budget-skipped model must not read as a killed process"
+    )
 
 
 @pytest.mark.parametrize(
