@@ -21,6 +21,7 @@ sys.path.insert(0, str(SCRIPTS))
 # The scripts are not a package: they are importable only after the path
 # insertion above, so these imports cannot precede it.
 import loom_runner  # noqa: E402
+from loom_report import EffectiveSettings, Report  # noqa: E402
 from loom_discovery import DiscoveryError  # noqa: E402
 
 from loom_runner_fakes import (  # noqa: E402
@@ -130,10 +131,10 @@ def test_main_fails_when_no_model_was_executed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An empty report is a failure, never a vacuous pass."""
-    empty = loom_runner.Report(
+    empty = Report(
         commit="abc",
         profile="pr",
-        settings=loom_runner.EffectiveSettings(3, 64, 3, "none", "none", "none"),
+        settings=EffectiveSettings(3, 64, 3, "none", "none", "none"),
         tool_versions={},
         build_seconds=0.0,
         models=(),
