@@ -27,7 +27,9 @@ use assertions::{
     assert_one_unwound,
     assert_published,
     assert_unwind_published,
-    assert_waiter_parked,
+    assert_waiter_entries,
+    observe_snapshot,
+    published_payload,
 };
 use harness::{
     CALLBACK_FAILURE,
@@ -36,8 +38,6 @@ use harness::{
     Model,
     PREFLIGHT_FAILURE,
     StepOutcome,
-    observe_snapshot,
-    published_payload,
     slot_is_empty,
     spawn_caller,
     spawn_panicking_caller,
@@ -171,8 +171,42 @@ fn shutdown_hook_registers_once_under_concurrent_calls(#[case] gated: bool) {
 
         assert_one_registered(&outcomes, Ok(RegisterOutcome::AlreadyRegistered));
         if gated {
-            assert_waiter_parked(&model);
+            assert_waiter_entries(&model, 1);
         }
+        assert_eq!(model.shared.callback_successes(), 1);
+        assert_published(&model, &outcomes);
+    });
+}
+
+#[test]
+#[ignore = "requires Loom model checking"]
+fn shutdown_hook_waiter_rechecks_after_early_notification() {
+    run_loom_model(|| {
+        let model = Model::new();
+        let reserved = Arc::clone(&model.shared);
+        let partner_sync = Arc::clone(&model.sync);
+        let partner_effects = model.effects(PARTNER_PAYLOAD);
+        // Hold the waiter until the registrar owns the reservation, so the
+        // scripted early wake always targets the waiter rather than the
+        // registrant.
+        let waiter = thread::spawn(move || {
+            reserved.reserved_gate().wait();
+            coordinator::register(&*partner_sync, &partner_effects)
+        });
+
+        let registrar_outcome =
+            coordinator::register(&*model.sync, &model.early_wake_effects(MAIN_PAYLOAD));
+        let waiter_outcome = match waiter.join() {
+            Ok(outcome) => outcome,
+            Err(payload) => std::panic::resume_unwind(payload),
+        };
+
+        let outcomes = [
+            (MAIN_PAYLOAD, registrar_outcome),
+            (PARTNER_PAYLOAD, waiter_outcome),
+        ];
+        assert_one_registered(&outcomes, Ok(RegisterOutcome::AlreadyRegistered));
+        assert_waiter_entries(&model, 2);
         assert_eq!(model.shared.callback_successes(), 1);
         assert_published(&model, &outcomes);
     });

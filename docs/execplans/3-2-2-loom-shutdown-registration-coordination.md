@@ -132,13 +132,14 @@ implementation pull request.
     scenarios. Consolidating shared harness state behind one `Arc` and making
     the takeover scripts role-agnostic (two threads, one gate) brought every
     model inside the shared bounds. `make test-loom` passes: 19 Loom tests,
-    including 7 shutdown cases across 5 test functions. The registration and
+    including 8 shutdown cases across 6 test functions. The registration and
     takeover cases each share one `#[rstest]` function.
 - [x] (2026-12-05) M3: record mutation evidence, update developer documentation
   and Rustdoc, and run the full validation set.
   - Developer-guide section and Rustdoc for both registration entry points are
     written.
-  - All five mutations are detected; the table is recorded below.
+  - All five mutations are detected by both the per-model runs and the full
+    `make test-loom` lane; the table is recorded below.
   - CodeRabbit CLI reviews cleared to zero findings.
   - `make all` and `make test-loom` pass locally; hosted CI run 47551495418
     passed every job, including `Run Loom model tests (unprivileged)`.
@@ -186,10 +187,10 @@ implementation pull request.
   the 400-line limit, and the coordinator tests form a coherent unit.
   Date/Author: 2026-12-05 / Claude
 - Decision: record an explicit scope exception for the line-count tolerance.
-  The final change is 11 non-ExecPlan files and 1,441 net lines measured from
+  The final change is 11 non-ExecPlan files and 1,546 net lines measured from
   the merge base `57bea44`, mainly the coordinator (352 lines), its native
-  tests (302), the Loom harness (380), scenarios (314) and assertion helpers
-  (127). The initial 900-line estimate was too small for the approved coding
+  tests (338), the Loom harness (387), scenarios (348) and assertion helpers
+  (152). The initial 900-line estimate was too small for the approved coding
   plan, but no feature beyond that plan was added; splitting the coordinator,
   its native tests or the Loom harness would break the verified correspondence
   the plan exists to establish. A review-time two-dot comparison against a moved
@@ -211,7 +212,7 @@ Validation evidence:
 
 - `make all` passed: formatting, Markdown lint and spelling, Clippy, Whitaker,
   native and script tests, and workflow contracts.
-- `make test-loom` passed 19 Loom tests, including the seven shutdown cases
+- `make test-loom` passed 19 Loom tests, including the eight shutdown cases
   within the shared bounds.
 - Hosted CI run
   [47551495418](https://github.com/leynos/pg-embed-setup-unpriv/actions/runs/47551495418)
@@ -306,8 +307,9 @@ scripted preflight/callback outcomes, a first-build gate wait, a panic point,
 and separate counters for preflight attempts, callback attempts and callback
 successes. Every scenario joins every thread and never spins.
 
-Scenarios: concurrent pair; waiter observes success; waiter takes over after
-preflight failure; waiter takes over after callback failure; retry after
+Scenarios: concurrent pair; waiter observes success; waiter rechecks after an
+early notification while the slot is still `Registering`; waiter takes over
+after preflight failure; waiter takes over after callback failure; retry after
 rollback; unwind releases the reservation; callback snapshot never sees partial
 registration.
 
@@ -369,32 +371,38 @@ committing.
 ### Mutation evidence
 
 Each mutation was applied as a temporary patch to
-`src/cluster/shutdown_hook/coordinator.rs`, and each shutdown scenario was run
-alone with:
+`src/cluster/shutdown_hook/coordinator.rs`. Two runs were recorded for each
+mutation:
 
-```sh
-cargo test --features loom-tests --lib -- --ignored <model-name>
-```
+- the full lane, `make test-loom`; and
+- each shutdown scenario alone with
+  `cargo test --features loom-tests --lib -- --ignored <model-name>`.
 
 The pristine coordinator was restored after each run (`cmp` confirmed the
-restore). A full `make test-loom` under M1 failed as well; it aborted inside
-the first deadlocking model, which is why the per-model matrix is the recorded
-evidence. All runs finished in under a second after compilation and ended well
-inside the ten-minute CI step.
+restore). All five full-lane runs failed with exit status 2. The lane aborts
+inside the first deadlocking model, so the per-model matrix below records the
+complete detector set; M5 failed cleanly with 19 passed and 1 failed. Every run
+ended well inside the ten-minute CI step.
 
-| Mutation                                              | Failing models                                                                                                                                                 | Failure form                                                                      |
-| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| M1: remove `notify_all` on commit                     | `shutdown_hook_registers_once_under_concurrent_calls::case_1_concurrent_calls`, same model's `case_2_success_notification`                                     | Loom deadlock report: `deadlock; threads = [...]`                                 |
-| M2: remove `notify_all` on rollback                   | `shutdown_hook_waiter_takes_over_after_failure::case_1_preflight_failure`, same model's `case_2_callback_failure`, `shutdown_hook_unwind_releases_reservation` | Loom deadlock report                                                              |
-| M3: rollback leaves `Registering`                     | both takeover models and the unwind model (deadlock); `shutdown_hook_retry_succeeds_after_rollback` (assertion)                                                | Deadlock, plus `rollback should leave the slot empty`                             |
-| M4: disarm the reservation guard during unwind        | `shutdown_hook_unwind_releases_reservation`                                                                                                                    | Loom deadlock report                                                              |
-| M5: drop `callback_installed` persistence on rollback | `shutdown_hook_unwind_releases_reservation`                                                                                                                    | Assertion `the takeover must reuse the installed callback`: `left: 2`, `right: 1` |
+| Mutation                                              | Failing models                                                                                                                                                                       | Failure form                                                                      |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------- |
+| M1: remove `notify_all` on commit                     | `shutdown_hook_registers_once_under_concurrent_calls::case_1_concurrent_calls`, same model's `case_2_success_notification`, `shutdown_hook_waiter_rechecks_after_early_notification` | Loom deadlock report: `deadlock; threads = [...]`                                 |
+| M2: remove `notify_all` on rollback                   | `shutdown_hook_waiter_takes_over_after_failure::case_1_preflight_failure`, same model's `case_2_callback_failure`, `shutdown_hook_unwind_releases_reservation`                       | Loom deadlock report                                                              |
+| M3: rollback leaves `Registering`                     | both takeover models and the unwind model (deadlock); `shutdown_hook_retry_succeeds_after_rollback` (assertion)                                                                      | Deadlock, plus `rollback should leave the slot empty`                             |
+| M4: disarm the reservation guard during unwind        | `shutdown_hook_unwind_releases_reservation`                                                                                                                                          | Loom deadlock report                                                              |
+| M5: drop `callback_installed` persistence on rollback | `shutdown_hook_unwind_releases_reservation`                                                                                                                                          | Assertion `the takeover must reuse the installed callback`: `left: 2`, `right: 1` |
+
+Full-lane observations: M1 was first detected by
+`shutdown_hook_waiter_rechecks_after_early_notification` (deadlock), M2 by
+`shutdown_hook_unwind_releases_reservation` (deadlock after the scripted
+panic), M3 by the preflight-failure takeover case (deadlock), M4 by the unwind
+model (deadlock), and M5 by the unwind model's assertion.
 
 The callback-snapshot model passes under every mutation, as expected: the
 mutations affect publication, wake-up or installation bookkeeping, while the
-snapshot model observes only the pre-publication window. The ungated pair also
-detects M1 because Loom explores the schedule where the losing caller parks on
-the condition variable before commit.
+gated sample observes the pre-publication window and the second sample races
+with publication. The ungated pair also detects M1 because Loom explores the
+schedule where the losing caller parks on the condition variable before commit.
 
 ## Interfaces and Dependencies
 

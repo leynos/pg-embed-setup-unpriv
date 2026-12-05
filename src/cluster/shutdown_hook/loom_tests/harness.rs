@@ -30,7 +30,6 @@ use super::super::coordinator::{
     RegistrationState,
     RegistrationSync,
     SlotState,
-    SnapshotState,
     TryLock,
 };
 
@@ -89,8 +88,12 @@ impl<T> RegistrationSync<T> for LoomRegistrationSync<T> {
     where
         Self: 'a,
     {
-        self.waiter_entries.fetch_add(1, Ordering::SeqCst);
-        self.shared.waiter_gate.open();
+        let entries = self.waiter_entries.fetch_add(1, Ordering::SeqCst) + 1;
+        if entries == 1 {
+            self.shared.waiter_gate.open();
+        } else {
+            self.shared.second_waiter_gate.open();
+        }
         self.changed
             .wait(guard)
             .unwrap_or_else(PoisonError::into_inner)
@@ -183,6 +186,7 @@ pub(super) struct ModelShared {
     callback_successes: AtomicUsize,
     reserved_gate: OneShotGate,
     waiter_gate: OneShotGate,
+    second_waiter_gate: OneShotGate,
     sampled_gate: OneShotGate,
     panic_after_callback: bool,
     panic_fired: AtomicBool,
@@ -208,6 +212,7 @@ pub(super) struct FakeEffects {
     payload: usize,
     signal_reserved: bool,
     wait_for_partner: Option<PartnerGate>,
+    early_notify: Option<Arc<LoomRegistrationSync<usize>>>,
 }
 
 impl FakeEffects {
@@ -217,6 +222,7 @@ impl FakeEffects {
             payload,
             signal_reserved: false,
             wait_for_partner: None,
+            early_notify: None,
         }
     }
 
@@ -229,6 +235,11 @@ impl FakeEffects {
 
     const fn waiting_for(mut self, partner: PartnerGate) -> Self {
         self.wait_for_partner = Some(partner);
+        self
+    }
+
+    fn notifying_early(mut self, sync: Arc<LoomRegistrationSync<usize>>) -> Self {
+        self.early_notify = Some(sync);
         self
     }
 }
@@ -246,6 +257,14 @@ impl RegistrationEffects for FakeEffects {
             Some(PartnerGate::Waiter) => self.shared.waiter_gate.wait(),
             Some(PartnerGate::Sampled) => self.shared.sampled_gate.wait(),
             None => {}
+        }
+        if let Some(sync) = &self.early_notify {
+            // Locking the slot first guarantees the waiter has released it in
+            // `wait`, so this notification cannot arrive before it is parked.
+            let guard = sync.lock();
+            sync.notify_all();
+            drop(guard);
+            self.shared.second_waiter_gate.wait();
         }
         match self.shared.preflight_script.next() {
             StepOutcome::Succeed => Ok(()),
@@ -303,6 +322,7 @@ impl Model {
             callback_successes: AtomicUsize::new(0),
             reserved_gate: OneShotGate::new(),
             waiter_gate: OneShotGate::new(),
+            second_waiter_gate: OneShotGate::new(),
             sampled_gate: OneShotGate::new(),
             panic_after_callback,
             panic_fired: AtomicBool::new(false),
@@ -326,6 +346,15 @@ impl Model {
         self.effects(payload)
             .signalling_reservation()
             .waiting_for(PartnerGate::Sampled)
+    }
+
+    /// Effects for a registrant that wakes a parked waiter while the slot is
+    /// still `Registering`, then waits for it to park again.
+    pub(super) fn early_wake_effects(&self, payload: usize) -> FakeEffects {
+        self.effects(payload)
+            .signalling_reservation()
+            .waiting_for(PartnerGate::Waiter)
+            .notifying_early(Arc::clone(&self.sync))
     }
 }
 
@@ -355,26 +384,4 @@ pub(super) fn panic_message(payload: &(dyn Any + Send)) -> &str {
 pub(super) fn slot_is_empty(sync: &LoomRegistrationSync<usize>) -> bool {
     let guard = sync.lock();
     matches!(&guard.registration, RegistrationState::Empty)
-}
-
-pub(super) fn published_payload(sync: &LoomRegistrationSync<usize>) -> Option<usize> {
-    match coordinator::snapshot(sync, |value, _installed| *value).state {
-        SnapshotState::Published(value) => Some(value),
-        SnapshotState::Busy | SnapshotState::NotPublished => None,
-    }
-}
-
-/// Observes the slot from the callback's point of view, rejecting a partially
-/// published value.
-pub(super) fn observe_snapshot(sync: &LoomRegistrationSync<usize>) -> Option<usize> {
-    let SnapshotState::Published((value, installed)) =
-        coordinator::snapshot(sync, |value, installed| (*value, installed)).state
-    else {
-        return None;
-    };
-    assert!(
-        installed,
-        "a published observation must also see the installed callback"
-    );
-    Some(value)
 }
