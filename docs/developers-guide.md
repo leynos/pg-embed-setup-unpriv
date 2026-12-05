@@ -207,6 +207,11 @@ runs-on: >-
   && 'ubuntu-24.04' || 'ubicloud-standard-2-ubuntu-2404' }}
 ```
 
+`ci.yml`'s `msrv` job ("Build at the declared rust-version") runs on
+`ubicloud-standard-2`: it is not a required check, nothing waits on it, and its
+warm median is 155 seconds on `standard-4`, so the smaller shape costs less per
+run even if it takes longer.
+
 `build-test` is `standard-4` on a measured shortfall: its unprivileged leg ran
 out of disk on `standard-2` (`No space left on device`, run 36565376334). A
 pull request from a fork cannot obtain an Ubicloud runner, so it falls back to
