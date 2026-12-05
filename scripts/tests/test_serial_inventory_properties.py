@@ -343,7 +343,10 @@ def test_a_file_declared_twice_belongs_to_the_binary(tmp_path: Path) -> None:
     ``serial::case_x`` and the embedded term schedules it. The binary also
     declares the same file at its crate root, which compiles a second copy
     named under the binary; those tests are not covered, so the binary is a
-    member even though the file is in the lock module's namespace.
+    member even though the file is in the lock module's namespace. The
+    crate root's ``#[path]`` is followed by another attribute, the shape
+    ``tests/durability_defaults.rs`` uses, so the declaration is only
+    found when a path attribute need not come last.
     """
     tests_directory = tmp_path / "tests"
     (tests_directory / "support" / "serial").mkdir(parents=True)
@@ -355,7 +358,8 @@ def test_a_file_declared_twice_belongs_to_the_binary(tmp_path: Path) -> None:
     )
     (tests_directory / "dual.rs").write_text(
         '#[path = "support/serial.rs"]\nmod serial;\n'
-        '#[path = "support/serial/case_x.rs"]\nmod own_copy;\n',
+        '#[path = "support/serial/case_x.rs"]\n'
+        "#[cfg(test)]\nmod own_copy;\n",
         encoding="utf-8",
     )
     root = tests_directory.resolve()
