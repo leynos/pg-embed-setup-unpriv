@@ -681,10 +681,11 @@ stay in step with the shared budget.
 
 ### Shutdown-hook registration verification
 
-The shutdown-hook Loom models in `src/cluster/shutdown_hook/loom_tests.rs`
-drive the production coordinator in `src/cluster/shutdown_hook/coordinator.rs`
-through a `loom::sync` adapter. They do not contain a second copy of the state
-machine. The models verify:
+The shutdown-hook Loom scenarios in
+`src/cluster/shutdown_hook/loom_tests/mod.rs` drive the production coordinator
+in `src/cluster/shutdown_hook/coordinator.rs` through the `loom::sync` adapter
+in `src/cluster/shutdown_hook/loom_tests/harness.rs`. They do not contain a
+second copy of the state machine. The models verify:
 
 - a caller that finds `Registering` waits on the production condition variable
   and rechecks the slot after waking, rather than polling;

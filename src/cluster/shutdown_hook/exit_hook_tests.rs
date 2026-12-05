@@ -132,26 +132,28 @@ fn shutdown_work_is_none_while_registration_is_reserved() {
 
 #[test]
 #[serial(shutdown_hook_state)]
-fn shutdown_work_is_none_while_the_slot_lock_is_held() {
+fn shutdown_work_is_none_while_the_slot_lock_is_held() -> color_eyre::Result<()> {
     reset_shutdown_registration_for_tests();
     let _reset_guard = ShutdownRegistrationResetGuard;
-    let data_dir = tempfile::tempdir().expect("tempdir");
+    let data_dir = tempfile::tempdir()?;
     let settings = Settings {
         data_dir: data_dir.path().to_path_buf(),
         ..Settings::default()
     };
-    register_shutdown_hook(settings, Duration::from_millis(20), CleanupMode::None)
-        .expect("registration should succeed");
+    register_shutdown_hook(settings, Duration::from_millis(20), CleanupMode::None)?;
 
     let guard = SHUTDOWN_SLOT.lock();
-    assert!(
-        shutdown_work().is_none(),
+    let busy_work = shutdown_work();
+    drop(guard);
+    color_eyre::eyre::ensure!(
+        busy_work.is_none(),
         "a busy slot lock must not block or deadlock the exit callback"
     );
-    drop(guard);
 
-    assert!(
-        shutdown_work().is_some(),
+    let released_work = shutdown_work();
+    color_eyre::eyre::ensure!(
+        released_work.is_some(),
         "work should become visible once the lock is released"
     );
+    Ok(())
 }

@@ -363,3 +363,18 @@ pub(super) fn published_payload(sync: &LoomRegistrationSync<usize>) -> Option<us
         SnapshotState::Busy | SnapshotState::NotPublished => None,
     }
 }
+
+/// Observes the slot from the callback's point of view, rejecting a partially
+/// published value.
+pub(super) fn observe_snapshot(sync: &LoomRegistrationSync<usize>) -> Option<usize> {
+    let SnapshotState::Published((value, installed)) =
+        coordinator::snapshot(sync, |value, installed| (*value, installed)).state
+    else {
+        return None;
+    };
+    assert!(
+        installed,
+        "a published observation must also see the installed callback"
+    );
+    Some(value)
+}
