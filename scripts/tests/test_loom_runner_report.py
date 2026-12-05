@@ -2,8 +2,9 @@
 
 The runner clears the report directory before it does anything else, then
 writes `summary.json`, `summary.md` and the job summary once every model has
-run. These tests hold those two invariants: a refused run must not publish an
-earlier success, and a finished run must always publish its own summary.
+run. These tests hold two invariants: a refused or failed run publishes its
+own failed summary instead of an earlier success, and a finished run always
+publishes its own summary.
 """
 
 from __future__ import annotations
@@ -93,20 +94,56 @@ def test_clears_a_previous_report_before_running(tmp_path: Path) -> None:
     )
 
 
-def test_a_refused_run_leaves_no_previous_summary(tmp_path: Path) -> None:
-    """A run refused before building must not publish an earlier success."""
+def test_a_refused_run_publishes_a_failed_summary(tmp_path: Path) -> None:
+    """A run refused before building replaces an earlier success with a failure."""
     output = tmp_path / "report"
     seed_previous_report(output)
 
     with pytest.raises(DiscoveryError, match="LOOM_MAX_BRANCHES"):
         run(tmp_path, FakeRunner(), environment={"LOOM_MAX_BRANCHES": "1"})
 
-    assert not (output / "summary.json").exists(), (
-        "a refused run must not leave an earlier summary behind"
+    document = json.loads((output / "summary.json").read_text())
+    assert document["success"] is False, "a refused run must not publish a success"
+    assert document["counts"]["incomplete"] == len(MODELS), (
+        "every expected model must be recorded as not run"
+    )
+    assert any("LOOM_MAX_BRANCHES" in note for note in document["notes"]), (
+        "the summary must state why the run was refused"
     )
     assert not (output / "logs" / "stale.log").exists(), (
-        "a refused run must clear the earlier run's logs too"
+        "the earlier run's logs must be cleared too"
     )
+
+
+def test_a_failed_build_publishes_a_failed_summary(tmp_path: Path) -> None:
+    """A build failure names the expected models and the build log."""
+    runner = FakeRunner(answers=FakeAnswers(build_returncode=1))
+
+    with pytest.raises(DiscoveryError, match="failed to build"):
+        run(tmp_path, runner)
+
+    document = json.loads((tmp_path / "report" / "summary.json").read_text())
+    assert document["success"] is False, "a failed build must not publish a success"
+    assert document["counts"]["passed"] == 0, "no model ran"
+    assert document["counts"]["incomplete"] == len(MODELS), (
+        "every expected model must be recorded as not run"
+    )
+    assert any("build.log" in note for note in document["notes"]), (
+        "the summary must point at the captured build output"
+    )
+
+
+def test_a_compile_only_inventory_cannot_pass(tmp_path: Path) -> None:
+    """An artefact with no discoverable models fails before any model runs."""
+    runner = FakeRunner(answers=FakeAnswers(listing=[]))
+
+    with pytest.raises(DiscoveryError, match="not discoverable"):
+        run(tmp_path, runner)
+
+    assert runner.model_calls() == [], "a compile-only run executes no model"
+    document = json.loads((tmp_path / "report" / "summary.json").read_text())
+    assert document["success"] is False, "compilation alone is not execution"
+    assert document["counts"]["passed"] == 0, "no model may be reported as passed"
 
 
 def test_survives_a_malformed_start_marker(tmp_path: Path) -> None:
