@@ -12,6 +12,7 @@ TARGET ?=
 UV ?= uv
 UV_ENV = UV_CACHE_DIR=.uv-cache UV_TOOL_DIR=.uv-tools
 LOOM_PROFILE ?= pr
+LOOM_MANIFEST ?= .config/loom-models.toml
 LOOM_OUTPUT_DIR ?= target/loom-report
 
 # The CV-005 CodeScene contracts live in shared-actions and run from a full
@@ -36,6 +37,7 @@ SCRIPT_PY_TESTS := scripts/tests/test_cluster_sources_loader_contract.py \
 	scripts/tests/test_cluster_sources_properties.py \
 	scripts/tests/test_cluster_tier_coverage_contract.py \
 	scripts/tests/test_loom_contracts.py \
+	scripts/tests/test_loom_process.py \
 	scripts/tests/test_loom_runner.py \
 	scripts/tests/test_loom_runner_report.py \
 	scripts/tests/test_loom_workflow_contract.py \
@@ -62,6 +64,7 @@ SCRIPT_PY_TESTS := scripts/tests/test_cluster_sources_loader_contract.py \
 SCRIPT_PY_DOCTESTS := scripts/loom_discovery.py \
 	scripts/loom_execution.py \
 	scripts/loom_manifest.py \
+	scripts/loom_run.py \
 	scripts/loom_process.py \
 	scripts/loom_report.py \
 	scripts/loom_runner.py \
@@ -185,7 +188,7 @@ test-loom: ## Run the Loom model inventory under an exploration profile
 	RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(STANDARD_RUSTFLAGS)" \
 		$(UV_ENV) $(UV) run --script scripts/loom_runner.py \
 		--profile "$(LOOM_PROFILE)" \
-		--manifest .config/loom-models.toml \
+		--manifest "$(LOOM_MANIFEST)" \
 		--output-dir "$(LOOM_OUTPUT_DIR)" \
 		--cargo "$(CARGO)"
 

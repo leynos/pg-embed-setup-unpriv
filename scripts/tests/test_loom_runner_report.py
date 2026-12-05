@@ -32,6 +32,7 @@ from loom_runner_fakes import (  # noqa: E402
     FakeRunner,
     run,
     seed_previous_report,
+    write_manifest,
 )
 
 
@@ -115,8 +116,55 @@ def test_a_refused_run_publishes_a_failed_summary(tmp_path: Path) -> None:
     )
 
 
-def test_a_failed_build_publishes_a_failed_summary(tmp_path: Path) -> None:
+class _MissingCargo(FakeRunner):
+    """A seam whose Cargo executable cannot be started."""
+
+    def __call__(
+        self,
+        command: list[str],
+        cwd: Path,
+        environment: dict[str, str],
+        timeout: float | None = None,
+    ) -> Completed:
+        """Fail the build the way a missing executable does."""
+        if command[0] == "cargo" and "--version" not in command:
+            raise FileNotFoundError(2, "No such file or directory", command[0])
+        return super().__call__(command, cwd, environment, timeout)
+
+
+def test_a_missing_cargo_still_publishes_a_failed_summary(tmp_path: Path) -> None:
+    """A build that cannot start leaves a failed summary, not an empty report."""
+    with pytest.raises(DiscoveryError, match="required Loom step failed"):
+        run(tmp_path, _MissingCargo())
+
+    document = json.loads((tmp_path / "report" / "summary.json").read_text())
+    assert document["success"] is False, "a missing Cargo must not pass"
+    assert document["counts"]["incomplete"] == len(MODELS), (
+        "every expected model must be recorded as not run"
+    )
+    assert any("No such file" in note for note in document["notes"]), (
+        "the summary must name the process that could not start"
+    )
+
+
+class _TickingClock:
+    """A clock that advances half a second on every reading."""
+
+    def __init__(self) -> None:
+        """Start at zero."""
+        self.now = 0.0
+
+    def monotonic(self) -> float:
+        """Advance and return the time."""
+        self.now += 0.5
+        return self.now
+
+
+def test_a_failed_build_publishes_a_failed_summary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A build failure names the expected models and the build log."""
+    monkeypatch.setattr(loom_runner, "time", _TickingClock())
     runner = FakeRunner(answers=FakeAnswers(build_returncode=1))
 
     with pytest.raises(DiscoveryError, match="failed to build"):
@@ -131,6 +179,59 @@ def test_a_failed_build_publishes_a_failed_summary(tmp_path: Path) -> None:
     assert any("build.log" in note for note in document["notes"]), (
         "the summary must point at the captured build output"
     )
+    assert document["build_seconds"] > 0, "the measured build time must survive"
+    assert document["tool_versions"]["loom"] == "0.7.2", (
+        "the observed tool versions must survive"
+    )
+    markdown = (tmp_path / "report" / "summary.md").read_text()
+    assert "not run" in markdown, "a model that never ran is not a killed process"
+
+
+def test_the_reproduction_names_the_inputs_it_used(tmp_path: Path) -> None:
+    """The recorded command repeats the run with the same manifest and Cargo."""
+    report = run(tmp_path, FakeRunner())
+
+    manifest = tmp_path / "loom-models.toml"
+    assert f"LOOM_MANIFEST={manifest}" in report.reproduction, (
+        "the reproduction must name the manifest that was read"
+    )
+    assert "LOOM_PROFILE=pr" in report.reproduction, "the profile must be named"
+    assert "CARGO=cargo" in report.reproduction, "the Cargo executable must be named"
+
+
+def test_a_reproduction_quotes_a_path_with_spaces(tmp_path: Path) -> None:
+    """A path with spaces round-trips as one shell word."""
+    root = tmp_path / "a dir"
+    root.mkdir()
+    (root / "Cargo.lock").write_text('[[package]]\nname = "loom"\nversion = "0.7.2"\n')
+
+    report = loom_runner.run_loom(
+        root,
+        "pr",
+        write_manifest(root),
+        root / "report",
+        "cargo",
+        FakeRunner(),
+        {"GITHUB_SHA": "abc123"},
+    )
+
+    assert f"'LOOM_MANIFEST={root}/loom-models.toml'" in report.reproduction, (
+        "a path with spaces must be quoted"
+    )
+
+
+def test_a_refused_run_marks_unknown_bounds_and_unstarted_models(
+    tmp_path: Path,
+) -> None:
+    """Unknown bounds and never-started models are not rendered as real values."""
+    with pytest.raises(DiscoveryError, match="LOOM_MAX_BRANCHES"):
+        run(tmp_path, FakeRunner(), environment={"LOOM_MAX_BRANCHES": "1"})
+
+    markdown = (tmp_path / "report" / "summary.md").read_text()
+    assert "unknown (no model reported its bounds)" in markdown, (
+        "unknown bounds must not read as an unbounded setting"
+    )
+    assert "not run" in markdown, "a model that never started must not read as killed"
 
 
 def test_a_compile_only_inventory_cannot_pass(tmp_path: Path) -> None:
