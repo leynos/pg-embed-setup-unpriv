@@ -797,6 +797,22 @@ shutdown-hook registration.
 
 *Table: exploration bounds and per-model ceiling for each Loom profile.*
 
+`max_branches` bounds the number of scheduling branches Loom explores within
+one execution: every choice at a branch point consumes budget, and a model that
+needs more reports `branch_limit` instead of exploring indefinitely.
+`preemption_bound` bounds how many times Loom may preempt a running thread
+along one execution; it is a per-execution exploration limit, not a property of
+the production scheduler. `max_threads` bounds the participants that may run at
+once, including the execution thread, so a model recorded as spawning two
+threads has three participants in total. The per-model wall-clock ceiling in
+the table is a safety limit for the lane, not an exploration bound: it stops a
+pathological model without claiming that its schedule space was explored.
+
+The `pr` profile therefore claims every schedule reachable within 64 branches
+and three preemptions of a three-participant model, and excludes interleavings
+beyond either bound. The `scheduled` profile explores far more of that space,
+up to 65,536 branches and ten preemptions, but makes the same bounded claim.
+
 The manifest also records a whole-run budget per profile: 1,800 s for `pr` and
 3,300 s for `scheduled`. The budget starts before the build and covers
 discovery and every model, and it sits below the workflow's 3,600 s step
@@ -905,9 +921,10 @@ and a profile match before it records `passed`. The other outcomes are `failed`,
 Each run writes `target/loom-report/summary.json` and `summary.md`, with a log
 per model holding its captured output, the commit, tool versions, the Loom
 version, the effective bounds, durations and failure tails. The workflow
-uploads the directory even when the run fails, so the runner clears it before
-anything else: a run refused during discovery cannot leave an earlier summary
-to be published beside the failure.
+uploads the directory even when the run fails. The runner clears it before
+anything else, so an earlier success is never published beside a failure, and a
+run refused during discovery writes its own failed summary naming every
+expected model and the reason none of them ran.
 
 A `branch_limit` outcome means the model exhausted `max_branches`, often
 because an algorithm needs the processor to make progress. A `timeout` means
