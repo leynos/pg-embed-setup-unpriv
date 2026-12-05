@@ -4,12 +4,36 @@
 //! large assertion blocks and keeps each scenario focused on its schedule.
 
 use super::{
-    super::coordinator::RegisterOutcome,
+    super::coordinator::{self, RegisterOutcome, SnapshotState},
     CallResult,
     PairOutcomes,
     PairResult,
-    harness::{Model, UNWIND_MESSAGE, panic_message, published_payload},
+    harness::{LoomRegistrationSync, Model, UNWIND_MESSAGE, panic_message},
 };
+
+/// Returns the published payload, or `None` when the snapshot is not
+/// published.
+pub(super) fn published_payload(sync: &LoomRegistrationSync<usize>) -> Option<usize> {
+    match coordinator::snapshot(sync, |value, _installed| *value).state {
+        SnapshotState::Published(value) => Some(value),
+        SnapshotState::Busy | SnapshotState::NotPublished => None,
+    }
+}
+
+/// Observes the slot from the callback's point of view, rejecting a partially
+/// published value.
+pub(super) fn observe_snapshot(sync: &LoomRegistrationSync<usize>) -> Option<usize> {
+    let SnapshotState::Published((value, installed)) =
+        coordinator::snapshot(sync, |value, installed| (*value, installed)).state
+    else {
+        return None;
+    };
+    assert!(
+        installed,
+        "a published observation must also see the installed callback"
+    );
+    Some(value)
+}
 
 /// Returns the payload of the caller that registered successfully.
 fn registered_payload(outcomes: &PairOutcomes) -> Option<usize> {
@@ -55,10 +79,11 @@ pub(super) fn assert_published(model: &Model, outcomes: &PairOutcomes) {
     );
 }
 
-/// Asserts that a caller entered the production condition-variable wait.
-pub(super) fn assert_waiter_parked(model: &Model) {
+/// Asserts that callers entered the production condition-variable wait at
+/// least `minimum` times.
+pub(super) fn assert_waiter_entries(model: &Model, minimum: usize) {
     assert!(
-        model.sync.waiter_entries() >= 1,
+        model.sync.waiter_entries() >= minimum,
         "the waiter must park on the production condition variable"
     );
 }

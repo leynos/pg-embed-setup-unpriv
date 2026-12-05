@@ -688,7 +688,8 @@ in `src/cluster/shutdown_hook/loom_tests/harness.rs`. They do not contain a
 second copy of the state machine. The models verify:
 
 - a caller that finds `Registering` waits on the production condition variable
-  and rechecks the slot after waking, rather than polling;
+  and rechecks the slot after waking, rather than polling; an early wake while
+  the slot is still `Registering` makes the waiter park again;
 - commit publishes the value and `callback_installed` together and wakes the
   waiting caller;
 - rollback after a preflight or callback failure returns the slot to `Empty`
