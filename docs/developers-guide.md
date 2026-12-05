@@ -687,6 +687,14 @@ UTC schedule, and the profile a manual dispatch chooses (defaulting to
 to select the Cargo executable. Each summary records the command that repeats
 the run with those inputs, quoting any path that needs it.
 
+`make test-loom` runs `uv run --script scripts/loom_runner.py`. The runner
+builds the library test binary once with
+`--features loom-tests --lib --no-run`, reads the binary's `--list --ignored`
+output, validates it against the manifest, and then runs each model in its own
+process with `--exact --ignored --nocapture --test-threads=1` under the
+profile's per-model and whole-run deadlines. It does not use a global
+`--cfg loom`; the feature is the activation mechanism.
+
 ### Inventory
 
 `.config/loom-models.toml` names every expected model with its full libtest
