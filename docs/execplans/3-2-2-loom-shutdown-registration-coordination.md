@@ -129,8 +129,8 @@ implementation pull request.
     scenarios. Consolidating shared harness state behind one `Arc` and making
     the takeover scripts role-agnostic (two threads, one gate) brought every
     model inside the shared bounds. `make test-loom` passes: 19 Loom tests,
-    including 7 shutdown cases across 6 test functions. The two takeover cases
-    share one `#[rstest]` function.
+    including 7 shutdown cases across 5 test functions. The registration and
+    takeover cases each share one `#[rstest]` function.
 - [~] (2026-12-05) M3: record mutation evidence, update developer documentation
   and Rustdoc, and run the full validation set.
   - Developer-guide section and Rustdoc for both registration entry points are
@@ -343,7 +343,7 @@ inside the ten-minute CI step.
 
 | Mutation                                              | Failing models                                                                                                                                                 | Failure form                                                                      |
 | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| M1: remove `notify_all` on commit                     | `shutdown_hook_registers_once_under_concurrent_calls`, `shutdown_hook_waiter_observes_success_notification`                                                    | Loom deadlock report: `deadlock; threads = [...]`                                 |
+| M1: remove `notify_all` on commit                     | `shutdown_hook_registers_once_under_concurrent_calls::case_1_concurrent_calls`, same model's `case_2_success_notification`                                     | Loom deadlock report: `deadlock; threads = [...]`                                 |
 | M2: remove `notify_all` on rollback                   | `shutdown_hook_waiter_takes_over_after_failure::case_1_preflight_failure`, same model's `case_2_callback_failure`, `shutdown_hook_unwind_releases_reservation` | Loom deadlock report                                                              |
 | M3: rollback leaves `Registering`                     | both takeover models and the unwind model (deadlock); `shutdown_hook_retry_succeeds_after_rollback` (assertion)                                                | Deadlock, plus `rollback should leave the slot empty`                             |
 | M4: disarm the reservation guard during unwind        | `shutdown_hook_unwind_releases_reservation`                                                                                                                    | Loom deadlock report                                                              |
