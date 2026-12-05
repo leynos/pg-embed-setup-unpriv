@@ -26,10 +26,15 @@ from pathlib import Path
 
 TESTS_DIR: typ.Final[Path] = Path(__file__).resolve().parents[2] / "tests"
 
-#: A module declaration a test binary compiles in, with or without a
-#: `#[path]` attribute that overrides where its file lives.
+#: A `#[path]` attribute among those before a module declaration.
+_PATH_ATTRIBUTE = re.compile(r'#\[path\s*=\s*"(?P<path>[^"]+)"\]')
+
+#: A module declaration a test binary compiles in, with every attribute
+#: before it. A `#[path]` there overrides where the file lives, but it need
+#: not be the last attribute: `#[cfg]` and `#[expect]` commonly follow it,
+#: as in ``tests/durability_defaults.rs``.
 _MODULE_DECLARATION = re.compile(
-    r'(?:#\[path\s*=\s*"(?P<path>[^"]+)"\]\s*)?'
+    r"(?P<attributes>(?:#\[[^\[\]]*\]\s*)*)"
     r"(?:pub(?:\([^)]*\))?\s+)?mod\s+(?P<name>[A-Za-z_][A-Za-z0-9_]*)\s*;"
 )
 
@@ -204,13 +209,16 @@ def _module_file(
 
     A ``#[path]`` attribute overrides the search and is taken relative
     to the declaring file, which is how the test crates reach
-    ``tests/support``. A plain declaration searches the sibling file
-    and then the directory form. Declarations nested inside inline
-    ``mod`` blocks are not modelled; no test crate uses that shape.
+    ``tests/support``. It may be followed by other attributes, such as
+    ``#[cfg]`` or ``#[expect]``, before the declaration. A plain
+    declaration searches the sibling file and then the directory form.
+    Declarations nested inside inline ``mod`` blocks are not modelled;
+    no test crate uses that shape.
     """
-    override = declared.group("path")
+    path_attribute = _PATH_ATTRIBUTE.search(declared.group("attributes"))
     name = declared.group("name")
-    if override is not None:
+    if path_attribute is not None:
+        override = path_attribute.group("path")
         candidates = [_lexically_normalized(declaring_file.parent / override)]
     else:
         base = _module_directory(declaring_file, is_crate_root=is_crate_root)
