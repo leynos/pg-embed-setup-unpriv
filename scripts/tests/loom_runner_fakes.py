@@ -26,7 +26,7 @@ sys.path.insert(0, str(SCRIPTS))
 # The scripts are not a package: they are importable only after the path
 # insertion above, so these imports cannot precede it.
 import loom_runner  # noqa: E402
-from loom_runner import Completed  # noqa: E402
+from loom_process import Completed  # noqa: E402
 
 #: The path the fake build reports for the test binary. Nothing executes it,
 #: and it is deliberately outside `/tmp` so a lint rule cannot read it as a

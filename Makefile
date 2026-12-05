@@ -56,6 +56,7 @@ SCRIPT_PY_TESTS := scripts/tests/test_cluster_sources_loader_contract.py \
 	scripts/tests/test_timeout_reading_properties.py
 # Modules whose examples are collected as doctests alongside the suites.
 SCRIPT_PY_DOCTESTS := scripts/loom_discovery.py \
+	scripts/loom_execution.py \
 	scripts/loom_manifest.py \
 	scripts/loom_process.py \
 	scripts/loom_report.py \

@@ -22,9 +22,12 @@ sys.path.insert(0, str(SCRIPTS))
 
 # The scripts are not a package: they are importable only after the path
 # insertion above, so these imports cannot precede it.
+import loom_execution  # noqa: E402
 import loom_runner  # noqa: E402
 from loom_discovery import DiscoveryError  # noqa: E402
+from loom_execution import BUDGET_EXHAUSTED  # noqa: E402
 from loom_process import log_name, run_process  # noqa: E402
+from loom_report import BRANCH_LIMIT_TEXT  # noqa: E402
 
 from loom_runner_fakes import (  # noqa: E402
     FAKE_EXECUTABLE,
@@ -127,6 +130,7 @@ def test_bounds_the_build_by_the_remaining_run_budget(
     """A hung build is killed at the run budget, not at the step ceiling."""
     clock = FakeClock()
     monkeypatch.setattr(loom_runner, "time", clock)
+    monkeypatch.setattr(loom_execution, "time", clock)
     runner = FakeRunner()
 
     run(tmp_path, runner, budgets={"pr": 90})
@@ -145,6 +149,7 @@ def test_caps_each_model_deadline_to_the_remaining_budget(
     """A small whole-run budget shortens the deadline of a later model."""
     clock = FakeClock()
     monkeypatch.setattr(loom_runner, "time", clock)
+    monkeypatch.setattr(loom_execution, "time", clock)
     runner = FakeRunner(answers=FakeAnswers(delay_seconds=1.5), clock=clock)
 
     run(tmp_path, runner, budgets={"pr": 2})
@@ -166,6 +171,7 @@ def test_stops_starting_models_once_the_run_budget_is_spent(
     """A spent budget records the rest as timeout and still writes a summary."""
     clock = FakeClock()
     monkeypatch.setattr(loom_runner, "time", clock)
+    monkeypatch.setattr(loom_execution, "time", clock)
     runner = FakeRunner(answers=FakeAnswers(delay_seconds=1.2), clock=clock)
 
     report = run(tmp_path, runner, budgets={"pr": 1})
@@ -176,7 +182,7 @@ def test_stops_starting_models_once_the_run_budget_is_spent(
     assert second.outcome == "timeout", "a model the budget never reached is a timeout"
     assert second.exit_code is None, "the model was never run"
     skipped_log = tmp_path / "report" / "logs" / log_name(MODELS[1][0])
-    assert skipped_log.read_text().strip() == loom_runner.BUDGET_EXHAUSTED, (
+    assert skipped_log.read_text().strip() == BUDGET_EXHAUSTED, (
         "the skipped model's log must explain the budget"
     )
     assert (tmp_path / "report" / "summary.json").exists(), (
@@ -268,7 +274,7 @@ def test_run_process_kills_a_child_at_its_deadline(tmp_path: Path) -> None:
         ),
         pytest.param("assertion failed", 101, False, "failed", id="failed"),
         pytest.param(
-            loom_runner.BRANCH_LIMIT_TEXT, 101, False, "branch_limit", id="branch-limit"
+            BRANCH_LIMIT_TEXT, 101, False, "branch_limit", id="branch-limit"
         ),
         pytest.param(
             passing_output(MODELS[0][0], "scheduled"),
