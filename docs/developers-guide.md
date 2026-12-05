@@ -68,6 +68,30 @@ values.
   serializing them would add wall time without preventing contention. Their
   embedded `serial::tests::*` cases still join through the test-name term.
 
+### Configuration discovery test helpers
+
+`tests/support/ortho_env.rs` holds the shared helpers for the configuration
+discovery tests:
+
+- `isolated_environment` builds a `MapEnv` whose working directory and every
+  discovery location (`XDG_CONFIG_HOME`, `XDG_CONFIG_DIRS`, `HOME`, `APPDATA`
+  and `USERPROFILE`) point at the test's temporary directory.
+- `write_config` and `write_pg_toml` write files into that directory through
+  `cap_std::fs::Dir`.
+- The `empty` fixture creates and checks the temporary directory.
+
+The discovery tests must load configuration through these injected sources,
+never through the process environment or the host's configuration directories.
+A test that changed `std::env` would race the rest of the test binary and read
+host state; the injected route also makes the working-directory and discovery
+locations explicit.
+
+`tests/config_discovery_windows.rs` holds the Windows-only selector tests. Its
+positive drive-less rooted test creates a `NamedTempFile` on the drive root and
+asserts the load. The test fails the CI lane when that file cannot be created,
+so a passing Windows job proves the anchoring assertion ran; a non-CI checkout
+records the permission limitation by returning early.
+
 ## Fetching dependencies before tests
 
 Several tests start their own `cargo`, trybuild fixtures among them. Cargo

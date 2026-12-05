@@ -5,7 +5,7 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: IN PROGRESS
+Status: COMPLETE (merge pending)
 
 Branch: `issue-463-migrate-from-ortho-config-v0-11-0-to-v0-12-0`
 
@@ -194,6 +194,12 @@ applicability-matrix and provenance expectations carried into this plan.
   pairs the exact captured diagnostics for a missing, directory, malformed,
   scalar/object, and over-deep `extends` case with their fixes. The "what does
   not need to change" paragraph now names environment-key merging as affected.
+- [x] (2026-12-05) CodeRabbit's review of `cba1bf8` approved the PR but left one
+  Developer Documentation warning. All three requested items are now recorded:
+  the configuration test-helper section in `docs/developers-guide.md`, the four
+  selection rules as a design addendum in
+  `docs/zero-config-raii-postgres-test-fixture-design.md`, and this plan's
+  final status.
 
 ## Surprises & discoveries
 
