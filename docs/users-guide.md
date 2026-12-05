@@ -109,7 +109,8 @@ let config = TestBootstrapConfig::new(PgEnvCfg::default())
 The opt-out is a builder option and not an environment variable.
 
 The [v0.8.0 migration guide](v0-8-0-migration-guide.md) lists what changes for
-an existing consumer.
+an existing consumer. The [v0.9.0 migration guide](v0-9-0-migration-guide.md)
+covers the configuration-file changes staged for the next release.
 
 ### Supported host images
 
@@ -500,6 +501,36 @@ maintaining the same zero-configuration experience as the synchronous API. When
 running as `root`, the async API still delegates to the worker helper, and
 those operations are executed with `spawn_blocking` so they do not block the
 async executor.
+
+## Configuration files
+
+The zero-configuration helpers also read an optional configuration file. With
+no explicit selection, `ortho_config` searches for `.pg.toml` in the working
+directory and in the platform configuration directories, using the same `PG`
+application name as the environment variables.
+
+Set `PG_CONFIG_PATH` to select a file explicitly. A non-empty value is a
+required choice: a missing, unreadable, or malformed selected file fails the
+load even when a valid `.pg.toml` is also discoverable. An unset or empty
+`PG_CONFIG_PATH` selects nothing and leaves automatic discovery in effect. The
+selected file and automatic candidates sit below `PG_*` environment variables
+in precedence, so a variable overrides a file value.
+
+TOML is always enabled. This crate also enables the JSON5 and YAML formats, so
+a selected file may use any of the three. A file may name a parent with
+`extends`; one chain may contain at most 64 files, counting the file that
+starts it. A deeper chain fails with `OrthoError::ExtendsDepthExceeded` instead
+of loading without a bound.
+
+Moving a project from `ortho_config` 0.11.0 to 0.12.0 changes two file-related
+behaviours: a broken explicit selection now fails closed instead of falling
+back to an automatic candidate, and sibling environment keys merge while a
+scalar/object overlap is a configuration error. The
+[OrthoConfig v0.12.0 migration guide](ortho-config-v0-12-0-migration-guide.md)
+records the full set of changes, and the
+[documentation index](ortho-config-docs.md) describes the local copies. The
+[v0.9.0 migration guide](v0-9-0-migration-guide.md) lists the actions for an
+existing consumer.
 
 ## Explicit configuration
 

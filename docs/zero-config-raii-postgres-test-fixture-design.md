@@ -1071,3 +1071,26 @@ and the alternatives.
   which extract hard links, so the pin is unnecessary.
   `tests/timezone_regression.rs` keeps the end-to-end check against an unpinned
   cluster.
+
+## Implementation update (2026-12-05): OrthoConfig 0.12 configuration selection
+
+The `ortho_config` 0.12.0 upgrade changes how the loader treats explicit
+selections and environment overlaps. Four rules are now part of the
+configuration contract:
+
+- A non-empty `PG_CONFIG_PATH` is a required selection. A missing, unreadable,
+  malformed, or non-regular selected file fails the load even when `.pg.toml`
+  is discoverable.
+- An unset or empty `PG_CONFIG_PATH` selects nothing, so automatic discovery
+  of `.pg.toml` and the platform configuration files still applies.
+- An environment path set as both a scalar and an object (for example
+  `PG_PORT` beside `PG_PORT__NESTED`) is a configuration error rather than a
+  silent precedence win.
+- One `extends` chain may contain at most 64 files, counting the file that
+  starts the chain; a deeper chain fails with
+  `OrthoError::ExtendsDepthExceeded`.
+
+The rules keep a broken explicit selection visible instead of falling back to a
+different file, and they bound the work an environment or `extends` source can
+cause. `docs/v0-9-0-migration-guide.md` records the actions for consumers, and
+`tests/config_discovery.rs` pins the failure and boundary cases.
