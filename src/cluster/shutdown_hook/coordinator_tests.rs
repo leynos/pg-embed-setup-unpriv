@@ -300,3 +300,39 @@ fn snapshot_returns_busy_while_the_slot_lock_is_held() {
     assert!(matches!(&snapshot.state, SnapshotState::Busy));
     drop(guard);
 }
+
+#[test]
+fn adapter_recovers_from_a_poisoned_slot() {
+    let slot = StdRegistrationSync::<u32>::new();
+    let poisoned = panic::catch_unwind(AssertUnwindSafe(|| {
+        let _guard = slot.lock();
+        scripted_unwind("poison the slot");
+    }));
+    assert!(poisoned.is_err(), "the panic should poison the slot");
+
+    let effects = FakeEffects::new(7);
+    let outcome = coordinator::register(&slot, &effects).expect("poisoned lock should recover");
+    assert_eq!(outcome, RegisterOutcome::Registered);
+
+    let snapshot = coordinator::snapshot(&slot, |value, installed| (*value, installed));
+    assert!(
+        snapshot.recovered_poison,
+        "try_lock should report poison recovery"
+    );
+    assert!(matches!(
+        &snapshot.state,
+        SnapshotState::Published((7, true))
+    ));
+
+    // `wait` also recovers. Hold the mutex before spawning the notifier so it
+    // cannot notify before the waiter is parked; the wait returns the poison
+    // error once notified, and the adapter hands back the guard.
+    let guard = slot.lock();
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let _guard = slot.lock();
+            slot.notify_all();
+        });
+        drop(slot.wait(guard));
+    });
+}

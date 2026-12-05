@@ -298,8 +298,9 @@ impl ClusterHandle {
     /// The method is idempotent: subsequent calls after the first
     /// successful registration are no-ops. Only one cluster can be
     /// tracked per process, matching the one-shared-cluster pattern.
-    /// Concurrent callers wait for an in-flight registration and then observe
-    /// its outcome; a failed attempt releases the reservation so a later call
+    /// Concurrent callers wait for an in-flight registration: after a success
+    /// they observe the published registration, and after a failure one of them
+    /// takes over. A failed attempt releases the reservation so a later call
     /// can retry, and an already installed `atexit` callback is not installed
     /// again.
     ///

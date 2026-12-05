@@ -119,7 +119,8 @@ implementation pull request.
 - [x] (2026-12-05) M1: extract the coordinator, rewire production, add native
   tests, and pass the native gates.
   - Coordinator, production effects, snapshot and reset are written.
-  - Native coordinator tests and the two exit-hook busy-state tests are written
+  - Native coordinator tests, including poisoned-lock recovery through `lock`,
+    `try_lock` and `wait`, and the two exit-hook busy-state tests are written
     and pass.
   - `make all` passes, including the native shutdown, cleanup and subprocess
     lifecycle tests.
@@ -184,6 +185,17 @@ implementation pull request.
   rather than appending them to `tests.rs`. Rationale: `tests.rs` would exceed
   the 400-line limit, and the coordinator tests form a coherent unit.
   Date/Author: 2026-12-05 / Claude
+- Decision: record an explicit scope exception for the line-count tolerance.
+  The final change is 11 non-ExecPlan files and 1,441 net lines measured from
+  the merge base `57bea44`, mainly the coordinator (352 lines), its native
+  tests (302), the Loom harness (380), scenarios (314) and assertion helpers
+  (127). The initial 900-line estimate was too small for the approved coding
+  plan, but no feature beyond that plan was added; splitting the coordinator,
+  its native tests or the Loom harness would break the verified correspondence
+  the plan exists to establish. A review-time two-dot comparison against a moved
+  `main` also counted the MSRV workflow change from #469 in reverse; this
+  branch does not touch `.github/workflows/ci.yml`. Date/Author: 2026-12-05 /
+  Claude
 
 ## Outcomes & Retrospective
 
@@ -193,7 +205,7 @@ and the Loom models now share one registration coordinator, so removing a
 production notification, breaking rollback, stranding a reservation on unwind
 or reinstalling the callback after rollback each fails a named model. Native
 coordinator tests cover the same transitions with the std adapter and scripted
-effects.
+effects, including poisoned-lock recovery through `lock`, `try_lock` and `wait`.
 
 Validation evidence:
 
