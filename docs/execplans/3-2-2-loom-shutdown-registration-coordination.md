@@ -4,7 +4,7 @@ This ExecPlan is a living document. The sections `Constraints`, `Tolerances`,
 `Risks`, `Progress`, `Surprises & Discoveries`, `Decision Log`, and
 `Outcomes & Retrospective` must be kept up to date as work proceeds.
 
-Status: IN PROGRESS
+Status: COMPLETE
 
 ## Purpose / Big Picture
 
@@ -116,11 +116,13 @@ implementation pull request.
   does not call production orchestration.
 - [x] (2026-12-05) Renamed the branch and linked the Lody session from issue
   #233.
-- [ ] (2026-12-05) M1: extract the coordinator, rewire production, add native
+- [x] (2026-12-05) M1: extract the coordinator, rewire production, add native
   tests, and pass the native gates.
   - Coordinator, production effects, snapshot and reset are written.
-  - Native coordinator tests and the two exit-hook busy-state tests are written.
-  - Waiting on the first compile, then the native gates.
+  - Native coordinator tests and the two exit-hook busy-state tests are written
+    and pass.
+  - `make all` passes, including the native shutdown, cleanup and subprocess
+    lifecycle tests.
 - [x] (2026-12-05) M2: replace the Loom model with production-driven gated
   scenarios and pass `make test-loom`.
   - Scenarios and harness are written; the harness lives in
@@ -131,15 +133,15 @@ implementation pull request.
     model inside the shared bounds. `make test-loom` passes: 19 Loom tests,
     including 7 shutdown cases across 5 test functions. The registration and
     takeover cases each share one `#[rstest]` function.
-- [~] (2026-12-05) M3: record mutation evidence, update developer documentation
+- [x] (2026-12-05) M3: record mutation evidence, update developer documentation
   and Rustdoc, and run the full validation set.
   - Developer-guide section and Rustdoc for both registration entry points are
     written.
   - All five mutations are detected; the table is recorded below.
-  - First CodeRabbit pass reviewed the change; its findings are addressed
-    (split model paths, gated snapshot assertion, fallible serial test,
-    parameterized takeover cases, narrowed notification claim).
-  - Remaining: final local gate, push, PR, CI, and PR review convergence.
+  - CodeRabbit CLI reviews cleared to zero findings.
+  - `make all` and `make test-loom` pass locally; hosted CI run 47551495418
+    passed every job, including `Run Loom model tests (unprivileged)`.
+  - Pull request #470 carries the change and the evidence above.
 
 ## Surprises & Discoveries
 
@@ -185,7 +187,32 @@ implementation pull request.
 
 ## Outcomes & Retrospective
 
-To be completed.
+Delivered in pull request
+[#470](https://github.com/leynos/pg-embed-setup-unpriv/pull/470). Production
+and the Loom models now share one registration coordinator, so removing a
+production notification, breaking rollback, stranding a reservation on unwind
+or reinstalling the callback after rollback each fails a named model. Native
+coordinator tests cover the same transitions with the std adapter and scripted
+effects.
+
+Validation evidence:
+
+- `make all` passed: formatting, Markdown lint and spelling, Clippy, Whitaker,
+  native and script tests, and workflow contracts.
+- `make test-loom` passed 19 Loom tests, including the seven shutdown cases
+  within the shared bounds.
+- Hosted CI run
+  [47551495418](https://github.com/leynos/pg-embed-setup-unpriv/actions/runs/47551495418)
+  succeeded on every job, and its `Run Loom model tests (unprivileged)` step
+  passed.
+- The hosted CodeScene Code Health Review passed, and the local `cs delta`
+  between the comparison base and the final head reported no issues.
+
+Residual limits, documented in `docs/developers-guide.md`: the models assume
+`libc::atexit`, PID files and platform process control; they do not distinguish
+`notify_all` from `notify_one`; and process exit during registration remains
+unsupported. Closing those gaps needs a wider scheduler budget or a different
+model shape, not a small addition.
 
 ## Conformance basis
 
@@ -323,7 +350,9 @@ committing.
   <https://lody.ai/leynos/sessions/eba4b789-a337-4f79-a819-035a773743ac>
 - Issue comment linking the session:
   <https://github.com/leynos/pg-embed-setup-unpriv/issues/233#issuecomment-7430162026>
-- CI run link: to be recorded after the pull request runs.
+- CI run:
+  <https://github.com/leynos/pg-embed-setup-unpriv/actions/runs/47551495418>
+- Pull request: <https://github.com/leynos/pg-embed-setup-unpriv/pull/470>
 
 ### Mutation evidence
 
@@ -368,3 +397,7 @@ parent `loom_tests/mod.rs`. No dependency or feature changes.
 ## Revision note
 
 Initial draft created for issue #233 from the user-supplied coding plan.
+
+2026-12-05: Recorded the split Loom model layout, the mutation evidence, the
+local and hosted validation, and marked the plan complete after PR #470 reached
+green CI and a clean local CodeScene delta.
