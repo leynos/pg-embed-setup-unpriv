@@ -184,6 +184,10 @@ def run_model(
     )
     duration = time.monotonic() - started
     output = completed.stdout + completed.stderr
+    if not completed.reaped:
+        output += (
+            "\nloom_runner: the model process could not be reaped after SIGKILL\n"
+        )
     (logs / log).write_text(output, encoding="utf-8")
     outcome = classify(
         output, completed.returncode, completed.timed_out, model.name, profile

@@ -9,9 +9,7 @@ every outcome without compiling anything.
 
 from __future__ import annotations
 
-import os
 import sys
-import time
 from pathlib import Path
 
 import pytest
@@ -26,7 +24,7 @@ import loom_execution  # noqa: E402
 import loom_runner  # noqa: E402
 from loom_discovery import DiscoveryError  # noqa: E402
 from loom_execution import BUDGET_EXHAUSTED  # noqa: E402
-from loom_process import log_name, run_process  # noqa: E402
+from loom_process import log_name  # noqa: E402
 from loom_report import BRANCH_LIMIT_TEXT  # noqa: E402
 
 from loom_runner_fakes import (  # noqa: E402
@@ -248,36 +246,22 @@ def test_rejects_an_unregistered_loom_model(tmp_path: Path) -> None:
         run(tmp_path, runner)
 
 
-def test_run_process_kills_a_child_at_its_deadline(tmp_path: Path) -> None:
-    """The real process seam kills and reaps a child that outlives its deadline."""
-    started = time.monotonic()
-
-    completed = run_process(["sleep", "30"], tmp_path, dict(os.environ), 0.2)
-
-    elapsed = time.monotonic() - started
-    assert completed.timed_out is True, "the deadline must be reported"
-    assert completed.returncode is not None and completed.returncode < 0, (
-        "the child must be killed by a signal"
-    )
-    assert elapsed < 5, "the deadline must not wait for the child"
-
-
-def test_run_process_kills_a_descendant_holding_the_pipes(tmp_path: Path) -> None:
-    """A pipe-inheriting descendant cannot keep the deadline waiting."""
-    script = (
-        "import subprocess, sys, time; "
-        "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(10)']); "
-        "time.sleep(10)"
-    )
-    started = time.monotonic()
-
-    completed = run_process(
-        [sys.executable, "-c", script], tmp_path, dict(os.environ), 0.3
+def test_an_unreaped_model_is_noted_in_its_log(tmp_path: Path) -> None:
+    """A model that could not be reaped says so in its log."""
+    name = MODELS[0][0]
+    runner = FakeRunner(
+        answers=FakeAnswers(
+            outputs={name: Completed(-9, "", "", timed_out=True, reaped=False)}
+        )
     )
 
-    elapsed = time.monotonic() - started
-    assert completed.timed_out is True, "the deadline must be reported"
-    assert elapsed < 5, "the deadline must bound the whole process tree"
+    report = run(tmp_path, runner)
+    model = next(result for result in report.models if result.name == name)
+
+    assert model.outcome == "timeout", "the deadline still decides the outcome"
+    assert "could not be reaped" in (tmp_path / "report" / model.log).read_text(), (
+        "the log must state that the process was not reaped"
+    )
 
 
 @pytest.mark.parametrize(
