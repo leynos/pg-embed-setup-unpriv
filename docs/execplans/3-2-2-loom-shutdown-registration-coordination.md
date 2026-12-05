@@ -131,7 +131,7 @@ implementation pull request.
   - The first bounded runs exceeded 64 branches in the three takeover
     scenarios. Consolidating shared harness state behind one `Arc` and making
     the takeover scripts role-agnostic (two threads, one gate) brought every
-    model inside the shared bounds. `make test-loom` passes: 19 Loom tests,
+    model inside the shared bounds. `make test-loom` passes: 20 Loom tests,
     including 8 shutdown cases across 6 test functions. The registration and
     takeover cases each share one `#[rstest]` function.
 - [x] (2026-12-05) M3: record mutation evidence, update developer documentation
@@ -141,7 +141,7 @@ implementation pull request.
   - All five mutations are detected by both the per-model runs and the full
     `make test-loom` lane; the table is recorded below.
   - CodeRabbit CLI reviews cleared to zero findings.
-  - `make all` and `make test-loom` pass locally; hosted CI run 47551495418
+  - `make all` and `make test-loom` pass locally; hosted CI run 47564186508
     passed every job, including `Run Loom model tests (unprivileged)`.
   - Pull request #470 carries the change and the evidence above.
 
@@ -212,12 +212,12 @@ Validation evidence:
 
 - `make all` passed: formatting, Markdown lint and spelling, Clippy, Whitaker,
   native and script tests, and workflow contracts.
-- `make test-loom` passed 19 Loom tests, including the eight shutdown cases
+- `make test-loom` passed 20 Loom tests, including the eight shutdown cases
   within the shared bounds.
 - Hosted CI run
-  [47551495418](https://github.com/leynos/pg-embed-setup-unpriv/actions/runs/47551495418)
-  succeeded on every job, and its `Run Loom model tests (unprivileged)` step
-  passed.
+  [47564186508](https://github.com/leynos/pg-embed-setup-unpriv/actions/runs/47564186508)
+  succeeded on every job at the final head, and its
+  `Run Loom model tests (unprivileged)` step passed with 20 Loom tests.
 - The hosted CodeScene Code Health Review passed, and the local `cs delta`
   between the comparison base and the final head reported no issues.
 
@@ -365,7 +365,7 @@ committing.
 - Issue comment linking the session:
   <https://github.com/leynos/pg-embed-setup-unpriv/issues/233#issuecomment-7430162026>
 - CI run:
-  <https://github.com/leynos/pg-embed-setup-unpriv/actions/runs/47551495418>
+  <https://github.com/leynos/pg-embed-setup-unpriv/actions/runs/47564186508>
 - Pull request: <https://github.com/leynos/pg-embed-setup-unpriv/pull/470>
 
 ### Mutation evidence
