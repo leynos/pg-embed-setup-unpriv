@@ -217,9 +217,10 @@ Validation evidence:
   within the shared bounds.
 - Hosted CI run
   [47566080124](https://github.com/leynos/pg-embed-setup-unpriv/actions/runs/47566080124)
-  succeeded on every job at head `0ab1a71`, the last code-changing head, in
-  attempt 2, and its `Run Loom model tests (unprivileged)` step passed with 20
-  Loom tests. Later commits changed only this plan.
+  succeeded on every job at head `0ab1a71` in attempt 2, and its
+  `Run Loom model tests (unprivileged)` step passed with 20 Loom tests.
+  `0ab1a71` was a documentation-only head with the same code as `7555173`, the
+  last code-changing head.
 - The hosted CodeScene Code Health Review passed, and the local `cs delta`
   between the comparison base and the final head reported no issues.
 
