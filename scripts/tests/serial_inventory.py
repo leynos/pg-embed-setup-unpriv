@@ -17,7 +17,11 @@ isolated behind ``local_serial_guard``. That over-approximation is what this
 contract replaces. Membership exclusion follows the namespace the module
 compiles rather than its directory, because a file that merely lives in
 ``support/serial/`` but is declared by a binary's crate root is named under
-that binary and belongs to it. An orphan fault asks the other question,
+that binary and belongs to it. The declaration site, not the path alone,
+decides: a file the module declares is exempt only when the binary reaches
+it through the module, and a crate root that declares the same file itself
+compiles a second copy whose tests are named under the binary. An orphan
+fault asks the other question,
 whether a lock use belongs to the lock module at all, so it keeps the
 directory rule: a file there that no binary compiles has no tests for any
 term to schedule.
@@ -42,9 +46,9 @@ from pathlib import Path
 from cluster_sources import (
     TESTS_DIR,
     SourceLoadError,
+    binary_own_sources,
     binary_sources,
     load_test_sources,
-    module_sources,
 )
 
 #: The API that takes the cross-process lock. ``local_serial_guard`` and
@@ -58,71 +62,17 @@ _LOCK_API: typ.Final[re.Pattern[str]] = re.compile(
 _LOCK_MODULE: typ.Final[Path] = Path("support") / "serial.rs"
 
 
-def _serial_namespace(
-    sources: cabc.Mapping[Path, str], root: Path
-) -> frozenset[Path]:
-    """Return the files compiled under the lock module's own name.
-
-    The group's embedded ``serial::`` term schedules a test by the name it
-    compiles under, so it covers the lock module and every file the lock
-    module declares: a child of ``support/serial.rs`` is named
-    ``serial::<child>``. A file that merely lives in ``support/serial/``
-    but is declared by a binary's crate root compiles under that binary's
-    namespace instead, so its tests are not covered by the term and its
-    lock uses stay attributable to the binary. Reachability decides the
-    exemption, not the directory.
-
-    Parameters
-    ----------
-    sources : Mapping[Path, str]
-        The loaded test sources, keyed by resolved path.
-    root : Path
-        The resolved directory holding the integration-test sources.
-
-    Returns
-    -------
-    frozenset[Path]
-        The lock module and the files it declares, or empty when the
-        loader did not read the lock module.
-    """
-    return module_sources(sources, path=root / _LOCK_MODULE)
-
-
-def _own_sources(
-    compiled: cabc.Iterable[Path], namespace: cabc.Container[Path]
-) -> list[Path]:
-    """Return a binary's sources outside the lock module's namespace.
-
-    Parameters
-    ----------
-    compiled : Iterable[Path]
-        The resolved sources one binary compiles.
-    namespace : Container[Path]
-        The files compiled under the lock module's own name.
-
-    Returns
-    -------
-    list[Path]
-        The binary's sources in a stable order. A file in the lock
-        module's namespace is excluded because its tests take the lock
-        under ``serial::`` names, which the group covers by test name
-        rather than by binary membership. A lock use in the same
-        directory that the crate root declares itself is kept, because
-        its tests are named under the binary instead.
-    """
-    return [
-        source
-        for source in sorted(compiled)
-        if source not in namespace
-    ]
+def _lock_module(root: Path) -> Path:
+    """Return the lock module's resolved path under ``root``."""
+    return root / _LOCK_MODULE
 
 
 def _in_lock_area(path: Path, root: Path) -> bool:
     """Return whether ``path`` lies in the lock module's own area.
 
-    This answers a different question from :func:`_serial_namespace`: an
-    orphan fault asks whether a lock use belongs to the lock module at
-    all, while membership asks which tests a binary compiles. A file in
+    This answers a different question from membership: an orphan fault
+    asks whether a lock use belongs to the lock module at all, while
+    membership asks which tests a binary compiles. A file in
     this area that no binary compiles has no tests for any term to
     schedule, so it is not reported; a file the crate root declares
     itself is still a member, because its tests are named under the
@@ -211,13 +161,14 @@ def lock_consuming_binaries(
         because no filter term can schedule it.
     """
     binaries = binary_sources(sources, root=root)
-    namespace = _serial_namespace(sources, root)
+    lock_module = _lock_module(root)
+    own = binary_own_sources(sources, root=root, barrier=lock_module)
     members = {
         name
-        for name, compiled in binaries.items()
+        for name, compiled in own.items()
         if any(
             _LOCK_API.search(sources[source])
-            for source in _own_sources(compiled, namespace)
+            for source in sorted(compiled - {lock_module})
         )
     }
     attributed = {

@@ -539,7 +539,10 @@ covered by the embedded term rather than by whole-binary membership. That
 exemption follows the namespace the module compiles, not its directory: a file
 the lock module declares is named `serial::<name>`, while a file in
 `tests/support/serial/` that a crate root declares itself is named under that
-binary, so its lock use makes the binary a member. The same contract refuses a
+binary, so its lock use makes the binary a member. The declaration site decides
+it: when the lock module and a crate root both declare the same file, the
+binary compiles a second copy whose tests the embedded term does not cover, so
+the binary joins the group as well. The same contract refuses a
 `platform`-restricted serial override, and a group assigned ahead of the serial
 one, which nextest would apply to a matching binary instead of the serial
 assignment. `test_serial_group_faults_contract.py` drives every fault the
