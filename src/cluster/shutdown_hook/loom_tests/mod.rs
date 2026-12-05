@@ -21,11 +21,11 @@ use std::{
 use harness::{
     CALLBACK_FAILURE,
     FakeEffects,
-    LoomRegistrationSync,
     Model,
     PREFLIGHT_FAILURE,
     StepOutcome,
     UNWIND_MESSAGE,
+    observe_snapshot,
     panic_message,
     published_payload,
     slot_is_empty,
@@ -105,21 +105,6 @@ fn registered_payload(outcomes: &PairOutcomes) -> Option<usize> {
     outcomes.iter().find_map(|(payload, outcome)| {
         (*outcome == Ok(RegisterOutcome::Registered)).then_some(*payload)
     })
-}
-
-/// Observes the slot from the callback's point of view, rejecting a partially
-/// published value.
-fn observe_snapshot(sync: &LoomRegistrationSync<usize>) -> Option<usize> {
-    let SnapshotState::Published((value, installed)) =
-        coordinator::snapshot(sync, |value, installed| (*value, installed)).state
-    else {
-        return None;
-    };
-    assert!(
-        installed,
-        "a published observation must also see the installed callback"
-    );
-    Some(value)
 }
 
 #[test]
@@ -362,9 +347,15 @@ fn shutdown_hook_callback_snapshot_never_sees_partial_registration() {
             let sync = Arc::clone(&model.sync);
             let sampled = Arc::clone(&model.shared);
             thread::spawn(move || {
-                let observed = observe_snapshot(&sync);
+                // The builder waits at `sampled_gate`, so this sample cannot
+                // see a publication; it proves construction is not published
+                // early.
+                let gated = observe_snapshot(&sync);
                 sampled.sampled_gate().open();
-                observed
+                // Opening the gate lets the builder commit, so this sample
+                // races with publication.
+                let raced = observe_snapshot(&sync);
+                (gated, raced)
             })
         };
 
@@ -372,8 +363,12 @@ fn shutdown_hook_callback_snapshot_never_sees_partial_registration() {
             builder.join().expect("builder should join"),
             Ok(RegisterOutcome::Registered)
         );
-        let observation = callback.join().expect("callback thread should complete");
-        if let Some(value) = observation {
+        let (gated, raced) = callback.join().expect("callback thread should complete");
+        assert!(
+            gated.is_none(),
+            "the gated callback must not observe publication before construction finishes"
+        );
+        if let Some(value) = raced {
             assert_eq!(
                 value, MAIN_PAYLOAD,
                 "a published observation must hold the complete payload"

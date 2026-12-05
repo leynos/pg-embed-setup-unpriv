@@ -358,7 +358,8 @@ the condition variable before commit.
 `RegisterOutcome`, `RegistrationState`, `SlotState`, `TryLock`, `Snapshot`,
 `SnapshotState`, `Reservation`, `register`, `snapshot` and a test reset helper.
 Production uses only the std adapter. Loom tests define their own adapter in
-`src/cluster/shutdown_hook/loom_tests.rs`. No dependency or feature changes.
+`src/cluster/shutdown_hook/loom_tests/harness.rs`, with the scenarios in the
+parent `loom_tests/mod.rs`. No dependency or feature changes.
 
 ## Revision note
 
