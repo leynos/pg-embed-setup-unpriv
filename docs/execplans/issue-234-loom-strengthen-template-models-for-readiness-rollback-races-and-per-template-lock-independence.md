@@ -331,8 +331,9 @@ rewrite it after the lock is released.
   recorded terminal state is `Absent` or `Abandoned`; the native panic test
   likewise leaves `Absent` after a successful rollback. `Abandoned` always has
   an earlier `RollbackFailed`. This is not a universal error-state rule: a
-  pre-existing `Ready` template can survive a later existence error, and the
-  model only scripts failures while the name is absent.
+  pre-existing `Ready` template can survive a later existence error. The
+  scripted existence-error scenario fails while the name is absent, whereas
+  setup and rollback failures occur after creation.
 - `INV-rollback-order`: after a setup failure, `RollbackCompleted` precedes any
   later `Created` event for the same name.
 - `INV-release`: after any ordinary return or caught unwind, the per-name lock
