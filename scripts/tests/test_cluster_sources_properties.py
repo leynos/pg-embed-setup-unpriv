@@ -24,6 +24,8 @@ import dataclasses
 import typing as typ
 from pathlib import Path
 
+import pytest
+
 from cluster_sources import binary_sources
 from cluster_tier_inventory import spawning_cluster_binaries
 from hypothesis import given
@@ -319,3 +321,38 @@ def test_a_plain_child_of_a_path_loaded_module_is_searched_beside_it() -> None:
             root / "support" / "child.rs",
         }
     ), f"the stem-named copy must not be compiled: {sorted(compiled)}"
+
+
+@pytest.mark.parametrize(
+    "declarations",
+    [
+        '#[path = "parent.rs"]\nmod alias;\nmod parent;\n',
+        'mod parent;\n#[path = "parent.rs"]\nmod alias;\n',
+    ],
+    ids=["alias-first", "plain-first"],
+)
+def test_a_file_reached_in_two_contexts_explores_both_children(
+    declarations: str,
+) -> None:
+    """One file compiled under two names has two child directories.
+
+    The ``#[path]`` alias searches the file's children beside it, while
+    the plain declaration searches a directory named after it. Whichever
+    is visited first, both child directories belong to the binary.
+    """
+    root = Path("/generated/tests")
+    sources = {
+        root / "probe" / "main.rs": declarations,
+        root / "probe" / "parent.rs": "mod child;\n",
+        root / "probe" / "child.rs": "",
+        root / "probe" / "parent" / "child.rs": "",
+    }
+    compiled = binary_sources(sources, root=root)["probe"]
+    assert compiled == frozenset(
+        {
+            root / "probe" / "main.rs",
+            root / "probe" / "parent.rs",
+            root / "probe" / "child.rs",
+            root / "probe" / "parent" / "child.rs",
+        }
+    ), f"both child directories must be visited: {sorted(compiled)}"
