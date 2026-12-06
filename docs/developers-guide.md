@@ -759,21 +759,24 @@ release after setup errors, rollback failures, and existence errors.
 
 ### Obligation owners for template verification
 
-| Obligation                                                                                           | Owner                                     | Evidence                                     |
-| ---------------------------------------------------------------------------------------------------- | ----------------------------------------- | -------------------------------------------- |
-| Readiness on success, rollback ordering, retry, error release                                        | Shared `ensure_template_exists_with_lock` | Loom models in `lifecycle_loom_tests`        |
-| Lock identity, same-name exclusion, entry-guard release, poison recovery, distinct-name independence | Native `StdTemplateLocks`                 | `lifecycle_template::lock_conformance_tests` |
-| `DROP DATABASE` restrictions and database effects                                                    | PostgreSQL                                | Native database lifecycle and rollback tests |
-| Real setup effects (for example migrations)                                                          | Caller callback                           | Not modelled or compensated                  |
+| Obligation                                                                                           | Owner                                     | Evidence                                                                           |
+| ---------------------------------------------------------------------------------------------------- | ----------------------------------------- | ---------------------------------------------------------------------------------- |
+| Readiness on success, rollback ordering, retry, error release                                        | Shared `ensure_template_exists_with_lock` | Loom models in `lifecycle_loom_tests`                                              |
+| Lock identity, same-name exclusion, entry-guard release, poison recovery, distinct-name independence | Native `StdTemplateLocks`                 | `lifecycle_template::lock_conformance_tests`                                       |
+| `DROP DATABASE` restrictions and database effects                                                    | PostgreSQL                                | External assumption; no repository test drops a template with an active connection |
+| Real setup effects (for example migrations)                                                          | Caller callback                           | Not modelled or compensated                                                        |
 
 Loom verifies the shared orchestration, not `DashMap` internals: the native
 conformance tests exercise the production adapter through its observable lock
-contract, and `DashMap`'s internal linearizability is a trusted assumption.
-External callback effects are not modelled, and the helper does not compensate
-for effects a callback had before it failed. The correspondence used by the
-models (Assumption 5) is per-name mutual exclusion plus independence across
-names; `LoomTemplateLocks` is a replacement that satisfies that contract, and
-the conformance tests verify the production adapter separately.
+contract, and `DashMap`'s internal linearizability is a trusted assumption. The
+active-connection `DROP DATABASE` restriction is PostgreSQL behaviour that no
+repository test exercises directly; it is an external assumption, not
+native-test evidence. External callback effects are not modelled, and the
+helper does not compensate for effects a callback had before it failed. The
+correspondence used by the models (Assumption 5) is per-name mutual exclusion
+plus independence across names; `LoomTemplateLocks` is a replacement that
+satisfies that contract, and the conformance tests verify the production
+adapter separately.
 
 Production and Loom both route `ScopedEnv` environment access through the same
 guard-aware `EnvLockOps` boundary. `lock_env_mutex` acquires the lock guard,

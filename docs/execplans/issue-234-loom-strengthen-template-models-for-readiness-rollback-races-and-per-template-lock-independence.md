@@ -321,8 +321,10 @@ their return outcome and the observed state immediately before returning.
   as documented.
 - `AXIOM-dashmap`: `DashMap` provides entry insertion, `try_get`, and shard
   locking as documented; its internal linearizability is not verified.
-- `AXIOM-postgres`: native tests cover PostgreSQL `DROP DATABASE` restrictions;
-  the models treat backend operations as external effects.
+- `AXIOM-postgres`: PostgreSQL enforces the `DROP DATABASE` restrictions,
+  including the active-connection rule; no repository test exercises that
+  restriction, so it is a trusted external assumption. The models treat backend
+  operations as external effects.
 - `AXIOM-loom`: Loom explores all schedules within the configured bounds.
 
 ### Methods per obligation
