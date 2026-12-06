@@ -761,6 +761,16 @@ a second Loom caller cannot be modelled. The native conformance tests in
 `catch_unwind`/`resume_unwind` path, poison-tolerant reacquisition, and lock
 release after setup errors, rollback failures, and existence errors.
 
+Scenarios that could block under a defective adapter run through the supervised
+runner in `src/cluster/lifecycle_template/lock_conformance_supervisor.rs`. It
+re-executes the test binary for the named ignored child, polls `try_wait` to an
+absolute sixty-second deadline, and a guard kills and reaps the child on every
+exit path. An unmatched libtest filter runs zero tests and still exits
+successfully, so each child prints a `TEMPLATE-LOCK-CHILD:` marker when it
+enters its scenario and the parent rejects a child whose captured output lacks
+that marker. The `unmatched_child_selector_is_rejected` negative control proves
+a mismatched selector fails rather than passing vacuously.
+
 ### Obligation owners for template verification
 
 | Obligation                                                                                           | Owner                                     | Evidence                                                                           |
