@@ -707,7 +707,7 @@ relationships, and deterministic bootstrap path preparation.
 Loom-based checks are opt-in and only compile when the `loom-tests` feature is
 enabled. The Loom tests are marked `#[ignore]`, and `make test` keeps them
 dormant: the nextest run uses `--all-features`, while the follow-up
-`cargo test` run disables default features (enabling `dev-worker` only). CI
+`cargo nextest` run disables default features (enabling `dev-worker` only). CI
 runs the ignored library Loom models explicitly. Run the same suite locally
 with:
 
@@ -719,11 +719,78 @@ The Loom models cover the schedule-sensitive lifecycle paths: scoped
 environment state, per-template database creation, shared singleton
 initialization, and shutdown-hook registration.
 
-The scheduler budget in `src/env/loom_tests.rs` currently uses
+The shared scheduler budget is defined in `src/loom_model.rs`:
 `max_threads = 3`, `max_branches = 64`, and `preemption_bound = Some(3)`. The
-three bounds jointly constrain the search space so the suite stays tractable.
-Changing any of them requires justification, and may need matching CI timeout
-adjustments.
+`ScopedEnv` harness delegates to that module, so both suites use one budget.
+The three bounds jointly constrain the search space so the suite stays
+tractable. Changing any of them requires justification, and may need matching
+CI timeout adjustments. The template models add no template-specific bound.
+
+### Template lifecycle obligations
+
+`src/cluster/lifecycle_loom_tests/` drives the production
+`ensure_template_exists_with_lock` through a traced fake backend. The backend
+records each template's lifecycle state (`Absent`, `Created`, `SetupInProgress`,
+`Ready`, `RollbackInProgress`, `Abandoned`) and an ordered trace of
+transitions and returns. A return records the state the call left behind at its
+last callback, captured while the per-name lock was still held, so a later
+caller cannot rewrite that call's evidence. Backend outcomes are scripted by
+global attempt index, so the models do not assume which worker runs first. The
+models assert:
+
+- a successful call's recorded terminal state is `Ready` with an earlier setup
+  completion, or `Abandoned` with an earlier rollback failure;
+- an error call's recorded terminal state is `Absent` or `Abandoned`; the real
+  unwind path is covered by the native conformance test, not by these scripts;
+- a failed setup rolls back before another caller recreates the template;
+- distinct template names can progress while another name is still in setup,
+  recorded by an existential witness outside the model.
+
+The suite contains `same_template_setup_runs_once_under_race`,
+`different_template_names_progress_independently`,
+`setup_error_rollback_then_retry_recreates_template`,
+`rollback_failure_leaves_reusable_partial_template`,
+`existence_error_releases_lock_for_other_caller`, and
+`create_error_releases_lock_for_other_caller`.
+
+The real setup-panic path is covered natively rather than under Loom. Loom's
+mocked mutex wraps a `std::sync::Mutex` and panics when a later caller
+reacquires a mutex poisoned by an unwind, so a resumed setup panic followed by
+a second Loom caller cannot be modelled. The native conformance tests in
+`src/cluster/lifecycle_template/lock_conformance_tests.rs` exercise the real
+`catch_unwind`/`resume_unwind` path, poison-tolerant reacquisition, and lock
+release after setup errors, rollback failures, and existence errors.
+
+Scenarios that could block under a defective adapter run through the supervised
+runner in `src/cluster/lifecycle_template/lock_conformance_supervisor.rs`. It
+re-executes the test binary for the named ignored child, polls `try_wait` to an
+absolute sixty-second deadline, and a guard kills and reaps the child on every
+exit path. An unmatched libtest filter runs zero tests and still exits
+successfully, so each child prints a `TEMPLATE-LOCK-CHILD:` marker when it
+enters its scenario and the parent rejects a child whose captured output lacks
+that marker. The `unmatched_child_selector_is_rejected` negative control proves
+a mismatched selector fails rather than passing vacuously.
+
+### Obligation owners for template verification
+
+| Obligation                                                                                           | Owner                                     | Evidence                                                                           |
+| ---------------------------------------------------------------------------------------------------- | ----------------------------------------- | ---------------------------------------------------------------------------------- |
+| Readiness on success, rollback ordering, retry, error release                                        | Shared `ensure_template_exists_with_lock` | Loom models in `lifecycle_loom_tests`                                              |
+| Lock identity, same-name exclusion, entry-guard release, poison recovery, distinct-name independence | Native `StdTemplateLocks`                 | `lifecycle_template::lock_conformance_tests`                                       |
+| `DROP DATABASE` restrictions and database effects                                                    | PostgreSQL                                | External assumption; no repository test drops a template with an active connection |
+| Real setup effects (for example migrations)                                                          | Caller callback                           | Not modelled or compensated                                                        |
+
+Loom verifies the shared orchestration, not `DashMap` internals: the native
+conformance tests exercise the production adapter through its observable lock
+contract, and `DashMap`'s internal linearizability is a trusted assumption. The
+active-connection `DROP DATABASE` restriction is PostgreSQL behaviour that no
+repository test exercises directly; it is an external assumption, not
+native-test evidence. External callback effects are not modelled, and the
+helper does not compensate for effects a callback had before it failed. The
+correspondence used by the models (Assumption 5) is per-name mutual exclusion
+plus independence across names; `LoomTemplateLocks` is a replacement that
+satisfies that contract, and the conformance tests verify the production
+adapter separately.
 
 Production and Loom both route `ScopedEnv` environment access through the same
 guard-aware `EnvLockOps` boundary. `lock_env_mutex` acquires the lock guard,

@@ -162,10 +162,44 @@ Add template database cloning and concurrency-safe template creation.
         did not create.
 
 Concurrency safety is additionally verified by Loom model checks in
-`src/cluster/lifecycle_loom_tests.rs`:
-`same_template_setup_runs_once_under_race` and
-`different_template_setups_do_not_deadlock`. Run these under the `loom-tests`
-feature as documented in `docs/developers-guide.md`.
+`src/cluster/lifecycle_loom_tests/`. The models drive the production
+`ensure_template_exists_with_lock` through a traced fake backend and assert the
+terminal state each call left behind at its last callback, captured while the
+per-name lock was held. The scenarios are
+`same_template_setup_runs_once_under_race`,
+`different_template_names_progress_independently`,
+`setup_error_rollback_then_retry_recreates_template`,
+`rollback_failure_leaves_reusable_partial_template`,
+`existence_error_releases_lock_for_other_caller`, and
+`create_error_releases_lock_for_other_caller`. Native conformance tests in
+`src/cluster/lifecycle_template/lock_conformance_tests.rs` cover the production
+`StdTemplateLocks` adapter, including stable lock identity, same-name
+exclusion, release of the registry entry guard before user setup,
+poison-tolerant recovery after a real setup panic, and supervised distinct-name
+progress. Run the Loom suite under the `loom-tests` feature as documented in
+`docs/developers-guide.md`.
+
+#### Mutation sensitivity (2026-12-06)
+
+Temporary, uncommitted patches confirmed that the suite rejects representative
+defects at the intended assertion:
+
+- M1, create under the lock then run setup outside it: the readiness model fails
+  with "success for template observed SetupInProgress rather than a ready or
+  abandoned template". The original counter-only model passes the same mutation.
+- M2, report rollback success without dropping the template: the retry model
+  fails "the retry must start setup a second time", and all four native
+  rollback cases fail "failed setup should invoke rollback".
+- M3a, one Loom lock for every name: the distinct-name witness fails. The
+  original counter-only distinct-name model passes when its provider shares one
+  map key.
+- M3b, a global lock in `StdTemplateLocks`: the supervised handshake child times
+  out after 30.05 s and the parent reports exit status 101.
+- M4, hold the registry entry guard during setup: the non-blocking probe panics
+  with "the registry entry guard … is held during user setup".
+
+Each patch was reverted, and `make all` and `make test-loom` passed on the
+unmutated candidate.
 
 - [ ] **3.2.4.** Add behavioural tests
   - [ ] Test full template workflow (create, migrate, clone).
@@ -180,7 +214,10 @@ feature as documented in `docs/developers-guide.md`.
 - `src/cluster/lifecycle_template/tests.rs` — rollback unit tests
 - `src/cluster/lifecycle.rs` — production
   `TestClusterConnection::ensure_template_exists` integration
-- `src/cluster/lifecycle_loom_tests.rs` — Loom concurrency tests
+- `src/cluster/lifecycle_loom_tests/` — Loom concurrency tests and the traced
+  fake backend
+- `src/cluster/lifecycle_template/lock_conformance_tests.rs` — native
+  `StdTemplateLocks` conformance tests
 
 ### 3.3. Migration directory hashing
 
