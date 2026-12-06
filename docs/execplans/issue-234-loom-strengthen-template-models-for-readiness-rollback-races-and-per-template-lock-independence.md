@@ -25,27 +25,32 @@ caller's setup callback, and rolls the template back when setup returns an
 error or panics.
 
 Production coordinates through `StdTemplateLocks`, a `OnceLock<DashMap<...>>`
-of per-name mutexes. The Loom models in `src/cluster/lifecycle_loom_tests.rs`
+of per-name mutexes. The Loom models in `src/cluster/lifecycle_loom_tests/`
 exercise the same orchestration function with `LoomTemplateLocks`, a Loom-mutex
-replacement. Today the models assert only final counters: one created template
-and one setup invocation under a same-name race, and two of each under a
-distinct-name race. Those counters do not prove that a second caller cannot
-observe a created-but-not-ready template, that a failed setup is rolled back
-before another caller proceeds, or that distinct names use independent locks.
+replacement. Before this change the models asserted only final counters: one
+created template and one setup invocation under a same-name race, and two of
+each under a distinct-name race. Those counters do not prove that a second
+caller cannot observe a created-but-not-ready template, that a failed setup is
+rolled back before another caller proceeds, or that distinct names use
+independent locks.
 
-After this change a developer who runs `make test-loom` gets models that assert:
+After this change, a developer who runs `make test-loom` gets models that
+assert:
 
-- a successful return implies either a `Ready` template with an earlier
+- a successful call's recorded terminal state is either `Ready` with an earlier
   `SetupCompleted` event, or a deliberately reused `Abandoned` template with an
   earlier `RollbackFailed` event;
-- setup error and setup panic paths roll back before another caller recreates
-  the template, while errors and unwinds release the per-name lock;
+- setup-error paths roll back before another caller recreates the template, and
+  error paths release the per-name lock;
 - distinct template names can make progress while another name is still in
-  setup, witnessed existentially across explored schedules;
-- native conformance tests tie `StdTemplateLocks` to the properties the Loom
-  replacement models, including stable lock identity, non-blocking same-name
-  exclusion, release before user setup, poison-tolerant recovery, and
-  distinct-name independence under a supervised child process.
+  setup, witnessed existentially across explored schedules.
+
+The native conformance tests run under `make test` (or targeted `cargo test`
+commands), not `make test-loom`. They tie `StdTemplateLocks` to the properties
+the Loom replacement models, including stable lock identity, non-blocking
+same-name exclusion, release before user setup, poison-tolerant recovery after
+a real setup panic, and distinct-name independence under a supervised child
+process.
 
 The ordinary database lifecycle and the existing native rollback tests remain
 unchanged in behaviour. The failed-rollback contract is unchanged too: when
@@ -314,8 +319,9 @@ rewrite it after the lock is released.
 - `INV-ready-on-success`: a success return's recorded terminal state is `Ready`
   with an earlier `SetupCompleted`, or `Abandoned` with an earlier
   `RollbackFailed`.
-- `INV-failure-terminal`: an error or panic return's recorded terminal state is
-  `Absent` or `Abandoned`; `Abandoned` always has an earlier `RollbackFailed`.
+- `INV-failure-terminal`: an error return's recorded terminal state is `Absent`
+  or `Abandoned`; the native panic test likewise leaves `Absent` after a
+  successful rollback. `Abandoned` always has an earlier `RollbackFailed`.
 - `INV-rollback-order`: after a setup failure, `RollbackCompleted` precedes any
   later `Created` event for the same name.
 - `INV-release`: after any ordinary return or caught unwind, the per-name lock
@@ -340,10 +346,12 @@ rewrite it after the lock is released.
 
 ### Methods per obligation
 
-- `INV-ready-on-success`, `INV-no-duplicate-creation`, `INV-failure-terminal`,
-  `INV-rollback-order`: Loom state-machine checks over the fake backend.
-  Non-vacuity: the unmutated model explores both success interleavings, and
-  mutations M1 (early release) and M2 (omitted rollback) must fail.
+- `INV-ready-on-success`, `INV-no-duplicate-creation`, `INV-rollback-order`:
+  Loom state-machine checks over the fake backend. Non-vacuity: the unmutated
+  model explores both success interleavings, and mutations M1 (early release)
+  and M2 (omitted rollback) must fail.
+- `INV-failure-terminal`: Loom error scenarios plus the native panic/rollback
+  test, which exercise the return and unwind paths respectively.
 - `INV-release`: Loom error scenarios plus native panic and error `try_lock`
   probes. Non-vacuity: a deliberately held lock fails the probe; the unmutated
   paths release it.
