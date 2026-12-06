@@ -48,9 +48,10 @@ assert:
 The native conformance tests run under `make test` (or targeted `cargo test`
 commands), not `make test-loom`. They tie `StdTemplateLocks` to the properties
 the Loom replacement models, including stable lock identity, non-blocking
-same-name exclusion, release before user setup, poison-tolerant recovery after
-a real setup panic, and distinct-name independence under a supervised child
-process.
+same-name exclusion, release of the registry entry guard before user setup,
+poison-tolerant recovery after a real setup panic, and distinct-name
+independence under a supervised child process. The per-name mutex remains held
+throughout setup; only the registry entry guard is released first.
 
 The ordinary database lifecycle and the existing native rollback tests remain
 unchanged in behaviour. The failed-rollback contract is unchanged too: when
@@ -326,9 +327,12 @@ rewrite it after the lock is released.
 - `INV-ready-on-success`: a success return's recorded terminal state is `Ready`
   with an earlier `SetupCompleted`, or `Abandoned` with an earlier
   `RollbackFailed`.
-- `INV-failure-terminal`: an error return's recorded terminal state is `Absent`
-  or `Abandoned`; the native panic test likewise leaves `Absent` after a
-  successful rollback. `Abandoned` always has an earlier `RollbackFailed`.
+- `INV-failure-terminal`: in the scripted error scenarios an error return's
+  recorded terminal state is `Absent` or `Abandoned`; the native panic test
+  likewise leaves `Absent` after a successful rollback. `Abandoned` always has
+  an earlier `RollbackFailed`. This is not a universal error-state rule: a
+  pre-existing `Ready` template can survive a later existence error, and the
+  model only scripts failures while the name is absent.
 - `INV-rollback-order`: after a setup failure, `RollbackCompleted` precedes any
   later `Created` event for the same name.
 - `INV-release`: after any ordinary return or caught unwind, the per-name lock

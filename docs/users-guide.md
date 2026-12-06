@@ -904,11 +904,11 @@ between parallel tests and with databases retained from earlier runs.
 The `ensure_template_exists` method provides concurrency-safe template creation
 with per-template locking to prevent race conditions when multiple tests try to
 initialize the same template simultaneously. The per-name lock is held while
-the template is created and while the setup callback runs, so an ordinary
-success return observes a template whose setup completed. A caller that finds
-the template already present accepts it without rerunning setup; as described
-below, a failed rollback can leave a partial template that later callers accept
-in this way.
+the template is created and while the setup callback runs. A caller that
+creates the template returns success only after its setup completes; a caller
+that finds the template already present accepts it as-is without rerunning
+setup or verifying that setup ever completed. As described below, a failed
+rollback can leave a partial template that later callers accept in this way.
 
 If setup fails after the helper created the template, the helper makes one
 rollback attempt by dropping the partial template. A successful rollback

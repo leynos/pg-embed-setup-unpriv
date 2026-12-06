@@ -226,9 +226,9 @@ impl TestClusterConnection {
     /// Ensures a template database exists, creating it if necessary.
     ///
     /// The `setup_fn` runs only if the template does not already exist, while
-    /// the per-name lock is held, so an ordinary success observes completed
-    /// setup. A caller that finds the template present accepts it without
-    /// rerunning setup.
+    /// the per-name lock is held. A creating caller returns success only after
+    /// setup completes; a caller that finds the template present accepts it
+    /// as-is, so success guarantees existence rather than completed setup.
     ///
     /// # Errors
     ///
