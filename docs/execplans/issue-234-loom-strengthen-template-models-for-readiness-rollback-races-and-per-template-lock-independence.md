@@ -198,6 +198,14 @@ module, and documentation updates.
   verify the production adapter's observable properties; Loom verifies the
   orchestration that uses any conforming provider. Date/Author: 2026-12-05,
   implementer.
+- D7. Decision: record each call's terminal state as a snapshot taken by its
+  last callback while the per-name lock is held, not as a fresh read at return.
+  Rationale: after the lock is released, another caller can legitimately move
+  the shared state before the first call records its event; a fresh read would
+  then misreport the first call's own outcome. The snapshot supports the
+  readiness and terminal-state invariants without asserting a global-state
+  guarantee that the orchestration does not provide. Date/Author: 2026-12-06,
+  implementer.
 - D5. Decision: do not model setup panic followed by a retry under Loom.
   Rationale: the probe showed Loom cannot reacquire the poisoned mock mutex, so
   any such scenario fails for a tooling reason, not a production defect. The
@@ -294,17 +302,20 @@ in-setup template through `RollbackInProgress` to `Absent` (success) or
 `Abandoned` (failure). Scripts supply existence-error, create-error, setup
 error, and rollback-error outcomes by global attempt index; unscripted attempts
 default to the state-derived answer (existence) or success. Every transition
-appends an event to one ordered trace guarded by one Loom mutex. Workers record
-their return outcome and the observed state immediately before returning.
+appends an event to one ordered trace guarded by one Loom mutex. Each call
+captures the state left by its last callback while the per-name lock is held,
+and records that snapshot with its return outcome; a later caller cannot
+rewrite it after the lock is released.
 
 ### Invariants and lemmas
 
 - `INV-no-duplicate-creation`: creation succeeds only from `Absent`, so a name
   is created at most once per successful creation.
-- `INV-ready-on-success`: a success return observes `Ready` with an earlier
-  `SetupCompleted`, or observes `Abandoned` with an earlier `RollbackFailed`.
-- `INV-failure-terminal`: an error or panic return observes `Absent` or
-  `Abandoned`; `Abandoned` always has an earlier `RollbackFailed`.
+- `INV-ready-on-success`: a success return's recorded terminal state is `Ready`
+  with an earlier `SetupCompleted`, or `Abandoned` with an earlier
+  `RollbackFailed`.
+- `INV-failure-terminal`: an error or panic return's recorded terminal state is
+  `Absent` or `Abandoned`; `Abandoned` always has an earlier `RollbackFailed`.
 - `INV-rollback-order`: after a setup failure, `RollbackCompleted` precedes any
   later `Created` event for the same name.
 - `INV-release`: after any ordinary return or caught unwind, the per-name lock

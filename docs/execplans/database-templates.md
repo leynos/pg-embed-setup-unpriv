@@ -164,7 +164,8 @@ Add template database cloning and concurrency-safe template creation.
 Concurrency safety is additionally verified by Loom model checks in
 `src/cluster/lifecycle_loom_tests/`. The models drive the production
 `ensure_template_exists_with_lock` through a traced fake backend and assert the
-state each caller observed when it returned. The scenarios are
+terminal state each call left behind at its last callback, captured while the
+per-name lock was held. The scenarios are
 `same_template_setup_runs_once_under_race`,
 `different_template_names_progress_independently`,
 `setup_error_rollback_then_retry_recreates_template`,

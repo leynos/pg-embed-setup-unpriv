@@ -35,7 +35,7 @@ use super::{
     TemplateCreationOps,
     TemplateLockOps,
     ensure_template_exists_with_lock,
-    lock_conformance_supervisor::{CHILD_MARKER, run_supervised_child},
+    lock_conformance_supervisor::{CHILD_MARKER, report_child_start, run_supervised_child},
 };
 use crate::error::{BootstrapError, BootstrapResult};
 
@@ -298,6 +298,7 @@ fn child_distinct_name_handshake() {
     if std::env::var_os(CHILD_MARKER).is_none() {
         return;
     }
+    report_child_start("child_distinct_name_handshake");
     let name_a = TemplateName::unique("child-a");
     let name_b = TemplateName::unique("child-b");
     let (held_tx, held_rx) = mpsc::channel();
@@ -335,6 +336,7 @@ fn child_nested_different_name_acquisition() {
     if std::env::var_os(CHILD_MARKER).is_none() {
         return;
     }
+    report_child_start("child_nested_different_name_acquisition");
     let name_a = TemplateName::unique("nested-a");
     let name_b = TemplateName::unique("nested-b");
     STD_TEMPLATE_LOCKS.with_template_lock(name_a.as_str(), || {

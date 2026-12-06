@@ -732,12 +732,16 @@ CI timeout adjustments. The template models add no template-specific bound.
 `ensure_template_exists_with_lock` through a traced fake backend. The backend
 records each template's lifecycle state (`Absent`, `Created`, `SetupInProgress`,
 `Ready`, `RollbackInProgress`, `Abandoned`) and an ordered trace of
-transitions and returns. Backend outcomes are scripted by global attempt index,
-so the models do not assume which worker runs first. The models assert:
+transitions and returns. A return records the state the call left behind at its
+last callback, captured while the per-name lock was still held, so a later
+caller cannot rewrite that call's evidence. Backend outcomes are scripted by
+global attempt index, so the models do not assume which worker runs first. The
+models assert:
 
-- a successful return observes `Ready` with an earlier setup completion, or
-  observes `Abandoned` with an earlier rollback failure;
-- an error or unwind return observes `Absent` or `Abandoned`;
+- a successful call's recorded terminal state is `Ready` with an earlier setup
+  completion, or `Abandoned` with an earlier rollback failure;
+- an error call's recorded terminal state is `Absent` or `Abandoned`; the real
+  unwind path is covered by the native conformance test, not by these scripts;
 - a failed setup rolls back before another caller recreates the template;
 - distinct template names can progress while another name is still in setup,
   recorded by an existential witness outside the model.
