@@ -27,6 +27,7 @@ use std::{
 use color_eyre::eyre::eyre;
 use dashmap::{DashMap, try_result::TryResult};
 use rstest::rstest;
+use serial_test::serial;
 
 use super::{
     STD_TEMPLATE_LOCKS,
@@ -71,10 +72,10 @@ fn fake_error(message: &str) -> BootstrapError { eyre!("{message}").into() }
 
 /// Returns the held entry, proving no registry guard is held during setup.
 ///
-/// A sibling test inserting into the same shard can make `try_get` report
-/// `Locked` transiently, whereas a guard held across the whole setup callback
-/// keeps reporting `Locked`. Bounded yields distinguish the two without
-/// timing assumptions.
+/// Tests that insert entries share the `template_lock_registry` serial key, so
+/// a sibling test cannot hold the same shard while this probe runs. The bounded
+/// retry remains a defensive fallback, while a guard the adapter holds across
+/// the whole setup callback keeps reporting `Locked` and fails the probe.
 fn probe_held_entry(name: &str) -> Arc<Mutex<()>> {
     let entry = present_entry(name);
     assert!(
@@ -123,6 +124,7 @@ fn assert_lock_not_blocked(name: &str) {
 }
 
 #[test]
+#[serial(template_lock_registry)]
 fn provider_reuses_one_lock_per_template_name() {
     let name = unique_name("identity");
     let first = STD_TEMPLATE_LOCKS.with_template_lock(&name, || probe_held_entry(&name));
@@ -135,6 +137,7 @@ fn provider_reuses_one_lock_per_template_name() {
 }
 
 #[test]
+#[serial(template_lock_registry)]
 fn setup_panic_releases_lock_and_later_callers_recover() {
     let name = unique_name("panic");
     let created = Cell::new(false);
@@ -241,6 +244,7 @@ fn run_error_path(name: &str, path: ErrorPath) -> BootstrapResult<()> {
 }
 
 #[rstest]
+#[serial(template_lock_registry)]
 #[case::setup_error(
     ErrorPath { setup: true, ..ErrorPath::default() },
     "setup failed"
