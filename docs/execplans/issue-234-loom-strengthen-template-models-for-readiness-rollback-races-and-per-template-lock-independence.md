@@ -150,8 +150,15 @@ module, and documentation updates.
 - [x] (2026-12-06) `EP-M4` Recorded the M1, M2, M3a, M3b, and M4 mutation
   results, including the original-model contrasts, and updated the developer
   guide and template ExecPlan. `make all` passed in 934 s.
-- [ ] Run all gates, push, open a draft PR, clear CodeRabbit findings, and merge
-  at equilibrium.
+- [x] (2026-12-06) Addressed the CodeRabbit ExecPlan, proof, and original-issue
+  assessments: corrected the last-callback snapshot wording, the PostgreSQL
+  coverage attribution, the Loom/native role separation, and required a
+  supervised-child run marker with a negative control. Rebased onto the current
+  base and re-ran `make all`.
+- [x] (2026-12-06) Pushed, opened draft PR #471, marked it ready after green CI,
+  clear CodeScene, and clear assessments for head `d1c5ba6`.
+- [ ] Formal CodeRabbit review (queue `230b380f`), finding dispositions, and the
+  authorized merge.
 
 ## Surprises & discoveries
 
@@ -415,9 +422,15 @@ so repeated runs are safe. Child processes are killed and reaped by their guard.
 
 - `make test-loom` after the rewrite: 19 ignored tests passed, test execution
   1.02 s; a warm step (including the crate rebuild) took 42 s wall time. The CI
-  ten-minute allowance is unchanged and comfortable.
-- `cargo test --features loom-tests --lib lock_conformance_tests -- --nocapture`:
-  7 parent cases passed, 2 child entries ignored (they run from the parents).
+  ten-minute allowance is unchanged and comfortable. Two of those entries are
+  the supervised-child tests, which return immediately without running their
+  scenarios when the child marker is absent; the parent conformance tests are
+  their evidence.
+- `cargo test --features loom-tests --lib lock_conformance`: 8 tests passed
+  (7 parent cases plus the `unmatched_child_selector_is_rejected` negative
+  control), with the 2 child entries ignored because their parents re-execute
+  them. Each parent now requires the child's `TEMPLATE-LOCK-CHILD:` marker, so
+  a zero-test child exit is rejected.
 - The Loom panic probe failed with
   `left: Panic("called `Result::unwrap()` on an `Err` value: PoisonError { .. }")`
   and `right: Success`, confirming the loom mutex poisoning limitation.
