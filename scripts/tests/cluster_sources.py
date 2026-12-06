@@ -240,53 +240,58 @@ def _module_file(
 
 
 def _compiled_sources(
-    path: Path,
-    seen: dict[Path, str],
-    *,
-    child_directory: Path,
-    sources: cabc.Mapping[Path, str],
+    sources: cabc.Mapping[Path, str], *, path: Path, child_directory: Path
 ) -> dict[Path, str]:
     """Return every source file a test binary compiles in, by path.
 
+    The same file can be compiled more than once under different module
+    names, which changes where its own declarations are searched: a
+    ``#[path]`` alias and a plain declaration of one file both reach it,
+    with that file's children in different directories. Visits are
+    therefore keyed by the file and the directory context, while the
+    result is keyed by file alone.
+
     Parameters
     ----------
+    sources : Mapping[Path, str]
+        The loaded test sources, keyed by resolved path.
     path : Path
         A crate root or an included module file, which the loader has
         already read.
-    seen : dict[Path, str]
-        The files already visited, mapping each to its text, which also
-        stops a module cycle from recursing.
     child_directory : Path
         Where a plain ``mod name;`` in ``path`` is searched, which the
         caller derives from how ``path`` was reached.
-    sources : Mapping[Path, str]
-        The loaded test sources, keyed by resolved path.
 
     Returns
     -------
     dict[Path, str]
         The text of ``path`` and, transitively, of every module it
-        declares.
+        declares in any context.
     """
-    if path in seen:
-        return seen
-    source = sources[path]
-    seen[path] = source
-    for declared in _MODULE_DECLARATION.finditer(source):
-        found = _module_file(
-            path, declared, child_directory=child_directory, sources=sources
-        )
-        if found is not None:
-            module, loaded_by_path = found
-            _compiled_sources(
-                module,
-                seen,
-                child_directory=_child_directory(
-                    module, loaded_by_path=loaded_by_path
-                ),
-                sources=sources,
+    found: dict[Path, str] = {}
+    visited: set[tuple[Path, Path]] = set()
+
+    def visit(current: Path, child_dir: Path) -> None:
+        """Record ``current`` and walk its declarations in one context."""
+        context = (current, child_dir)
+        if context in visited:
+            return
+        visited.add(context)
+        source = sources[current]
+        found.setdefault(current, source)
+        for declared in _MODULE_DECLARATION.finditer(source):
+            result = _module_file(
+                current, declared, child_directory=child_dir, sources=sources
             )
-    return seen
+            if result is not None:
+                module, loaded_by_path = result
+                visit(
+                    module,
+                    _child_directory(module, loaded_by_path=loaded_by_path),
+                )
+
+    visit(path, child_directory)
+    return found
 
 
 def binary_sources(
@@ -315,7 +320,7 @@ def binary_sources(
     return {
         name: frozenset(
             _compiled_sources(
-                path, {}, child_directory=path.parent, sources=sources
+                sources, path=path, child_directory=path.parent
             )
         )
         for name, path in sorted(_source_files(sources, root))
@@ -360,7 +365,7 @@ def binary_own_sources(
     return {
         name: frozenset(
             _compiled_sources(
-                path, {}, child_directory=path.parent, sources=without_barrier
+                without_barrier, path=path, child_directory=path.parent
             )
         )
         for name, path in sorted(_source_files(sources, root))
