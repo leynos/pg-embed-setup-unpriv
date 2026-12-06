@@ -240,6 +240,8 @@ fn template_setup_rollback_error(
 }
 
 #[cfg(test)]
+mod lock_conformance_supervisor;
+#[cfg(test)]
 mod lock_conformance_tests;
 #[cfg(test)]
 mod tests;
