@@ -97,10 +97,10 @@ fn present_entry(name: &str) -> Arc<Mutex<()>> {
 }
 
 fn assert_lock_free(name: &str) {
-    let entry = match registry().get(name) {
-        Some(entry) => entry.value().clone(),
-        None => panic!("the provider must have created a lock entry for {name}"),
-    };
+    let entry = registry().get(name).map_or_else(
+        || panic!("the provider must have created a lock entry for {name}"),
+        |entry| entry.value().clone(),
+    );
     match entry.try_lock() {
         Ok(_) => {}
         Err(TryLockError::Poisoned(_)) => {
@@ -111,10 +111,10 @@ fn assert_lock_free(name: &str) {
 }
 
 fn assert_lock_not_blocked(name: &str) {
-    let entry = match registry().get(name) {
-        Some(entry) => entry.value().clone(),
-        None => panic!("the provider must have created a lock entry for {name}"),
-    };
+    let entry = registry().get(name).map_or_else(
+        || panic!("the provider must have created a lock entry for {name}"),
+        |entry| entry.value().clone(),
+    );
     match entry.try_lock() {
         Ok(_) | Err(TryLockError::Poisoned(_)) => {}
         Err(TryLockError::WouldBlock) => panic!("the per-name lock for {name} is still held"),

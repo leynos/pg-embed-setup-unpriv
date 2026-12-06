@@ -73,8 +73,8 @@ state that contract instead of implying rollback always succeeds.
 - A Loom simulation is not a real unwind. The native conformance tests, not the
   model, must exercise the real `catch_unwind`/`resume_unwind` path.
 - Do not claim Loom verifies `DashMap` internals. The conformance tests exercise
-  the production adapter through its public boundary; the container's internal
-  linearizability is a trusted assumption.
+  the production adapter through its observable lock contract; the container's
+  internal linearizability is a trusted assumption.
 - Code files stay under 400 lines, modules begin with `//!` docs, and the
   spelling is en-GB-oxendict.
 - Quality gates: `make all` before every commit; `make test-loom` after Loom
@@ -137,8 +137,14 @@ module, and documentation updates.
   scenarios; recorded the Loom panic-probe limitation.
 - [x] (2026-12-05) `EP-M3` Added the native `StdTemplateLocks` conformance tests
   and supervised children; all seven parent cases pass.
-- [ ] `EP-M4` Record mutation results (M1, M2, M3a, M3b, M4) and update the
-  developer guide and template ExecPlan.
+- [x] (2026-12-06) CodeRabbit review of the implementation raised two findings:
+  sibling tests could hold the same registry shard while the non-blocking probe
+  runs, and two helper `.expect()` calls could trip a no-expect rule. Fixed by
+  sharing the `template_lock_registry` serial key and by replacing the helper
+  expects with explicit `match` panics.
+- [x] (2026-12-06) `EP-M4` Recorded the M1, M2, M3a, M3b, and M4 mutation
+  results, including the original-model contrasts, and updated the developer
+  guide and template ExecPlan. `make all` passed in 934 s.
 - [ ] Run all gates, push, open a draft PR, clear CodeRabbit findings, and merge
   at equilibrium.
 
@@ -198,10 +204,31 @@ module, and documentation updates.
   fake backend therefore scripts only success and error; the native conformance
   test exercises the real unwind, rollback, and poison-tolerant reacquisition.
   Date/Author: 2026-12-05, implementer.
+- D6. Decision: serialize the in-process registry conformance tests under one
+  `serial_test` key rather than bounding the probe by elapsed time. Rationale:
+  serialization removes the sibling-shard contention that motivated the
+  CodeRabbit finding, without a timing heuristic; a guard the adapter holds
+  across setup still makes `try_get` report `Locked` and fails the probe.
+  Date/Author: 2026-12-06, implementer.
 
 ## Outcomes & retrospective
 
-Pending.
+The traced backend and native conformance suite are implemented and pass. The
+Loom suite now distinguishes duplicate-creation prevention from readiness
+publication, exercises contended setup-error and rollback-failure paths, and
+demonstrates an explored schedule where distinct names progress independently.
+The production adapter has a tested correspondence to the model provider, and
+the documentation states the actual obligation split and verification
+boundaries. Each representative mutation (early success, omitted rollback,
+accidental global serialization in either provider, and a held registry guard)
+was rejected at its intended detection point, while the original counter-only
+models passed the early-success and global-serialization mutations.
+
+Lessons: a counter-only model can pass while the readiness property it appears
+to protect is broken; Loom's mocked mutex makes a resumed-panic retry
+unmodellable, so real unwind coverage must stay native; and a
+`cfg(all(test, feature = …))` module is not treated as test code by some lints,
+so its helpers must meet production lint standards.
 
 ## Context and orientation
 
@@ -374,10 +401,27 @@ so repeated runs are safe. Child processes are killed and reaped by their guard.
   `left: Panic("called `Result::unwrap()` on an `Err` value: PoisonError { .. }")`
   and `right: Success`, confirming the loom mutex poisoning limitation.
 
+- `make all`: passed in 934 s (2,245 PASS lines), covering check-fmt,
+  markdownlint/spelling, Clippy, Whitaker, the UI trybuild fixtures, nextest
+  with all features, the `dev-worker` lane, doctests, the script tests, and the
+  workflow contracts.
+
 ### Mutation evidence
 
-Pending the temporary M1, M2, M3a, M3b, and M4 patches. Each result will record
-the exact command, failing test name, and assertion message.
+Temporary, uncommitted patches were applied to the implementation commits and
+reverted after each run. During each run `git status` showed only the intended
+file changed, and no `MUTATION M` marker remains in the tree.
+
+| Mutation                                         | Command                                                                                                                           | Observed result                                                                                                                                                                                 |
+| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| M1: create under the lock, release before setup  | `make test-loom`                                                                                                                  | `same_template_setup_runs_once_under_race` fails: "success for template observed SetupInProgress rather than a ready or abandoned template"; the retry and rollback-failure scenarios also fail |
+| M1 contrast: original count-only model           | `cargo test --features loom-tests --lib -- --ignored same_template_setup_runs_once_under_race` (original module)                  | 1 passed                                                                                                                                                                                        |
+| M2: report rollback success without dropping     | `make test-loom`                                                                                                                  | retry fails "the retry must start setup a second time"; rollback-failure reuse returns `ClusterPasswordEmpty` instead of the combined `Other` error                                             |
+| M2: native rollback cases                        | `cargo test --features loom-tests --lib rollback_scenarios`                                                                       | all 4 cases fail with "failed setup should invoke rollback"                                                                                                                                     |
+| M3a: one Loom lock for all names                 | `make test-loom`                                                                                                                  | `different_template_names_progress_independently` fails "Loom must explore a schedule where one template completes setup while the other is in setup"                                           |
+| M3a contrast: original model with one shared key | `cargo test --features loom-tests --lib -- --ignored different_template_setups_do_not_deadlock` (original module, shared map key) | 1 passed                                                                                                                                                                                        |
+| M3b: global lock in `StdTemplateLocks`           | `cargo test --features loom-tests --lib lock_conformance_tests::distinct_names_are_independent_in_a_supervised_child`             | child times out after 30.05 s: "B must enter while A holds a different name: Timeout"; the parent reports exit status 101                                                                       |
+| M4: registry entry guard held during setup       | `cargo test --features loom-tests --lib lock_conformance_tests::provider_reuses_one_lock_per_template_name`                       | panic: "the registry entry guard for lock-conformance-identity-… is held during user setup"                                                                                                     |
 
 ## Interfaces and dependencies
 
@@ -391,3 +435,7 @@ directly. The existing `TemplateCreationOps` and
 
 - 2026-12-05: Initial plan created from issue #234 and the supplied coding
   plan.
+- 2026-12-06: Recorded the CodeRabbit review findings and fixes, the mutation
+  evidence and contrasts, the measured gate times, and the revised file/code
+  tolerances. The implementation, verification, and documentation milestones
+  are complete; delivery and review convergence remain.

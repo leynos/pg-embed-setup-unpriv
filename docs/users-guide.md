@@ -921,7 +921,7 @@ template has active connections. A failed rollback can therefore leave the
 partial template in place, and later calls treat it as already existing without
 rerunning setup. If you must not reuse such a template, drop it explicitly or
 choose a different template name. Errors and unwinds release the per-name lock
-in every case:
+in every case.
 
 ```rust,no_run
 use pg_embedded_setup_unpriv::TestCluster;
