@@ -1,45 +1,40 @@
-"""Reading the test sources that start child processes.
+"""Reading the test sources and the modules each binary compiles in.
 
-``test_cluster_tier_coverage_contract.py`` needs the set of integration
-binaries that spawn children and reference a cluster-bootstrap API. The
-answer has to come from the sources rather than from another list,
-because a value pinned in a manually maintained list cannot notice a
-binary nobody listed.
+Coverage contracts need an answer from the sources rather than from another
+list, because a value pinned in a manually maintained list cannot notice a
+binary nobody listed. ``test_serial_group_contract.py`` needs the binaries
+that take the cross-process scenario lock, and the tier contracts need the
+files each binary compiles in.
 
-This module owns both halves of that reading. ``load_test_sources`` does
-every filesystem call and reports a failure as ``SourceLoadError``;
-``spawning_cluster_binaries`` is then a pure classification of the text
-it is given; ``scan_spawning_cluster_binaries`` is the entry point that
-does both. Keeping the split explicit means the scanner can be tested
-against a constructed tree without touching the disk.
-
-The scan is lexical, so a reference in a comment counts. A false
-positive is a prompt to review the binary rather than a defect in the
-reader.
+This module owns that reading. ``load_test_sources`` does every filesystem
+call and reports a failure as ``SourceLoadError``; ``binary_sources``
+resolves each binary's crate root and the modules it compiles in, and
+``binary_own_sources`` does the same while treating one module's
+declarations as another namespace. Keeping the split explicit means a classifier can be tested against a constructed tree
+without touching the disk. The cluster-tier classifier itself lives in
+:mod:`cluster_tier_inventory`.
 
 See "Test timeouts: four tiers, outermost last" in
 ``docs/developers-guide.md``.
 """
 
 import collections.abc as cabc
+import os
 import re
 import typing as typ
 from pathlib import Path
 
 TESTS_DIR: typ.Final[Path] = Path(__file__).resolve().parents[2] / "tests"
 
-#: A reference to an API that bootstraps a real PostgreSQL cluster.
-_CLUSTER_API = re.compile(
-    r"shared_cluster_handle|bootstrap_for_tests|TestCluster|test_cluster::"
-)
+#: A `#[path]` attribute among those before a module declaration.
+_PATH_ATTRIBUTE = re.compile(r'#\[path\s*=\s*"(?P<path>[^"]+)"\]')
 
-#: A reference to spawning another process from a test.
-_CHILD_PROCESS = re.compile(r"current_exe\(|spawn_child\(|Command::new\(")
-
-#: A module declaration a test binary compiles in, with or without a
-#: `#[path]` attribute that overrides where its file lives.
+#: A module declaration a test binary compiles in, with every attribute
+#: before it. A `#[path]` there overrides where the file lives, but it need
+#: not be the last attribute: `#[cfg]` and `#[expect]` commonly follow it,
+#: as in ``tests/durability_defaults.rs``.
 _MODULE_DECLARATION = re.compile(
-    r'(?:#\[path\s*=\s*"(?P<path>[^"]+)"\]\s*)?'
+    r"(?P<attributes>(?:#\[[^\[\]]*\]\s*)*)"
     r"(?:pub(?:\([^)]*\))?\s+)?mod\s+(?P<name>[A-Za-z_][A-Za-z0-9_]*)\s*;"
 )
 
@@ -48,16 +43,49 @@ class SourceLoadError(RuntimeError):
     """Raised when a test source cannot be read from disk.
 
     Reading is the loader's job; classifying text is the scanner's. The
-    loader reports a filesystem or decoding failure as this one domain
-    error rather than letting ``OSError`` or ``UnicodeError`` escape from
-    a query that promises to return a set of names.
+    loader reports a filesystem, resolution or decoding failure as this
+    one domain error rather than letting ``OSError``, ``RuntimeError`` or
+    ``UnicodeError`` escape from a query that promises to return a set of
+    names.
     """
 
-    def __init__(self, path: Path, cause: OSError | UnicodeError) -> None:
+    def __init__(
+        self, path: Path, cause: OSError | UnicodeError | RuntimeError
+    ) -> None:
         """Report the failing path and the underlying error."""
         super().__init__(f"cannot read test source {path}: {cause}")
         self.path = path
         self.cause = cause
+
+
+def _rust_sources(tests_dir: Path) -> list[Path]:
+    """List every Rust source under ``tests_dir``, reporting a scan failure.
+
+    ``Path.rglob`` suppresses ``OSError`` raised while enumerating on
+    Python 3.13, so an unreadable directory would contribute no sources
+    without any failure being visible. Walking with :func:`os.walk` and
+    its ``onerror`` callback keeps that failure: a binary that takes the
+    lock inside such a directory would otherwise be omitted from every
+    coverage contract silently.
+    """
+    faults: list[OSError] = []
+
+    def report(error: OSError) -> None:
+        """Record a directory the walk could not list."""
+        faults.append(error)
+
+    paths: list[Path] = []
+    for root, _directories, names in os.walk(tests_dir, onerror=report):
+        paths.extend(
+            Path(root) / name for name in sorted(names) if name.endswith(".rs")
+        )
+    if faults:
+        error = faults[0]
+        # The walk reports the directory it could not list, which is the
+        # path a reader needs; the root is only a fallback.
+        failed = Path(error.filename) if error.filename else tests_dir
+        raise SourceLoadError(failed, error)
+    return sorted(paths)
 
 
 def load_test_sources(tests_dir: Path = TESTS_DIR) -> dict[Path, str]:
@@ -82,20 +110,20 @@ def load_test_sources(tests_dir: Path = TESTS_DIR) -> dict[Path, str]:
     Raises
     ------
     SourceLoadError
-        If the tree cannot be listed, or a file cannot be read or
-        decoded as UTF-8.
+        If the tree cannot be listed, a file cannot be read or decoded as
+        UTF-8, or a source path cannot be resolved.
     """
     sources: dict[Path, str] = {}
-    try:
-        paths = sorted(tests_dir.rglob("*.rs"))
-    except OSError as exc:
-        raise SourceLoadError(tests_dir, exc) from exc
-    for path in paths:
+    for path in _rust_sources(tests_dir):
         try:
             text = path.read_text(encoding="utf-8")
-        except (OSError, UnicodeError) as exc:
+            # Resolution belongs inside the same guard: a symlink loop or a
+            # vanished path raises here, after the directory walk succeeded,
+            # and a caller promised a fault must not receive a raw error.
+            resolved = path.resolve()
+        except (OSError, UnicodeError, RuntimeError) as exc:
             raise SourceLoadError(path, exc) from exc
-        sources[path.resolve()] = text
+        sources[resolved] = text
     return sources
 
 
@@ -114,29 +142,34 @@ def _source_files(
     Returns
     -------
     Iterator[tuple[str, Path]]
-        Top-level ``tests/*.rs`` binaries, plus the directory-backed
-        ``test_cluster_fixture`` target when it is present.
+        Top-level ``tests/*.rs`` binaries, the ``tests/<name>/main.rs``
+        directories Cargo finds on its own, and the directory-backed
+        ``test_cluster_fixture`` target the manifest declares with a
+        ``mod.rs`` root.
     """
     for path in sorted(sources):
         if path.parent == root:
             yield path.stem, path
+        elif path.parent.parent == root and path.name == "main.rs":
+            yield path.parent.name, path
     fixture = root / "test_cluster_fixture" / "mod.rs"
     if fixture in sources:
         yield "test_cluster_fixture", fixture
 
 
-def _module_directory(declaring_file: Path, *, is_crate_root: bool) -> Path:
-    """Return where a plain ``mod name;`` declared by this file lives.
+def _child_directory(module: Path, *, loaded_by_path: bool) -> Path:
+    """Return where ``module``'s plain declarations are searched.
 
-    A crate root and a ``mod.rs`` both search their own directory: for
-    ``tests/parent.rs``, ``mod child;`` is ``tests/child.rs``, not
-    ``tests/parent/child.rs``. Only an ordinary module file, such as
-    ``tests/parent.rs``'s ``tests/parent/child.rs``, searches a
-    directory named after itself.
+    A crate root, a ``mod.rs`` and a file loaded through ``#[path]`` all
+    search their own directory: for a crate root ``tests/parent.rs``,
+    ``mod child;`` is ``tests/child.rs``, and a bare declaration in a
+    ``#[path]``-loaded file is looked for beside that file. Only an
+    ordinary module file, such as ``tests/parent.rs``'s
+    ``tests/parent/child.rs``, searches a directory named after itself.
     """
-    if is_crate_root or declaring_file.name == "mod.rs":
-        return declaring_file.parent
-    return declaring_file.parent / declaring_file.stem
+    if loaded_by_path or module.name == "mod.rs":
+        return module.parent
+    return module.parent / module.stem
 
 
 def _lexically_normalized(path: Path) -> Path:
@@ -170,80 +203,106 @@ def _module_file(
     declaring_file: Path,
     declared: re.Match[str],
     *,
-    is_crate_root: bool,
+    child_directory: Path,
     sources: cabc.Mapping[Path, str],
-) -> Path | None:
+) -> tuple[Path, bool] | None:
     """Return the loaded file a module declaration compiles in, if any.
 
     A ``#[path]`` attribute overrides the search and is taken relative
     to the declaring file, which is how the test crates reach
-    ``tests/support``. A plain declaration searches the sibling file
-    and then the directory form. Declarations nested inside inline
-    ``mod`` blocks are not modelled; no test crate uses that shape.
+    ``tests/support``. It may be followed by other attributes, such as
+    ``#[cfg]`` or ``#[expect]``, before the declaration. A plain
+    declaration searches ``child_directory``, which the caller derives
+    from how the declaring file was itself reached. Declarations nested
+    inside inline ``mod`` blocks are not modelled; no test crate uses
+    that shape.
+
+    Returns
+    -------
+    tuple[Path, bool] or None
+        The file, and whether it was reached through ``#[path]``, which
+        decides where its own plain declarations are searched.
     """
-    override = declared.group("path")
+    path_attribute = _PATH_ATTRIBUTE.search(declared.group("attributes"))
     name = declared.group("name")
-    if override is not None:
+    if path_attribute is not None:
+        override = path_attribute.group("path")
         candidates = [_lexically_normalized(declaring_file.parent / override)]
+        loaded_by_path = True
     else:
-        base = _module_directory(declaring_file, is_crate_root=is_crate_root)
-        candidates = [base / f"{name}.rs", base / name / "mod.rs"]
-    return next((path for path in candidates if path in sources), None)
+        candidates = [
+            child_directory / f"{name}.rs",
+            child_directory / name / "mod.rs",
+        ]
+        loaded_by_path = False
+    found = next((path for path in candidates if path in sources), None)
+    return None if found is None else (found, loaded_by_path)
 
 
 def _compiled_sources(
-    path: Path,
-    seen: dict[Path, str],
-    *,
-    is_crate_root: bool,
-    sources: cabc.Mapping[Path, str],
+    sources: cabc.Mapping[Path, str], *, path: Path, child_directory: Path
 ) -> dict[Path, str]:
     """Return every source file a test binary compiles in, by path.
 
+    The same file can be compiled more than once under different module
+    names, which changes where its own declarations are searched: a
+    ``#[path]`` alias and a plain declaration of one file both reach it,
+    with that file's children in different directories. Visits are
+    therefore keyed by the file and the directory context, while the
+    result is keyed by file alone.
+
     Parameters
     ----------
+    sources : Mapping[Path, str]
+        The loaded test sources, keyed by resolved path.
     path : Path
         A crate root or an included module file, which the loader has
         already read.
-    seen : dict[Path, str]
-        The files already visited, mapping each to its text, which also
-        stops a module cycle from recursing.
-    is_crate_root : bool
-        Whether ``path`` is the binary's root, which changes where its
-        plain module declarations resolve.
-    sources : Mapping[Path, str]
-        The loaded test sources, keyed by resolved path.
+    child_directory : Path
+        Where a plain ``mod name;`` in ``path`` is searched, which the
+        caller derives from how ``path`` was reached.
 
     Returns
     -------
     dict[Path, str]
         The text of ``path`` and, transitively, of every module it
-        declares.
+        declares in any context.
     """
-    if path in seen:
-        return seen
-    source = sources[path]
-    seen[path] = source
-    for declared in _MODULE_DECLARATION.finditer(source):
-        module = _module_file(
-            path, declared, is_crate_root=is_crate_root, sources=sources
-        )
-        if module is not None:
-            _compiled_sources(
-                module, seen, is_crate_root=False, sources=sources
+    found: dict[Path, str] = {}
+    visited: set[tuple[Path, Path]] = set()
+
+    def visit(current: Path, child_dir: Path) -> None:
+        """Record ``current`` and walk its declarations in one context."""
+        context = (current, child_dir)
+        if context in visited:
+            return
+        visited.add(context)
+        source = sources[current]
+        found.setdefault(current, source)
+        for declared in _MODULE_DECLARATION.finditer(source):
+            result = _module_file(
+                current, declared, child_directory=child_dir, sources=sources
             )
-    return seen
+            if result is not None:
+                module, loaded_by_path = result
+                visit(
+                    module,
+                    _child_directory(module, loaded_by_path=loaded_by_path),
+                )
+
+    visit(path, child_directory)
+    return found
 
 
-def spawning_cluster_binaries(
+def binary_sources(
     sources: cabc.Mapping[Path, str], *, root: Path
-) -> frozenset[str]:
-    """Return binaries that spawn children and reference a cluster API.
+) -> dict[str, frozenset[Path]]:
+    """Return each test binary's name mapped to the files it compiles in.
 
-    A pure classification of text the loader has already read. The
-    markers are searched across every file the binary compiles in, not
-    only its crate root: a parent can put the child-process spawn in one
-    module and the cluster bootstrap in another.
+    A binary's own crate root and every module it declares, transitively,
+    form one unit of classification. A source outside that relation is
+    compiled by no binary, which is how a coverage contract notices a
+    declaration it cannot attribute.
 
     Parameters
     ----------
@@ -254,43 +313,60 @@ def spawning_cluster_binaries(
 
     Returns
     -------
-    frozenset[str]
-        Test binary names matching both lexical markers.
+    dict[str, frozenset[Path]]
+        One entry per binary, in a stable order, each holding the
+        resolved paths of its crate root and included modules.
     """
-    found = set()
-    for name, path in _source_files(sources, root):
-        compiled = _compiled_sources(
-            path, {}, is_crate_root=True, sources=sources
+    return {
+        name: frozenset(
+            _compiled_sources(
+                sources, path=path, child_directory=path.parent
+            )
         )
-        text = "\n".join(compiled[source] for source in sorted(compiled))
-        if _CHILD_PROCESS.search(text) and _CLUSTER_API.search(text):
-            found.add(name)
-    return frozenset(found)
+        for name, path in sorted(_source_files(sources, root))
+    }
 
 
-def scan_spawning_cluster_binaries(
-    tests_dir: Path = TESTS_DIR,
-) -> frozenset[str]:
-    """Load the test tree and return the child-spawning cluster binaries.
+def binary_own_sources(
+    sources: cabc.Mapping[Path, str], *, root: Path, barrier: Path
+) -> dict[str, frozenset[Path]]:
+    """Return each binary's sources, without ``barrier``'s declarations.
 
-    This is the entry point that performs both steps: it resolves the
-    root, loads every source, and hands the result to the pure
-    classifier.
+    A flat compiled set cannot say whether a file was reached through the
+    barrier or declared by the crate root itself. A file the barrier
+    declares, and that a binary also declares at its crate root, is
+    compiled twice: once under the barrier's namespace and once under the
+    binary's, so only the second copy belongs to the binary. Walking the
+    tree with the barrier removed keeps that distinction: a file reachable
+    only through the barrier disappears, while a file the crate root
+    declares itself is still found. The barrier file itself is absent for
+    the same reason; callers exclude it explicitly.
 
     Parameters
     ----------
-    tests_dir : Path
-        The directory holding the integration-test sources.
+    sources : Mapping[Path, str]
+        The loaded test sources, keyed by resolved path.
+    root : Path
+        The resolved directory holding the integration-test sources.
+    barrier : Path
+        The file to remove before walking, such as the lock module, whose
+        declarations compile under its own namespace rather than a
+        binary's.
 
     Returns
     -------
-    frozenset[str]
-        Test binary names matching both lexical markers.
-
-    Raises
-    ------
-    SourceLoadError
-        If the tree cannot be read.
+    dict[str, frozenset[Path]]
+        One entry per binary, in a stable order, each holding its crate
+        root and every file reachable from it with ``barrier`` removed.
     """
-    root = tests_dir.resolve()
-    return spawning_cluster_binaries(load_test_sources(root), root=root)
+    without_barrier = {
+        path: text for path, text in sources.items() if path != barrier
+    }
+    return {
+        name: frozenset(
+            _compiled_sources(
+                without_barrier, path=path, child_directory=path.parent
+            )
+        )
+        for name, path in sorted(_source_files(sources, root))
+    }
