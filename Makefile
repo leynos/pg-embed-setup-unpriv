@@ -181,7 +181,8 @@ test-scripts: ## Run the Python release-tooling tests
 # RUSTFLAGS therefore has that value used verbatim, which is what lets CI
 # restate its test step's sequence without this recipe appending a second
 # `-D warnings`; with none assigned, the value is the sequence `test` composes,
-# so a local run after `make test` still reuses that build.
+# so a local run after `make test` still reuses that build, while a caller's
+# other assignment rebuilds the targets.
 SERIAL_GROUP_RUSTFLAGS = $(if $(strip $(RUSTFLAGS)),$(RUSTFLAGS),-D warnings $(STANDARD_RUSTFLAGS))
 
 test-serial-group: ## Ask nextest which tests the `serial` group schedules

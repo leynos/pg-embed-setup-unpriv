@@ -649,13 +649,15 @@ nextest schedules with the pinned consumers plus every binary that compiles
 builds every test target first, so this target is outside `make test-scripts`
 and outside `make all`: it runs under the same `RUSTFLAGS` as the build it
 reads — a caller's assignment verbatim, or the sequence `make test` composes
-when none is set — so the build is reused, and CI runs it directly after its
-test step under exactly that step's flags. Without `cargo-nextest` installed
-the module skips, and the skip names that reason. The listing parser lives in
-`nextest_serial_group.py`, which carries no tests of its own:
-`make test-scripts` collects the doctests of the modules it lists and also runs
-a listed test module's tests, so keeping the parser in a helper lets the
-doctest gate exercise it without building the workspace.
+when none is set. A run after `make test` therefore reuses that build when
+`RUSTFLAGS` is unset, or when a caller passes exactly the composed sequence, as
+CI does; any other assignment is used verbatim and rebuilds. CI runs it
+directly after its test step under exactly that step's flags. Without
+`cargo-nextest` installed the module skips, and the skip names that reason. The
+listing parser lives in `nextest_serial_group.py`, which carries no tests of
+its own: `make test-scripts` collects the doctests of the modules it lists and
+also runs a listed test module's tests, so keeping the parser in a helper lets
+the doctest gate exercise it without building the workspace.
 
 ## Minimum supported Rust version
 

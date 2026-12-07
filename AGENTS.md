@@ -75,8 +75,9 @@
   - `make test-serial-group` asks nextest which tests the `serial` group
     schedules, which requires every test target to be built. It runs under the
     same `RUSTFLAGS` as `make test` — a caller's assignment verbatim, or the
-    same composed sequence — so run it after `make test` to reuse that build,
-    and after changing the serial filter.
+    same composed sequence — so run it after `make test` with `RUSTFLAGS`
+    unset (or exactly that sequence) to reuse that build, and after changing
+    the serial filter.
 - **Committing:**
   - Only changes that meet all the quality gates above should be committed.
   - Write clear, descriptive commit messages summarizing the change, following
