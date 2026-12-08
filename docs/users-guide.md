@@ -126,15 +126,17 @@ cargo binstall pg-embed-setup-unpriv
    `IFS= read -rs PG_PASSWORD`, then run `export PG_PASSWORD`. A value left
    exported overrides the stored password and can cause authentication to fail.
 
-   Without `PG_RUNTIME_DIR` and `PG_DATA_DIR` the helper derives both under
+   Without `PG_RUNTIME_DIR` and `PG_DATA_DIR`, or their `runtime_dir` and
+   `data_dir` configuration-file keys, the helper derives both under
    `/var/tmp/pg-embed-{uid}` on Linux and the BSDs, one tree per user that
-   every project on the host shares. Set `PG_EMBED_ROOT` to give a project or a
-   test run its own base (`<root>/install` and `<root>/data`); the two leaf
-   variables still win when set. A derived `<root>/data` holds one directory
-   per cluster, so concurrent test processes can share one root (see
-   "Per-cluster data directories" below). On macOS and Windows there is no
-   per-user default tree: without `PG_EMBED_ROOT` the `postgresql_embedded`
-   defaults apply, and with it the same two leaves are derived.
+   every project on the host shares. Set `PG_EMBED_ROOT` or the `embed_root`
+   configuration-file key to give a project or a test run its own base
+   (`<root>/install` and `<root>/data`); the two leaf settings still win when
+   set. A derived `<root>/data` holds one directory per cluster, so concurrent
+   test processes can share one root (see "Per-cluster data directories"
+   below). On macOS and Windows there is no per-user default tree: without
+   `PG_EMBED_ROOT` the `postgresql_embedded` defaults apply, and with it the
+   same two leaves are derived.
 
    If no configuration source supplies a version requirement, the helper
    accepts any release, so upstream's newest listed release wins. Set
@@ -1040,11 +1042,10 @@ target directory, unless the process holds a capability such as `CAP_FOWNER`
 that permits `chmod` on it; otherwise they fail. The shared per-cluster
 `<root>/data` parent follows the parent row: non-root runs leave an existing
 parent's owner and mode alone, while root runs set it to `nobody` with mode
-`0755`. When `PG_RUNTIME_DIR` names that parent, it is also the installation
-directory, and the installation target reapplies `0755` in both flows.
-Per-cluster slot directories follow the data-directory row. With the persistent
-layout, `<root>/data` is itself the data directory and has mode `0700` in both
-flows.
+`0755`. When the installation directory is that parent, the installation target
+reapplies `0755` in both flows. Per-cluster slot directories follow the
+data-directory row. With the persistent layout, `<root>/data` is itself the
+data directory and has mode `0700` in both flows.
 
 Only the root-to-`nobody` path reassigns directory ownership. Its installation
 walk reassigns ownership of installation descendants on every run. The walk
@@ -1056,18 +1057,22 @@ mode `0700` to `run`, and mode `0600` to an existing `PGPASSFILE`, such as
 `<install>/.pgpass`. The root path also reassigns ownership of data descendants
 for default-derived data paths.
 
-For an explicit `PG_DATA_DIR`, the data-directory setup changes ownership and
-mode only on the directory named by that setting; it does not itself walk its
-descendants. The installation ownership walk can still reach an explicit data
-path: if `PG_DATA_DIR` is at or below `PG_RUNTIME_DIR`, it reassigns ownership
-of that directory and its descendants; if `PG_RUNTIME_DIR` is below
-`PG_DATA_DIR`, it reassigns ownership of the nested installation subtree. Other
-explicit data descendants keep their existing ownership and modes. The root
-path's default-derived parent handoff is the remaining exception: when the base
-root lies inside an explicit `PG_DATA_DIR` and `PG_RUNTIME_DIR` is unset, the
-handoff gives that root to `nobody` with mode `0755`. The base root is
-`PG_EMBED_ROOT` when set or the per-user `/var/tmp/pg-embed-{uid}` default
-otherwise. If `PG_RUNTIME_DIR` is explicit too, neither path receives a
+For an explicit data directory (`PG_DATA_DIR` or a configuration-file
+`data_dir`), the data-directory setup changes ownership and mode only on the
+directory named by that setting; it does not itself walk its descendants. The
+installation ownership walk can still reach an explicit data path: if the data
+directory is at or below the installation directory, it reassigns ownership of
+that directory and its descendants; if the installation directory is below the
+data directory, it reassigns ownership of the nested installation subtree.
+Other explicit data descendants keep their existing ownership and modes. The
+root path's default-derived parent handoff is the remaining exception: when the
+base root lies inside the explicit data directory and the installation path is
+default-derived, the handoff gives that root to `nobody` with mode `0755`. The
+base root is the configured `embed_root` (`PG_EMBED_ROOT` or a
+configuration-file `embed_root`) when supplied, or the per-user
+`/var/tmp/pg-embed-{uid}` default otherwise. The installation path is
+default-derived when neither `PG_RUNTIME_DIR` nor a configuration-file
+`runtime_dir` supplies it; when both paths are explicit, neither receives a
 default-parent handoff. Explicit data descendants must already allow `nobody`
 to access the files PostgreSQL needs. Otherwise, setup or lifecycle operations
 can fail.
