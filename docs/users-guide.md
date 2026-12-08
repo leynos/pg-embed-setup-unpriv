@@ -1069,13 +1069,13 @@ root path's default-derived parent handoff is the remaining exception: when the
 base root lies inside the explicit data directory and the installation path is
 default-derived, the handoff gives that root to `nobody` with mode `0755`. The
 base root is the configured `embed_root` (`PG_EMBED_ROOT` or a
-configuration-file `embed_root`) when supplied, or the per-user
-`/var/tmp/pg-embed-{uid}` default otherwise. The installation path is
-default-derived when neither `PG_RUNTIME_DIR` nor a configuration-file
-`runtime_dir` supplies it; when both paths are explicit, neither receives a
-default-parent handoff. Explicit data descendants must already allow `nobody`
-to access the files PostgreSQL needs. Otherwise, setup or lifecycle operations
-can fail.
+configuration-file `embed_root`) when supplied, or the
+`/var/tmp/pg-embed-{uid}` default for the target user (`nobody` in this flow)
+otherwise. The installation path is default-derived when neither
+`PG_RUNTIME_DIR` nor a configuration-file `runtime_dir` supplies it; when both
+paths are explicit, neither receives a default-parent handoff. Explicit data
+descendants must already allow `nobody` to access the files PostgreSQL needs.
+Otherwise, setup or lifecycle operations can fail.
 
 The mode rows assume that the data directory is separate from the installation
 and its `cache` and `run` children. If a path serves more than one target, the
