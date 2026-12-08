@@ -131,23 +131,24 @@ cargo binstall pg-embed-setup-unpriv
    every project on the host shares. Supply a base root (`PG_EMBED_ROOT` or the
    `embed_root` configuration-file key) to give a project or a test run its own
    tree (`<root>/install` and `<root>/data`); the two leaf settings still win
-   when set. A derived `<root>/data` holds one directory per cluster, so
-   concurrent test processes can share one root (see "Per-cluster data
-   directories" below). On macOS and Windows there is no per-user default tree:
-   when no source supplies a base root, the `postgresql_embedded` defaults
-   apply; when one does, each leaf that has no explicit override is derived
-   from it.
+   when set. A derived `<root>/data` holds one directory per test-cluster
+   bootstrap, so concurrent test processes can share one root; the setup-only
+   `run` and CLI keep `<root>/data` itself (see "Per-cluster data directories"
+   below). On macOS and Windows there is no per-user default tree: when no
+   source supplies a base root, the `postgresql_embedded` defaults apply; when
+   one does, each leaf that has no explicit override is derived from it.
 
    If no configuration source supplies a version requirement, the helper
-   accepts any release, so upstream's newest listed release wins. Set
-   `PG_VERSION_REQ` or `version_req` in a configuration file to a semver
-   requirement to choose a specific release. When an installation directory
-   contains version-named subdirectories, the highest version matching that
-   requirement is selected; non-matching versioned directories are ignored. If
-   a matching binary-cache entry is copied successfully, the helper uses that
-   versioned copy instead of an existing direct installation. Otherwise, a
-   direct installation containing `bin/` is reused as-is, without checking it
-   against that requirement.
+   accepts any release, so upstream's newest listed release wins when the
+   helper must consult upstream. A matching binary-cache entry is used first,
+   and without a requirement it can be an older release. Set `PG_VERSION_REQ` or
+   `version_req` in a configuration file to a semver requirement to choose a
+   specific release. When an installation directory contains version-named
+   subdirectories, the highest version matching that requirement is selected;
+   non-matching versioned directories are ignored. If a matching binary-cache
+   entry is copied successfully, the helper uses that versioned copy instead of
+   an existing direct installation. Otherwise, a direct installation containing
+   `bin/` is reused as-is, without checking it against that requirement.
 
    The diagram shows how subdirectories are filtered and ordered: directories
    without `bin/` are ignored, non-semver names remain as lexical fallbacks,
@@ -199,14 +200,17 @@ cargo binstall pg-embed-setup-unpriv
    entries from their parent; if none apply, Windows uses the creator token's
    default DACL. The helper reuses an existing data directory when it contains
    a completed cluster; otherwise, it initializes the cluster with the provided
-   credentials via `initdb`. The root-to-`nobody` worker path also removes an
-   invalid data directory before initializing, while a non-root run with an
-   invalid non-empty directory fails and leaves it for manual cleanup. The
-   PostgreSQL server is **not** started — the installation is left ready for
-   subsequent use by `TestCluster` or other tools. Invocations that begin as
-   `root` prepare directories for `nobody` before the worker drops privileges
-   for PostgreSQL lifecycle commands. Only this root-to-`nobody` path changes
-   ownership, and it repeats those ownership fix-ups on every call.
+   credentials via `initdb`. The root-to-`nobody` worker treats the directory
+   as set up when it exists, contains `PG_VERSION`, and the installation
+   reports a status other than not-installed; otherwise, it removes a non-empty
+   directory that lacks `global/pg_filenode.map` before initializing. A
+   non-root run with an invalid non-empty directory fails and leaves it for
+   manual cleanup. The PostgreSQL server is **not** started — the installation
+   is left ready for subsequent use by `TestCluster` or other tools.
+   Invocations that begin as `root` prepare directories for `nobody` before the
+   worker drops privileges for PostgreSQL lifecycle commands. Only this
+   root-to-`nobody` path changes ownership, and it repeats those ownership
+   fix-ups on every call.
 
 4. Pass the resulting paths and credentials to the test suite. Direct
    `postgresql_embedded` usage after the setup step can reuse the staged
@@ -1064,9 +1068,12 @@ installation ownership walk can still reach an explicit data path: if the data
 directory is at or below the installation directory, it reassigns ownership of
 that directory and its descendants; if the installation directory is below the
 data directory, it reassigns ownership of the nested installation subtree.
-Other explicit data descendants keep their existing ownership and modes. The
-root path's default-derived parent handoff is the remaining exception: when the
-base root lies inside the explicit data directory and the installation path is
+Other explicit data descendants keep their existing ownership and modes, except
+when the installation tree contains a symlink to an entry in the data
+directory: the ownership walk calls `chown` on each entry path, and `chown`
+follows symlinks, so the target's previous owner becomes `nobody`. The root
+path's default-derived parent handoff is the remaining exception: when the base
+root lies inside the explicit data directory and the installation path is
 default-derived, the handoff gives that root to `nobody` with mode `0755`. The
 base root is the configured `embed_root` (`PG_EMBED_ROOT` or a
 configuration-file `embed_root`) when supplied, or the
