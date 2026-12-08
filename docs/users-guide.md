@@ -126,17 +126,17 @@ cargo binstall pg-embed-setup-unpriv
    `IFS= read -rs PG_PASSWORD`, then run `export PG_PASSWORD`. A value left
    exported overrides the stored password and can cause authentication to fail.
 
-   Without `PG_RUNTIME_DIR` and `PG_DATA_DIR`, or their `runtime_dir` and
-   `data_dir` configuration-file keys, the helper derives both under
+   With no base root configured, an unset leaf is derived under
    `/var/tmp/pg-embed-{uid}` on Linux and the BSDs, one tree per user that
-   every project on the host shares. Set `PG_EMBED_ROOT` or the `embed_root`
-   configuration-file key to give a project or a test run its own base
-   (`<root>/install` and `<root>/data`); the two leaf settings still win when
-   set. A derived `<root>/data` holds one directory per cluster, so concurrent
-   test processes can share one root (see "Per-cluster data directories"
-   below). On macOS and Windows there is no per-user default tree: without
-   `PG_EMBED_ROOT` the `postgresql_embedded` defaults apply, and with it the
-   same two leaves are derived.
+   every project on the host shares. Supply a base root (`PG_EMBED_ROOT` or the
+   `embed_root` configuration-file key) to give a project or a test run its own
+   tree (`<root>/install` and `<root>/data`); the two leaf settings still win
+   when set. A derived `<root>/data` holds one directory per cluster, so
+   concurrent test processes can share one root (see "Per-cluster data
+   directories" below). On macOS and Windows there is no per-user default tree:
+   when no source supplies a base root, the `postgresql_embedded` defaults
+   apply; when one does, each leaf that has no explicit override is derived
+   from it.
 
    If no configuration source supplies a version requirement, the helper
    accepts any release, so upstream's newest listed release wins. Set
