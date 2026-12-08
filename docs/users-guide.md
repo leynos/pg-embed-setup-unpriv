@@ -1064,12 +1064,13 @@ of that directory and its descendants; if `PG_RUNTIME_DIR` is below
 `PG_DATA_DIR`, it reassigns ownership of the nested installation subtree. Other
 explicit data descendants keep their existing ownership and modes. The root
 path's default-derived parent handoff is the remaining exception: when the base
-root lies inside `PG_DATA_DIR`, that root is the immediate parent of any
-default-derived installation or data path, and the handoff gives it to `nobody`
-with mode `0755`. The base root is `PG_EMBED_ROOT` when set or the per-user
-`/var/tmp/pg-embed-{uid}` default otherwise. Explicit data descendants must
-already allow `nobody` to access the files PostgreSQL needs. Otherwise, setup
-or lifecycle operations can fail.
+root lies inside an explicit `PG_DATA_DIR` and `PG_RUNTIME_DIR` is unset, the
+handoff gives that root to `nobody` with mode `0755`. The base root is
+`PG_EMBED_ROOT` when set or the per-user `/var/tmp/pg-embed-{uid}` default
+otherwise. If `PG_RUNTIME_DIR` is explicit too, neither path receives a
+default-parent handoff. Explicit data descendants must already allow `nobody`
+to access the files PostgreSQL needs. Otherwise, setup or lifecycle operations
+can fail.
 
 The mode rows assume that `PG_DATA_DIR` is separate from the installation and
 its `cache` and `run` children. If a path serves more than one target, the
