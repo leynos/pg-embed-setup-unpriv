@@ -139,7 +139,9 @@ cargo binstall pg-embed-setup-unpriv
    `PG_VERSION_REQ` or `version_req` in a configuration file to a semver
    requirement to choose a specific release. When an installation directory
    contains version-named subdirectories, the highest version matching that
-   requirement is selected; non-matching versioned directories are ignored. A
+   requirement is selected; non-matching versioned directories are ignored. If
+   a matching binary-cache entry is copied successfully, the helper uses that
+   versioned copy instead of an existing direct installation. Otherwise, a
    direct installation containing `bin/` is reused as-is, without checking it
    against that requirement.
 
@@ -1037,20 +1039,31 @@ directories follow the data-directory row. With the persistent layout,
 `<root>/data` is itself the data directory and has mode `0700` in both flows.
 
 Only the root-to-`nobody` path reassigns directory ownership. Its installation
-walk reassigns ownership of installation descendants on every run but does not
-change their modes. Separate setup calls reapply mode `0755` to the
-installation and `cache` directories, mode `0700` to `run`, and mode `0600` to
-an existing `PGPASSFILE`, such as `<install>/.pgpass`. The root path also
-reassigns ownership of data descendants for default-derived data paths.
+walk reassigns ownership of installation descendants on every run. The walk
+does not explicitly set modes on descendants; on Linux, `chown` can clear
+set-user-ID and set-group-ID bits on executable files. See
+[`chown(2)`](https://man7.org/linux/man-pages/man2/chown.2.html). Separate
+setup calls reapply mode `0755` to the installation and `cache` directories,
+mode `0700` to `run`, and mode `0600` to an existing `PGPASSFILE`, such as
+`<install>/.pgpass`. The root path also reassigns ownership of data descendants
+for default-derived data paths.
 
 For an explicit `PG_DATA_DIR`, the data-directory setup changes ownership and
 mode only on the directory named by that setting; it does not itself walk its
-descendants. If the explicit directory is within `PG_RUNTIME_DIR`, the
-installation ownership walk also reassigns ownership of it and its descendants.
-That walk does not change modes; the separate mode updates above still apply.
-For an explicit data directory outside the installation tree, descendants keep
-their existing owners and modes and must already allow `nobody` to access the
-files PostgreSQL needs. Otherwise, setup or lifecycle operations can fail.
+descendants. The installation ownership walk can still reach an explicit data
+path: if `PG_DATA_DIR` is at or below `PG_RUNTIME_DIR`, it reassigns ownership
+of that directory and its descendants; if `PG_RUNTIME_DIR` is below
+`PG_DATA_DIR`, it reassigns ownership of the nested installation subtree. Other
+explicit data descendants keep their existing ownership and modes, and must
+already allow `nobody` to access the files PostgreSQL needs. Otherwise, setup
+or lifecycle operations can fail.
+
+The mode rows assume that `PG_DATA_DIR` is separate from the installation and
+its `cache` and `run` children. If a path serves more than one target, the
+later mode update wins. For example, if `PG_DATA_DIR` is
+`PG_RUNTIME_DIR/cache`, the cache setup runs after the data setup and leaves
+that path at `0755`, which does not meet PostgreSQL's private data-directory
+requirement. Keep the data directory separate from `cache`.
 
 Windows always uses the non-root flow. The helper applies no Unix modes and
 does not set or change ACLs. New directories normally inherit inheritable ACL
