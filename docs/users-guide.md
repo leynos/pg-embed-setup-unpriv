@@ -1031,12 +1031,16 @@ demote the worker before PostgreSQL lifecycle operations.
 
 _Table 4: Directory ownership and mode handling by privilege flow._
 
-On Unix, non-root mode updates fail if the invoking user does not own an
-existing target directory. The shared per-cluster `<root>/data` parent follows
-the parent row: non-root runs leave an existing parent's owner and mode alone,
-while root runs set it to `nobody` with mode `0755`. Per-cluster slot
-directories follow the data-directory row. With the persistent layout,
-`<root>/data` is itself the data directory and has mode `0700` in both flows.
+On Unix, non-root mode updates require the invoking user to own an existing
+target directory, unless the process holds a capability such as `CAP_FOWNER`
+that permits `chmod` on it; otherwise they fail. The shared per-cluster
+`<root>/data` parent follows the parent row: non-root runs leave an existing
+parent's owner and mode alone, while root runs set it to `nobody` with mode
+`0755`. When `PG_RUNTIME_DIR` names that parent, it is also the installation
+directory, and the installation target reapplies `0755` in both flows.
+Per-cluster slot directories follow the data-directory row. With the persistent
+layout, `<root>/data` is itself the data directory and has mode `0700` in both
+flows.
 
 Only the root-to-`nobody` path reassigns directory ownership. Its installation
 walk reassigns ownership of installation descendants on every run. The walk
@@ -1054,9 +1058,12 @@ descendants. The installation ownership walk can still reach an explicit data
 path: if `PG_DATA_DIR` is at or below `PG_RUNTIME_DIR`, it reassigns ownership
 of that directory and its descendants; if `PG_RUNTIME_DIR` is below
 `PG_DATA_DIR`, it reassigns ownership of the nested installation subtree. Other
-explicit data descendants keep their existing ownership and modes, and must
-already allow `nobody` to access the files PostgreSQL needs. Otherwise, setup
-or lifecycle operations can fail.
+explicit data descendants keep their existing ownership and modes. The root
+path's default-derived parent handoff is the remaining exception: when
+`PG_EMBED_ROOT` is inside `PG_DATA_DIR`, the default installation path's
+immediate parent is that root, which the handoff gives to `nobody` with mode
+`0755`. Explicit data descendants must already allow `nobody` to access the
+files PostgreSQL needs. Otherwise, setup or lifecycle operations can fail.
 
 The mode rows assume that `PG_DATA_DIR` is separate from the installation and
 its `cache` and `run` children. If a path serves more than one target, the
