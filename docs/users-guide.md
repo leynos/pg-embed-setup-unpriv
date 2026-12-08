@@ -1077,12 +1077,12 @@ default-parent handoff. Explicit data descendants must already allow `nobody`
 to access the files PostgreSQL needs. Otherwise, setup or lifecycle operations
 can fail.
 
-The mode rows assume that `PG_DATA_DIR` is separate from the installation and
-its `cache` and `run` children. If a path serves more than one target, the
-later mode update wins. For example, if `PG_DATA_DIR` is
-`PG_RUNTIME_DIR/cache`, the cache setup runs after the data setup and leaves
-that path at `0755`, which does not meet PostgreSQL's private data-directory
-requirement. Keep the data directory separate from `cache`.
+The mode rows assume that the data directory is separate from the installation
+and its `cache` and `run` children. If a path serves more than one target, the
+later mode update wins. For example, if the data directory is the installation's
+`cache` child, the cache setup runs after the data setup and leaves that path
+at `0755`, which does not meet PostgreSQL's private data-directory requirement.
+Keep the data directory separate from `cache`.
 
 Windows always uses the non-root flow. The helper applies no Unix modes and
 does not set or change ACLs. New directories normally inherit inheritable ACL
