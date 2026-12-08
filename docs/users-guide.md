@@ -194,8 +194,10 @@ cargo binstall pg-embed-setup-unpriv
    not set or change ACLs. New directories normally inherit inheritable ACL
    entries from their parent; if none apply, Windows uses the creator token's
    default DACL. The helper reuses an existing data directory when it contains
-   a completed cluster; otherwise, it recovers an invalid directory if needed
-   and initializes the cluster with the provided credentials via `initdb`. The
+   a completed cluster; otherwise, it initializes the cluster with the provided
+   credentials via `initdb`. The root-to-`nobody` worker path also removes an
+   invalid data directory before initializing, while a non-root run with an
+   invalid non-empty directory fails and leaves it for manual cleanup. The
    PostgreSQL server is **not** started — the installation is left ready for
    subsequent use by `TestCluster` or other tools. Invocations that begin as
    `root` prepare directories for `nobody` before the worker drops privileges
