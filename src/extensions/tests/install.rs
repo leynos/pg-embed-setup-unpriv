@@ -3,7 +3,9 @@
 use std::path::Path;
 
 use camino::Utf8PathBuf;
-use color_eyre::eyre::{Result, ensure};
+use color_eyre::eyre::Result;
+#[cfg(unix)]
+use color_eyre::eyre::ensure;
 use proptest::prelude::*;
 use rstest::rstest;
 #[cfg(unix)]
