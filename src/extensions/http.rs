@@ -132,16 +132,17 @@ pub(super) fn http_get(
     cap: u64,
     writer: &mut dyn io::Write,
 ) -> Result<u64, Report> {
-    let (result, outcome, attempts) = attempt_get(url, cap, writer);
+    let (result, outcome, attempts) = http_get_with_outcome(url, cap, writer);
     metrics::record_download(outcome, target, attempts);
     result
 }
 
-/// Performs the GET and reports how it ended, for the metric.
+/// Performs the GET and reports how it ended, without recording.
 ///
-/// The result is returned unchanged; only the outcome and attempt count are
-/// added for the recording site.
-fn attempt_get(
+/// For a caller that holds a lock across the request: it can carry the
+/// outcome out of the locked scope and record it once the guard has dropped,
+/// so a recorder that re-enters the same operation cannot deadlock.
+pub(super) fn http_get_with_outcome(
     url: &str,
     cap: u64,
     writer: &mut dyn io::Write,

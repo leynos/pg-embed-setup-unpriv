@@ -29,7 +29,7 @@ use crate::{
     observability::{Metric, MetricsRecorder, install_metrics_recorder},
 };
 
-/// A recorder that re-enters acquisition for the same key once.
+/// A recorder that re-enters acquisition once, triggered by a download metric.
 struct ReentrantAcquire {
     thread: ThreadId,
     cache: Utf8PathBuf,
@@ -43,7 +43,7 @@ impl MetricsRecorder for ReentrantAcquire {
         if std::thread::current().id() != self.thread {
             return;
         }
-        if !matches!(metric, Metric::ExtensionCache(_)) {
+        if !matches!(metric, Metric::ExtensionDownload(_)) {
             return;
         }
         if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
@@ -53,11 +53,11 @@ impl MetricsRecorder for ReentrantAcquire {
     }
 }
 
-/// A recorder that re-enters acquisition for the key it is told about must not
+/// A recorder that re-enters acquisition from a download metric must not
 /// deadlock on the cache lock held by the outer acquisition.
 #[rstest]
 #[serial(metrics_recorder)]
-fn a_reentrant_recorder_does_not_deadlock_acquisition() -> Result<()> {
+fn a_reentrant_recorder_does_not_deadlock_on_a_download_metric() -> Result<()> {
     let bytes = fixture_archive()?;
     let url = serve_once(bytes)?;
     let case = cache_case(&url)?;
