@@ -25,7 +25,7 @@ use crate::{
 ///
 /// Kept separate from [`record_cache_label`] so a caller can capture the label
 /// while it holds the cache lock and deliver it after releasing the lock.
-pub(super) fn cache_state_label(state: &CachedState) -> ExtensionCacheStateMetric {
+pub(super) const fn cache_state_label(state: &CachedState) -> ExtensionCacheStateMetric {
     match state {
         CachedState::Missing => ExtensionCacheStateMetric::Missing,
         CachedState::Valid => ExtensionCacheStateMetric::Valid,
