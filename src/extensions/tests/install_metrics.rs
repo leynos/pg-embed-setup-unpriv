@@ -108,10 +108,17 @@ fn a_changed_file_is_written_and_identical_files_are_reused(
     #[from(metrics_capture)] capture: MetricsCapture,
 ) {
     let prepared = prepared(&fixture_entries()).expect("fixture");
-    write_file(&prepared.install_dir, "lib/fixture.so", b"old contents").expect("seed");
-    install(&prepared).expect("install");
+    install(&prepared).expect("first install");
     assert_eq!(
         file_outcomes(&capture.drain()),
+        vec![ExtensionFileOutcomeMetric::Written; 3],
+        "the first install writes every file"
+    );
+    write_file(&prepared.install_dir, "lib/fixture.so", b"old contents").expect("seed");
+    let second = metrics_capture();
+    install(&prepared).expect("second install");
+    assert_eq!(
+        file_outcomes(&second.drain()),
         vec![
             ExtensionFileOutcomeMetric::Written,
             ExtensionFileOutcomeMetric::Reused,
