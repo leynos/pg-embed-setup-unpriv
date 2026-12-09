@@ -30,9 +30,9 @@ pub(super) fn ordering_hook(install_root: &Utf8Path) -> Result<OrderingHook> {
 }
 
 /// Builds an ordering hook, running `on_setup` after the tree is created.
-fn hook_recording_start<F>(install_root: &Utf8Path, mut on_setup: F) -> Result<OrderingHook>
+fn hook_recording_start<F>(install_root: &Utf8Path, on_setup: F) -> Result<OrderingHook>
 where
-    F: FnMut(&Utf8Path) -> Result<()> + Send + Sync + 'static,
+    F: Fn(&Utf8Path) -> Result<()> + Send + Sync + 'static,
 {
     let operations = Arc::new(Mutex::new(Vec::new()));
     let recorded = Arc::clone(&operations);
