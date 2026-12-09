@@ -26,6 +26,14 @@ pub(super) struct OrderingHook {
 }
 
 pub(super) fn ordering_hook(install_root: &Utf8Path) -> Result<OrderingHook> {
+    hook_recording_start(install_root, |_| Ok(()))
+}
+
+/// Builds an ordering hook, running `on_setup` after the tree is created.
+fn hook_recording_start<F>(install_root: &Utf8Path, mut on_setup: F) -> Result<OrderingHook>
+where
+    F: FnMut(&Utf8Path) -> Result<()> + Send + 'static,
+{
     let operations = Arc::new(Mutex::new(Vec::new()));
     let recorded = Arc::clone(&operations);
     let versioned = install_root.join(TEST_POSTGRES_VERSION);
@@ -36,6 +44,7 @@ pub(super) fn ordering_hook(install_root: &Utf8Path) -> Result<OrderingHook> {
                     fs::create_dir_all(versioned.join(sub).as_std_path())
                         .map_err(|err| eyre!("create {sub}: {err}"))?;
                 }
+                on_setup(&versioned)?;
                 "setup".to_owned()
             }
             crate::cluster::WorkerOperation::Start => {
@@ -55,6 +64,15 @@ pub(super) fn ordering_hook(install_root: &Utf8Path) -> Result<OrderingHook> {
     Ok(OrderingHook {
         operations,
         _hook_guard: hook_guard,
+    })
+}
+
+/// A hook whose Setup stages a `bin/postgres` the runtime preflight rejects.
+#[cfg(target_os = "linux")]
+fn preflight_failing_hook(install_root: &Utf8Path) -> Result<OrderingHook> {
+    hook_recording_start(install_root, |versioned| {
+        fs::write(versioned.join("bin/postgres").as_std_path(), b"not an ELF")
+            .map_err(|err| eyre!("write fake postgres: {err}"))
     })
 }
 /// Writes a probe archive into an extension cache plus a manifest, and returns
@@ -156,6 +174,15 @@ pub(super) fn lifecycle_case(
     build: fn(&RootSetupPaths) -> Result<TestBootstrapSettings>,
 ) -> Result<LifecycleCase> {
     let hook = ordering_hook(&paths.install_dir)?;
+    lifecycle_case_with(paths, hook, build)
+}
+
+/// Stages a case around an already-built hook.
+fn lifecycle_case_with(
+    paths: &RootSetupPaths,
+    hook: OrderingHook,
+    build: fn(&RootSetupPaths) -> Result<TestBootstrapSettings>,
+) -> Result<LifecycleCase> {
     let bootstrap = build(paths)?;
     let env_vars = bootstrap.environment.to_env();
     let cache_config = BinaryCacheConfig::with_dir(paths.cache_dir.clone());
@@ -168,6 +195,18 @@ pub(super) fn lifecycle_case(
         runtime,
     })
 }
+
+/// Like [`lifecycle_case`], with a hook whose Setup stages a `postgres` the
+/// runtime preflight refuses.
+#[cfg(target_os = "linux")]
+pub(super) fn preflight_failing_case(
+    paths: &RootSetupPaths,
+    build: fn(&RootSetupPaths) -> Result<TestBootstrapSettings>,
+) -> Result<LifecycleCase> {
+    let hook = preflight_failing_hook(&paths.install_dir)?;
+    lifecycle_case_with(paths, hook, build)
+}
+
 /// A request whose manifest cannot be parsed.
 ///
 /// The hook fails at the first step, before it touches the cache or the

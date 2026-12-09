@@ -39,12 +39,14 @@ pub(super) fn run_post_setup(
     post: PostSetup<'_>,
 ) -> BootstrapResult<()> {
     installation::refresh_worker_installation_dir(bootstrap);
-    check_staged_executables(bootstrap)?;
-    populate_cache_on_miss(post, bootstrap);
     if bootstrap.extensions.is_none() {
+        check_staged_executables(bootstrap)?;
+        populate_cache_on_miss(post, bootstrap);
         return Ok(());
     }
     let result = (|| {
+        check_staged_executables(bootstrap)?;
+        populate_cache_on_miss(post, bootstrap);
         let Some((request, install_dir)) = extension_target(bootstrap)? else {
             return Ok(());
         };
@@ -62,12 +64,14 @@ pub(super) async fn run_post_setup_async(
     post: PostSetup<'_>,
 ) -> BootstrapResult<()> {
     installation::refresh_worker_installation_dir(bootstrap);
-    check_staged_executables_async(bootstrap).await?;
-    populate_cache_on_miss(post, bootstrap);
     if bootstrap.extensions.is_none() {
+        check_staged_executables_async(bootstrap).await?;
+        populate_cache_on_miss(post, bootstrap);
         return Ok(());
     }
     let result = async {
+        check_staged_executables_async(bootstrap).await?;
+        populate_cache_on_miss(post, bootstrap);
         let Some((request, install_dir)) = extension_target(bootstrap)? else {
             return Ok(());
         };

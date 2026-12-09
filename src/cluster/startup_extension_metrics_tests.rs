@@ -6,6 +6,8 @@ use color_eyre::eyre::{Result, ensure, eyre};
 use rstest::rstest;
 use serial_test::serial;
 
+#[cfg(target_os = "linux")]
+use super::extension_fixtures::preflight_failing_case;
 use super::{
     extension_fixtures::{
         failing_bootstrap,
@@ -118,6 +120,60 @@ fn hook_terminal_metrics_record_once(
             "an inert hook records no terminal, got {outcomes:?}"
         );
     }
+    Ok(())
+}
+
+/// A staged executable the preflight cannot check records `OtherFailure`,
+/// rather than leaving the configured hook silent.
+#[cfg(target_os = "linux")]
+#[rstest]
+#[serial(worker_hook)]
+#[serial(metrics_recorder)]
+fn a_preflight_failure_records_other_failure(
+    #[from(root_setup_paths)] root_setup_paths_res: Result<Arc<RootSetupPaths>>,
+    #[from(metrics_capture)] capture: MetricsCapture,
+) -> Result<()> {
+    let paths = root_setup_paths_res?;
+    let staged = preflight_failing_case(&paths, ordering_bootstrap)?;
+    start_postgres(
+        &staged.runtime,
+        staged.bootstrap,
+        &staged.env_vars,
+        &staged.cache_config,
+    )
+    .err()
+    .ok_or_else(|| eyre!("an uncheckable staged executable must fail the hook"))?;
+    ensure!(
+        hook_outcomes(&capture.drain()) == [ExtensionHookOutcomeMetric::OtherFailure],
+        "a preflight failure is recorded as OtherFailure"
+    );
+    Ok(())
+}
+
+/// The asynchronous lifecycle records the same preflight failure.
+#[cfg(all(target_os = "linux", feature = "async-api"))]
+#[rstest]
+#[serial(worker_hook)]
+#[serial(metrics_recorder)]
+fn a_preflight_failure_in_the_async_lifecycle_records_other_failure(
+    #[from(root_setup_paths)] root_setup_paths_res: Result<Arc<RootSetupPaths>>,
+    #[from(metrics_capture)] capture: MetricsCapture,
+) -> Result<()> {
+    let paths = root_setup_paths_res?;
+    let staged = preflight_failing_case(&paths, ordering_bootstrap)?;
+    staged
+        .runtime
+        .block_on(start_postgres_async(
+            staged.bootstrap,
+            &staged.env_vars,
+            &staged.cache_config,
+        ))
+        .err()
+        .ok_or_else(|| eyre!("an uncheckable staged executable must fail the async hook"))?;
+    ensure!(
+        hook_outcomes(&capture.drain()) == [ExtensionHookOutcomeMetric::OtherFailure],
+        "an async preflight failure is recorded as OtherFailure"
+    );
     Ok(())
 }
 
