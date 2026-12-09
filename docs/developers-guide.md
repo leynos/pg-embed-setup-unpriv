@@ -928,9 +928,11 @@ and a profile match before it records `passed`. The other outcomes are `failed`,
 
 ### Triage and reproduction
 
-Each run writes `target/loom-report/summary.json` and `summary.md`, with a log
-per model holding its captured output, the commit, tool versions, the Loom
-version, the effective bounds, durations and failure tails. The workflow
+Each run writes `target/loom-report/summary.json` and `summary.md`. The
+summaries hold the commit, tool versions, the Loom version, the effective
+bounds, each model's outcome and duration, and the failure tails. Each
+per-model log holds only that model's captured standard output and standard
+error; the runner does not copy the summary metadata into it. The workflow
 uploads the directory even when the run fails. The runner clears it before
 anything else, so an earlier success is never published beside a failure, and a
 run refused during discovery writes its own failed summary naming every

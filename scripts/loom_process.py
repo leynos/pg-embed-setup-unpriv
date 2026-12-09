@@ -18,6 +18,7 @@ from __future__ import annotations
 import os
 import signal
 import subprocess
+import tomllib
 import typing as typ
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -244,20 +245,29 @@ def loom_version(lockfile: str) -> str:
     >>> loom_version("")
     'unknown'
     """
-    for block in lockfile.split("[[package]]"):
-        if 'name = "loom"' not in block:
-            continue
-        for line in block.splitlines():
-            if line.startswith("version = "):
-                return line.split('"')[1]
+    try:
+        document = tomllib.loads(lockfile)
+    except tomllib.TOMLDecodeError:
+        return "unknown"
+    packages = document.get("package")
+    if not isinstance(packages, list):
+        return "unknown"
+    for package in packages:
+        if isinstance(package, dict) and package.get("name") == "loom":
+            version = package.get("version")
+            return version if isinstance(version, str) else "unknown"
     return "unknown"
 
 
 def tool_version(
-    runner: Runner, program: str, repo: Path, environment: Mapping[str, str]
+    runner: Runner,
+    program: str,
+    repo: Path,
+    environment: Mapping[str, str],
+    timeout: float = 60.0,
 ) -> str:
     """Return the first line of `program --version`, or `unknown`."""
-    completed = runner([program, "--version"], repo, environment, 60)
+    completed = runner([program, "--version"], repo, environment, timeout)
     first = completed.stdout.strip().splitlines()
     return first[0] if completed.returncode == 0 and first else "unknown"
 
@@ -271,12 +281,15 @@ def commit_under_test(repo: Path, environment: Mapping[str, str]) -> str:
     """Return the commit under test."""
     if sha := environment.get("GITHUB_SHA"):
         return sha
-    # Fixed argv, no shell; `git` resolves through PATH by design.
-    completed = subprocess.run(  # noqa: S603
-        ["git", "rev-parse", "HEAD"],  # noqa: S607
-        cwd=repo,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        # Fixed argv, no shell; `git` resolves through PATH by design.
+        completed = subprocess.run(  # noqa: S603
+            ["git", "rev-parse", "HEAD"],  # noqa: S607
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return "unknown"
     return completed.stdout.strip() or "unknown"

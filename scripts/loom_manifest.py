@@ -224,7 +224,9 @@ def load_manifest(path: Path) -> Manifest:
     """
     try:
         text = path.read_text(encoding="utf-8")
-    except OSError as err:
+    except (OSError, UnicodeError) as err:
+        # A file that is not UTF-8 raises UnicodeDecodeError, which is not an
+        # OSError; without this it would escape before any summary is written.
         raise DiscoveryError(f"cannot read {path}: {err}") from err
     return parse_manifest(text, str(path))
 

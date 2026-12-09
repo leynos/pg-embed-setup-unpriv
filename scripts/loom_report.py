@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import json
 import typing as typ
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -203,12 +203,25 @@ def parse_marker(line: str) -> dict[str, str] | None:
         if word not in (START_MARKER, COMPLETE_MARKER):
             continue
         fields = {"kind": "start" if word == START_MARKER else "complete"}
-        for token in words[index + 1 :]:
-            key, separator, value = token.partition("=")
-            if separator:
-                fields[key] = value
+        fields.update(_fields_from_tokens(words[index + 1 :]))
         return fields
     return None
+
+
+def _fields_from_tokens(tokens: Sequence[str]) -> dict[str, str]:
+    """Return the `key=value` fields among `tokens`.
+
+    Examples
+    --------
+    >>> _fields_from_tokens(["profile=pr", "junk", "test=a::b"])["profile"]
+    'pr'
+    """
+    fields: dict[str, str] = {}
+    for token in tokens:
+        key, separator, value = token.partition("=")
+        if separator:
+            fields[key] = value
+    return fields
 
 
 def settings_from_marker(fields: Mapping[str, str]) -> EffectiveSettings:

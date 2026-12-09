@@ -134,6 +134,8 @@ class FakeAnswers:
     build_returncode: int = 0
     #: Fake time each model consumes; the clock advances by this much.
     delay_seconds: float = 0.0
+    #: Fake time the build consumes; the clock advances by this much.
+    build_delay_seconds: float = 0.0
 
 
 class FakeRunner:
@@ -172,6 +174,8 @@ class FakeRunner:
         if command[0] == "rustc":
             return Completed(0, "rustc 1.0.0\n", "")
         if command[0] == "cargo":
+            if self.clock is not None:
+                self.clock.advance(self.answers.build_delay_seconds)
             artefact = {
                 "reason": "compiler-artifact",
                 "target": {
@@ -190,7 +194,8 @@ class FakeRunner:
         name = command[1]
         if self.clock is not None:
             self.clock.advance(self.answers.delay_seconds)
-        return self.outputs.get(name, Completed(0, passing_output(name), ""))
+        profile = environment.get("PG_EMBED_LOOM_PROFILE", "pr")
+        return self.outputs.get(name, Completed(0, passing_output(name, profile), ""))
 
     def model_calls(self) -> list[list[str]]:
         """Return the commands that ran a model, not the listing."""
@@ -208,9 +213,13 @@ def run(
     profile: str = "pr",
     environment: typ.Mapping[str, str] | None = None,
     budgets: typ.Mapping[str, int] | None = None,
+    clock: typ.Callable[[], float] | None = None,
 ) -> typ.Any:
     """Run the inventory in `tmp_path` and return the report."""
     (tmp_path / "Cargo.lock").write_text('[[package]]\nname = "loom"\nversion = "0.7.2"\n')
+    arguments: dict[str, typ.Any] = {}
+    if clock is not None:
+        arguments["clock"] = clock
     return loom_runner.run_loom(
         tmp_path,
         profile,
@@ -219,6 +228,7 @@ def run(
         "cargo",
         runner,
         {"GITHUB_SHA": "abc123", **(environment or {})},
+        **arguments,
     )
 
 

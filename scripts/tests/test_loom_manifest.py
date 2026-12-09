@@ -156,3 +156,12 @@ def test_load_manifest_reports_a_missing_file(tmp_path: Path) -> None:
     """An unreadable manifest is a discovery error, not a traceback."""
     with pytest.raises(DiscoveryError, match="cannot read"):
         load_manifest(tmp_path / "missing.toml")
+
+
+def test_load_manifest_rejects_a_file_that_is_not_utf8(tmp_path: Path) -> None:
+    """A decode failure must not escape before a failure summary is written."""
+    path = tmp_path / "loom-models.toml"
+    path.write_bytes(b"\xff\xfe\x00\x00")
+
+    with pytest.raises(DiscoveryError, match="cannot read"):
+        load_manifest(path)

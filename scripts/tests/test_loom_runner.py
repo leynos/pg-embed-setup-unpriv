@@ -9,6 +9,7 @@ every outcome without compiling anything.
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -20,7 +21,6 @@ sys.path.insert(0, str(SCRIPTS))
 
 # The scripts are not a package: they are importable only after the path
 # insertion above, so these imports cannot precede it.
-import loom_execution  # noqa: E402
 import loom_runner  # noqa: E402
 from loom_discovery import DiscoveryError  # noqa: E402
 from loom_execution import BUDGET_EXHAUSTED  # noqa: E402
@@ -84,8 +84,14 @@ def test_applies_the_profile_overlay_to_every_model(tmp_path: Path) -> None:
     """Every model sees the selected profile and the caller's environment."""
     runner = FakeRunner()
 
-    run(tmp_path, runner, profile="scheduled", environment={"RUSTFLAGS": "-Zthreads=8"})
+    report = run(
+        tmp_path,
+        runner,
+        profile="scheduled",
+        environment={"RUSTFLAGS": "-Zthreads=8"},
+    )
 
+    assert report.is_success(), "a scheduled run must record every model as passed"
     model_environments = [
         environment
         for command, environment, _ in runner.calls
@@ -110,8 +116,9 @@ def test_applies_the_profile_deadline_to_every_model(tmp_path: Path) -> None:
     """The manifest's per-profile timeout is the model deadline."""
     runner = FakeRunner()
 
-    run(tmp_path, runner, profile="scheduled")
+    report = run(tmp_path, runner, profile="scheduled")
 
+    assert report.is_success(), "a scheduled run must record every model as passed"
     deadlines = [
         timeout
         for command, _, timeout in runner.calls
@@ -122,16 +129,12 @@ def test_applies_the_profile_deadline_to_every_model(tmp_path: Path) -> None:
     )
 
 
-def test_bounds_the_build_by_the_remaining_run_budget(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_bounds_the_build_by_the_remaining_run_budget(tmp_path: Path) -> None:
     """A hung build is killed at the run budget, not at the step ceiling."""
     clock = FakeClock()
-    monkeypatch.setattr(loom_runner, "time", clock)
-    monkeypatch.setattr(loom_execution, "time", clock)
     runner = FakeRunner()
 
-    run(tmp_path, runner, budgets={"pr": 90})
+    run(tmp_path, runner, budgets={"pr": 90}, clock=clock.monotonic)
 
     build = next(
         timeout
@@ -141,16 +144,55 @@ def test_bounds_the_build_by_the_remaining_run_budget(
     assert build == 90.0, "the build must be capped at the remaining budget"
 
 
-def test_caps_each_model_deadline_to_the_remaining_budget(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_caps_discovery_and_version_queries_by_the_remaining_budget(
+    tmp_path: Path,
 ) -> None:
+    """Every child started after the build is capped by what the build left."""
+    clock = FakeClock()
+    runner = FakeRunner(
+        answers=FakeAnswers(build_delay_seconds=4.0), clock=clock
+    )
+
+    run(tmp_path, runner, budgets={"pr": 10}, clock=clock.monotonic)
+
+    listing = next(
+        timeout
+        for command, _, timeout in runner.calls
+        if "--list" in command
+    )
+    assert listing == 6.0, "discovery must be capped by the remaining budget"
+    versions = [
+        timeout
+        for command, _, timeout in runner.calls
+        if "--version" in command
+    ]
+    assert versions and all(timeout <= 60.0 for timeout in versions), (
+        "version queries must stay within the remaining budget"
+    )
+
+
+def test_refuses_the_next_stage_once_the_build_spent_the_budget(
+    tmp_path: Path,
+) -> None:
+    """A build that uses the whole budget writes a failure summary."""
+    clock = FakeClock()
+    runner = FakeRunner(
+        answers=FakeAnswers(build_delay_seconds=10.0), clock=clock
+    )
+
+    with pytest.raises(DiscoveryError, match="budget was exhausted before"):
+        run(tmp_path, runner, budgets={"pr": 10}, clock=clock.monotonic)
+
+    document = json.loads((tmp_path / "report" / "summary.json").read_text())
+    assert document["success"] is False, "a refused stage must not publish a success"
+
+
+def test_caps_each_model_deadline_to_the_remaining_budget(tmp_path: Path) -> None:
     """A small whole-run budget shortens the deadline of a later model."""
     clock = FakeClock()
-    monkeypatch.setattr(loom_runner, "time", clock)
-    monkeypatch.setattr(loom_execution, "time", clock)
     runner = FakeRunner(answers=FakeAnswers(delay_seconds=1.5), clock=clock)
 
-    run(tmp_path, runner, budgets={"pr": 2})
+    run(tmp_path, runner, budgets={"pr": 2}, clock=clock.monotonic)
 
     deadlines = [
         timeout
@@ -163,16 +205,12 @@ def test_caps_each_model_deadline_to_the_remaining_budget(
     )
 
 
-def test_stops_starting_models_once_the_run_budget_is_spent(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_stops_starting_models_once_the_run_budget_is_spent(tmp_path: Path) -> None:
     """A spent budget records the rest as timeout and still writes a summary."""
     clock = FakeClock()
-    monkeypatch.setattr(loom_runner, "time", clock)
-    monkeypatch.setattr(loom_execution, "time", clock)
     runner = FakeRunner(answers=FakeAnswers(delay_seconds=1.2), clock=clock)
 
-    report = run(tmp_path, runner, budgets={"pr": 1})
+    report = run(tmp_path, runner, budgets={"pr": 1}, clock=clock.monotonic)
     loom_runner.write_summary(report, tmp_path / "report", {})
 
     assert len(runner.model_calls()) == 1, "no model may start after the budget"

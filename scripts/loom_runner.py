@@ -41,7 +41,8 @@ import shutil
 import sys
 import time
 import typing as typ
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
 
@@ -60,6 +61,7 @@ from loom_manifest import (
     validate_inventory,
 )
 from loom_process import (
+    Completed,
     Runner,
     build_command,
     build_environment,
@@ -77,7 +79,12 @@ from loom_report import (
     render_markdown,
     write_summary,
 )
-from loom_run import initial_facts, reproduction, write_failure_summary
+from loom_run import (
+    RunFacts,
+    initial_facts,
+    reproduction,
+    write_failure_summary,
+)
 
 #: The default report directory, uploaded by the workflow.
 DEFAULT_OUTPUT_DIR: typ.Final = Path("target/loom-report")
@@ -111,6 +118,7 @@ def run_loom(
     cargo: str,
     runner: Runner = run_process,
     environment: Mapping[str, str] | None = None,
+    clock: Callable[[], float] = time.monotonic,
 ) -> Report:
     """Build, discover, validate and run every model, returning the report.
 
@@ -132,6 +140,8 @@ def run_loom(
         The process seam; the tests replace it with a fake.
     environment : Mapping[str, str] | None
         The inherited environment, or `None` to use `os.environ`.
+    clock : Callable[[], float]
+        The monotonic reading every deadline and duration uses.
 
     Returns
     -------
@@ -150,8 +160,123 @@ def run_loom(
     inherited = dict(os.environ if environment is None else environment)
     _reset_report(output_dir)
     return _execute_loom(
-        repo, profile, manifest_path, output_dir, cargo, runner, inherited
+        repo,
+        profile,
+        manifest_path,
+        output_dir,
+        cargo,
+        runner,
+        inherited,
+        clock,
     )
+
+
+@dataclass(frozen=True)
+class _Stage:
+    """The inputs every stage of a run shares."""
+
+    facts: RunFacts
+    runner: Runner
+    repo: Path
+    environment: Mapping[str, str]
+    deadline: float
+    clock: Callable[[], float]
+
+
+def _remaining(stage: _Stage, name: str) -> float:
+    """Return the remaining whole-run budget, refusing a stage when spent."""
+    remaining = stage.deadline - stage.clock()
+    if remaining <= 0:
+        raise DiscoveryError(f"the whole-run budget was exhausted before {name}")
+    return remaining
+
+
+def _build(stage: _Stage, cargo: str) -> Completed:
+    """Build the test binary, recording how long the build took."""
+    budget = _remaining(stage, "the build")
+    started = stage.clock()
+    build = stage.runner(
+        build_command(cargo),
+        stage.repo,
+        build_environment(stage.environment),
+        budget,
+    )
+    stage.facts.build_seconds = stage.clock() - started
+    (stage.facts.output_dir / "build.log").write_text(
+        build.stdout + build.stderr, encoding="utf-8"
+    )
+    return build
+
+
+def _record_tool_versions(stage: _Stage, cargo: str) -> None:
+    """Record each tool version as soon as the run observes it."""
+    lockfile = (stage.repo / "Cargo.lock").read_text(encoding="utf-8")
+    stage.facts.tool_versions["loom"] = loom_version(lockfile)
+    for key, program in (("cargo", cargo), ("rustc", "rustc")):
+        budget = _remaining(stage, f"the {key} version was read")
+        stage.facts.tool_versions[key] = tool_version(
+            stage.runner,
+            program,
+            stage.repo,
+            stage.environment,
+            min(budget, 60.0),
+        )
+
+
+def _discover(
+    stage: _Stage, build: Completed, manifest: Manifest, profile: str
+) -> Path:
+    """Return the test executable after validating its ignored-test inventory."""
+    if build.returncode != 0:
+        raise DiscoveryError(
+            "the Loom test binary failed to build; see "
+            f"{stage.facts.output_dir / 'build.log'}"
+        )
+    executable = select_test_executable(parse_cargo_messages(build.stdout))
+    budget = _remaining(stage, "discovery")
+    listing = stage.runner(
+        [str(executable), "--list", "--ignored"],
+        stage.repo,
+        stage.environment,
+        min(budget, 120.0),
+    )
+    if listing.returncode != 0:
+        raise DiscoveryError("the test binary could not list its ignored tests")
+    validate_inventory(manifest, parse_listing(listing.stdout), profile)
+    return executable
+
+
+def _run_models(
+    stage: _Stage, manifest: Manifest, executable: Path, profile: str
+) -> tuple[ModelResult, ...]:
+    """Run each model, recording its result and bounds as it finishes."""
+    logs = stage.facts.output_dir / "logs"
+    model_environment_ = model_environment(stage.environment, profile)
+    ceiling = float(manifest.timeouts[profile])
+    results: list[ModelResult] = []
+    for index, model in enumerate(manifest.models):
+        results.append(
+            run_model(
+                model,
+                executable,
+                profile,
+                ceiling,
+                stage.deadline,
+                stage.repo,
+                model_environment_,
+                stage.runner,
+                logs,
+                stage.clock,
+            )
+        )
+        # A later model that cannot start must not erase what the earlier ones
+        # established, so both the results and the bounds they reported are
+        # recorded as each model finishes.
+        stage.facts.models = tuple(results) + stage.facts.models[index + 1 :]
+        stage.facts.settings = settings_from_logs(
+            logs, manifest.models[: index + 1]
+        )
+    return tuple(results)
 
 
 def _execute_loom(
@@ -162,9 +287,9 @@ def _execute_loom(
     cargo: str,
     runner: Runner,
     environment: Mapping[str, str],
+    clock: Callable[[], float],
 ) -> Report:
     """Build, discover and run the inventory, summarising any refusal."""
-    logs = output_dir / "logs"
     facts = initial_facts(
         repo, profile, manifest_path, output_dir, cargo, environment
     )
@@ -177,65 +302,18 @@ def _execute_loom(
         manifest: Manifest = load_manifest(manifest_path)
         if profile not in manifest.timeouts:
             raise DiscoveryError(f"unknown Loom profile {profile!r}")
-        deadline = time.monotonic() + float(manifest.budgets[profile])
-
-        build_started = time.monotonic()
-        # A hung build would otherwise run past the whole-run budget and be
-        # killed by the workflow step before `build.log` was written.
-        build = runner(
-            build_command(cargo),
-            repo,
-            build_environment(environment),
-            max(deadline - build_started, 1.0),
+        stage = _Stage(
+            facts=facts,
+            runner=runner,
+            repo=repo,
+            environment=environment,
+            deadline=clock() + float(manifest.budgets[profile]),
+            clock=clock,
         )
-        facts.build_seconds = time.monotonic() - build_started
-        (output_dir / "build.log").write_text(
-            build.stdout + build.stderr, encoding="utf-8"
-        )
-        lockfile = (repo / "Cargo.lock").read_text(encoding="utf-8")
-        facts.tool_versions = {
-            "cargo": tool_version(runner, cargo, repo, environment),
-            "rustc": tool_version(runner, "rustc", repo, environment),
-            "loom": loom_version(lockfile),
-        }
-        if build.returncode != 0:
-            raise DiscoveryError(
-                f"the Loom test binary failed to build; see "
-                f"{output_dir / 'build.log'}"
-            )
-        executable = select_test_executable(parse_cargo_messages(build.stdout))
-
-        listing = runner(
-            [str(executable), "--list", "--ignored"], repo, environment, 120
-        )
-        if listing.returncode != 0:
-            raise DiscoveryError("the test binary could not list its ignored tests")
-        validate_inventory(manifest, parse_listing(listing.stdout), profile)
-
-        model_environment_ = model_environment(environment, profile)
-        ceiling = float(manifest.timeouts[profile])
-        results: list[ModelResult] = []
-        for index, model in enumerate(manifest.models):
-            results.append(
-                run_model(
-                    model,
-                    executable,
-                    profile,
-                    ceiling,
-                    deadline,
-                    repo,
-                    model_environment_,
-                    runner,
-                    logs,
-                )
-            )
-            # A later model that cannot start must not erase what the earlier
-            # ones established, so both the results and the bounds they
-            # reported are recorded as each model finishes.
-            facts.models = tuple(results) + facts.models[index + 1 :]
-            facts.settings = settings_from_logs(
-                logs, manifest.models[: index + 1]
-            )
+        build = _build(stage, cargo)
+        _record_tool_versions(stage, cargo)
+        executable = _discover(stage, build, manifest, profile)
+        results = _run_models(stage, manifest, executable, profile)
         return Report(
             commit=facts.commit,
             profile=profile,
@@ -243,9 +321,7 @@ def _execute_loom(
             tool_versions=facts.tool_versions,
             build_seconds=facts.build_seconds,
             models=results,
-            reproduction=reproduction(
-                profile, manifest_path, output_dir, cargo
-            ),
+            reproduction=reproduction(profile, manifest_path, output_dir, cargo),
         )
     except DiscoveryError as err:
         write_failure_summary(output_dir, facts, str(err), environment)

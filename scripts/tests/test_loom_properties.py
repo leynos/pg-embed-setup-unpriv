@@ -26,9 +26,10 @@ from loom_report import (  # noqa: E402
     parse_marker,
 )
 
-#: Letters, digits, spaces and `=`, which cannot spell either marker word
-#: (they contain a hyphen), so generated text never contains a marker.
-PLAIN_TEXT = st.text(alphabet="abcdefghijklmnopqrstuvwxyz0123456789 =", max_size=30)
+#: Letters, digits and spaces, which cannot spell either marker word (they
+#: contain a hyphen), so generated text never contains a marker and trailing
+#: text can never form a `key=value` field of its own.
+PLAIN_TEXT = st.text(alphabet="abcdefghijklmnopqrstuvwxyz0123456789 ", max_size=30)
 
 #: A field key the parser may write; `kind` is reserved for the marker type.
 FIELD_KEY = st.from_regex(r"[a-z][a-z_]{0,10}", fullmatch=True).filter(

@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import time
 import typing as typ
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from loom_manifest import Model
@@ -165,25 +165,28 @@ def run_model(
     environment: Mapping[str, str],
     runner: Runner,
     logs: Path,
+    clock: Callable[[], float] = time.monotonic,
 ) -> ModelResult:
     """Run one model within the profile's per-model and whole-run limits.
 
     The per-model ceiling bounds a single model; the aggregate deadline bounds
     the run, so a pathological profile still reaches summary writing before
-    the workflow step ceiling cancels it.
+    the workflow step ceiling cancels it. `clock` is the monotonic reading the
+    deadline and duration use; the tests pass their own so they never replace
+    a module global.
     """
     log = log_name(model.name)
-    remaining = deadline - time.monotonic()
+    remaining = deadline - clock()
     if remaining <= 0:
         return budget_exhausted(model, log, logs)
-    started = time.monotonic()
+    started = clock()
     completed = runner(
         model_command(executable, model.name),
         repo,
         environment,
         min(remaining, ceiling),
     )
-    duration = time.monotonic() - started
+    duration = clock() - started
     output = completed.stdout + completed.stderr
     if not completed.reaped:
         output += (

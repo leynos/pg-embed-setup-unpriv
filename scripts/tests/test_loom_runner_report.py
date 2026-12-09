@@ -148,6 +148,15 @@ def test_a_missing_cargo_still_publishes_a_failed_summary(tmp_path: Path) -> Non
     )
 
 
+def _is_second_model(command: list[str]) -> bool:
+    """Return whether `command` runs the second model, not the build or listing."""
+    return (
+        command[0] == FAKE_EXECUTABLE
+        and "--list" not in command
+        and command[1] == MODELS[1][0]
+    )
+
+
 class _FailingSecondModel(FakeRunner):
     """A seam whose second model cannot start."""
 
@@ -159,11 +168,7 @@ class _FailingSecondModel(FakeRunner):
         timeout: float | None = None,
     ) -> Completed:
         """Fail the second model the way an unstartable process does."""
-        if (
-            command[0] == FAKE_EXECUTABLE
-            and "--list" not in command
-            and command[1] == MODELS[1][0]
-        ):
+        if _is_second_model(command):
             raise OSError(5, "Input/output error")
         return super().__call__(command, cwd, environment, timeout)
 
@@ -203,15 +208,13 @@ class _TickingClock:
         return self.now
 
 
-def test_a_failed_build_publishes_a_failed_summary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_failed_build_publishes_a_failed_summary(tmp_path: Path) -> None:
     """A build failure names the expected models and the build log."""
-    monkeypatch.setattr(loom_runner, "time", _TickingClock())
+    clock = _TickingClock()
     runner = FakeRunner(answers=FakeAnswers(build_returncode=1))
 
     with pytest.raises(DiscoveryError, match="failed to build"):
-        run(tmp_path, runner)
+        run(tmp_path, runner, clock=clock.monotonic)
 
     document = json.loads((tmp_path / "report" / "summary.json").read_text())
     assert document["success"] is False, "a failed build must not publish a success"
