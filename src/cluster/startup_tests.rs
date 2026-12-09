@@ -358,6 +358,12 @@ fn setup_postgres_only_inside_runtime_returns_recoverable_error(
     Ok(())
 }
 
+#[path = "startup_extension_fixtures.rs"]
+mod extension_fixtures;
+
+#[path = "startup_extension_metrics_tests.rs"]
+mod extension_metrics;
+
 #[path = "startup_extension_tests.rs"]
 mod extension_ordering;
 
