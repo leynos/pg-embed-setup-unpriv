@@ -1405,8 +1405,9 @@ assert!("Vector".parse::<ExtensionName>().is_err());
 `ClusterHandle::installed_extensions()` reports what was installed. The hook
 also records cache, download, validation and file counts, plus one terminal
 outcome per configured run; [`docs/extensions.md`](extensions.md#metrics) lists
-the boundaries. The hook matches the running PostgreSQL major and the compile
-target and fails closed when no verified archive exists; it never builds from
+the boundaries. The hook matches the running PostgreSQL major **and minor**
+and the compile target, so an archive built for 17.10 does not match a 17.11
+server; it fails closed when no verified archive exists and never builds from
 source. See [`docs/extensions.md`](extensions.md) for the manifest schema, the
 archive rules and the failure modes.
 
