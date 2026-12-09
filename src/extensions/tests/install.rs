@@ -6,15 +6,19 @@ use camino::Utf8PathBuf;
 use color_eyre::eyre::Result;
 use proptest::prelude::*;
 use rstest::rstest;
+use serial_test::serial;
 
-use super::fixture::{
-    Entry,
-    FIXTURE_FILES,
-    archive_bytes,
-    artifact_for,
-    install_tree,
-    temp_root,
-    write_file,
+use super::{
+    fixture::{
+        Entry,
+        FIXTURE_FILES,
+        archive_bytes,
+        artifact_for,
+        install_tree,
+        temp_root,
+        write_file,
+    },
+    metrics_capture::{MetricsCapture, file_outcomes, metrics_capture},
 };
 use crate::{
     error::BootstrapErrorKind,
@@ -24,6 +28,7 @@ use crate::{
         classify_entry_path,
         install::install_archive,
     },
+    observability::ExtensionFileOutcomeMetric,
 };
 
 /// A scratch tree with an archive written next to it and a matching artefact.
@@ -62,7 +67,7 @@ pub(super) fn install(prepared: &Prepared) -> crate::error::BootstrapResult<Vec<
 }
 
 #[cfg(unix)]
-fn inode(path: &Utf8PathBuf) -> std::io::Result<u64> {
+pub(super) fn inode(path: &Utf8PathBuf) -> std::io::Result<u64> {
     use std::os::unix::fs::MetadataExt;
     Ok(std::fs::metadata(path)?.ino())
 }
@@ -149,14 +154,22 @@ fn install_archive_writes_files_with_modes() {
     }
 }
 
-/// Re-installing an identical archive keeps the files and inodes untouched.
+/// Re-installing an identical archive keeps the files and inodes untouched,
+/// and records every file as reused.
 #[cfg(unix)]
-#[test]
-fn install_archive_is_idempotent() {
+#[rstest]
+#[serial(metrics_recorder)]
+fn install_archive_is_idempotent(capture: MetricsCapture) {
     let prepared = prepared(&fixture_entries()).expect("fixture");
     install(&prepared).expect("first install");
+    assert_eq!(
+        file_outcomes(&capture.drain()),
+        vec![ExtensionFileOutcomeMetric::Written; 3],
+        "the first install writes every file"
+    );
     let module = prepared.install_dir.join("lib/fixture.so");
     let before = inode(&module).expect("inode");
+    let second = metrics_capture();
     let files = install(&prepared).expect("second install");
     assert_eq!(
         before,
@@ -164,6 +177,11 @@ fn install_archive_is_idempotent() {
         "an identical file must not be rewritten"
     );
     assert_eq!(files.len(), 3, "the report still lists every file");
+    assert_eq!(
+        file_outcomes(&second.drain()),
+        vec![ExtensionFileOutcomeMetric::Reused; 3],
+        "the reinstall reuses every file"
+    );
 }
 
 /// A changed file is replaced through a new inode, never truncated in place.

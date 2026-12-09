@@ -20,8 +20,14 @@ use fixtures::{
     failing_bootstrap,
     lifecycle_case,
     lock_is_free,
+    no_extension_bootstrap,
     ordering_bootstrap,
     seed_cache_hit,
+};
+
+use crate::{
+    extensions::tests::metrics_capture::{MetricsCapture, hook_outcomes, metrics_capture},
+    observability::ExtensionHookOutcomeMetric,
 };
 
 fn assert_installed_between_setup_and_start(
@@ -286,6 +292,128 @@ fn setup_only_lifecycle_installs_extensions_after_setup(
     ensure!(
         prepared.installed_extensions.len() == 1,
         "report carried through"
+    );
+    Ok(())
+}
+
+/// A successful configured hook records exactly one terminal outcome.
+#[rstest]
+#[serial(worker_hook)]
+#[serial(metrics_recorder)]
+fn a_successful_configured_hook_records_one_installed_metric(
+    #[from(root_setup_paths)] root_setup_paths_res: Result<Arc<RootSetupPaths>>,
+    capture: MetricsCapture,
+) -> Result<()> {
+    let paths = root_setup_paths_res?;
+    let case = lifecycle_case(&paths, ordering_bootstrap)?;
+    start_postgres(
+        &case.runtime,
+        case.bootstrap,
+        &case.env_vars,
+        &case.cache_config,
+    )?;
+    ensure!(
+        hook_outcomes(&capture.drain()) == [ExtensionHookOutcomeMetric::Installed],
+        "a configured hook records exactly one terminal outcome"
+    );
+    Ok(())
+}
+
+/// A failing synchronous hook records the kind that ended it, once.
+#[rstest]
+#[serial(worker_hook)]
+#[serial(metrics_recorder)]
+fn a_failing_hook_records_one_manifest_invalid_metric(
+    #[from(root_setup_paths)] root_setup_paths_res: Result<Arc<RootSetupPaths>>,
+    capture: MetricsCapture,
+) -> Result<()> {
+    let paths = root_setup_paths_res?;
+    let case = lifecycle_case(&paths, failing_bootstrap)?;
+    start_postgres(
+        &case.runtime,
+        case.bootstrap,
+        &case.env_vars,
+        &case.cache_config,
+    )
+    .err()
+    .ok_or_else(|| eyre!("a broken manifest must fail the hook"))?;
+    ensure!(
+        hook_outcomes(&capture.drain()) == [ExtensionHookOutcomeMetric::ManifestInvalid],
+        "the hook records the kind that ended it"
+    );
+    Ok(())
+}
+
+/// The setup-only lifecycle records the same terminal outcome.
+#[rstest]
+#[serial(worker_hook)]
+#[serial(metrics_recorder)]
+fn a_failing_setup_only_hook_records_one_manifest_invalid_metric(
+    #[from(root_setup_paths)] root_setup_paths_res: Result<Arc<RootSetupPaths>>,
+    capture: MetricsCapture,
+) -> Result<()> {
+    let paths = root_setup_paths_res?;
+    let case = lifecycle_case(&paths, failing_bootstrap)?;
+    setup_lifecycle(
+        &case.runtime,
+        case.bootstrap,
+        &case.env_vars,
+        &case.cache_config,
+    )
+    .err()
+    .ok_or_else(|| eyre!("a broken manifest must fail the setup-only hook"))?;
+    ensure!(
+        hook_outcomes(&capture.drain()) == [ExtensionHookOutcomeMetric::ManifestInvalid],
+        "the setup-only hook records the kind that ended it"
+    );
+    Ok(())
+}
+
+/// The asynchronous lifecycle records the same terminal outcome.
+#[cfg(feature = "async-api")]
+#[rstest]
+#[serial(worker_hook)]
+#[serial(metrics_recorder)]
+fn a_failing_async_hook_records_one_manifest_invalid_metric(
+    #[from(root_setup_paths)] root_setup_paths_res: Result<Arc<RootSetupPaths>>,
+    capture: MetricsCapture,
+) -> Result<()> {
+    let paths = root_setup_paths_res?;
+    let case = lifecycle_case(&paths, failing_bootstrap)?;
+    case.runtime
+        .block_on(start_postgres_async(
+            case.bootstrap,
+            &case.env_vars,
+            &case.cache_config,
+        ))
+        .err()
+        .ok_or_else(|| eyre!("a broken manifest must fail the async hook"))?;
+    ensure!(
+        hook_outcomes(&capture.drain()) == [ExtensionHookOutcomeMetric::ManifestInvalid],
+        "the async hook records the kind that ended it"
+    );
+    Ok(())
+}
+
+/// A hook with nothing declared records no terminal outcome at all.
+#[rstest]
+#[serial(worker_hook)]
+#[serial(metrics_recorder)]
+fn a_hook_without_extensions_records_no_hook_metric(
+    #[from(root_setup_paths)] root_setup_paths_res: Result<Arc<RootSetupPaths>>,
+    capture: MetricsCapture,
+) -> Result<()> {
+    let paths = root_setup_paths_res?;
+    let case = lifecycle_case(&paths, no_extension_bootstrap)?;
+    start_postgres(
+        &case.runtime,
+        case.bootstrap,
+        &case.env_vars,
+        &case.cache_config,
+    )?;
+    ensure!(
+        hook_outcomes(&capture.drain()).is_empty(),
+        "an inert hook records no terminal outcome"
     );
     Ok(())
 }

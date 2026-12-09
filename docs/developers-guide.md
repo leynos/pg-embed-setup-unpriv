@@ -1221,6 +1221,26 @@ recorded metric. They carry `#[serial(metrics_recorder)]`, because the recorder
 is process-wide and two tests installing concurrently would collect each
 other's counts.
 
+The extension hook uses the same seam for five more counts.
+`src/observability/extension.rs` holds their types: the hook terminal, the
+cache-entry state, one bounded download with its target and attempt count, the
+archive-validation outcome, and each file's written-or-reused outcome.
+`src/extensions/metrics.rs` maps outcomes the pipeline already computes onto
+those labels, and is the only place an extension recording site calls
+`observability::record`. The hook terminal is recorded once by a helper in
+`cluster/extension_hook.rs`, and only when the bootstrap declared extensions;
+recording it inside the install pipeline would count a direct
+`install_extensions` call as a hook run and double-count the hook case.
+
+The extension metric tests use a thread-scoped capture in
+`src/extensions/tests/metrics_capture.rs`. The recorder is process-wide, so it
+keeps only the extension variants recorded on the installing thread and drops
+everything else. That lets the extension tests and the hook tests share the
+seam without seeing each other's counts or the password and orphan-watcher
+outcomes; every test using it carries `#[serial(metrics_recorder)]`. The
+behavioural binary serializes its scenarios on the same key, because one
+scenario installs a recorder while the others install extensions.
+
 ### The end-to-end test
 
 `tests/password_reuse_e2e.rs` is the only test that proves the adopted password
@@ -1278,12 +1298,21 @@ the embedded tree between `Setup` and `Start`. Its user-facing contract is in
   policy all consult; describing the download as HTTPS-only sends a reader
   looking for a second policy that does not exist. A cache entry is classified
   without following symlinks, so a link whose target hashes correctly is
-  cleared rather than reused.
+  cleared rather than reused. Each acquisition records its cache state through
+  `metrics`, after classification and before any cleanup or download.
 - `install.rs`: the archive is read into memory, re-hashed against the
   manifest digest, validated in full (`classify_entry_path`, the manifest
   `files` list) and only then written, each file to a temporary sibling that is
   renamed over the destination, with `0o755`/`0o644` modes and a chown to the
-  tree owner.
+  tree owner. Validation returns a crate-private `ArchiveRefusal` carrying the
+  bounded reason, so `install_archive` records exactly one archive outcome and
+  returns the unchanged error.
+- `metrics.rs`: maps each extension outcome onto its label and calls
+  `observability::record`. Recording sites call these wrappers, so a label is
+  derived where the outcome is already known: `acquire` records the cache state,
+  `http_get` records one download (an internal `attempt_get` also returns the
+  outcome and attempt count), `install_archive` records one validation outcome,
+  `write_file` records each file, and the hook records its terminal outcome.
 - `tree.rs` and `write.rs`: the installation tree as one `cap-std` directory
   handle held until the last rename, and the per-file writer that goes through
   it. Before writing, `inspect_destination` reports what is already there as
@@ -1299,7 +1328,9 @@ the embedded tree between `Setup` and `Start`. Its user-facing contract is in
   but the outcomes are kept apart rather than collapsed into "not identical":
   an absent or differing destination is the ordinary course of an install,
   while an unreadable or non-regular one is a repair the operator should be
-  able to see named, and it is logged at debug with its reason.
+  able to see named, and it is logged at debug with its reason. `write_file`
+  records `Written` or `Reused` after the operation succeeds and records
+  nothing on failure.
 - `version.rs`: running-version detection from the versioned directory name,
   then `bin/pg_config --version`.
 - `name.rs` and `digest.rs`: validated newtypes and the `HashingWriter`.
@@ -1315,6 +1346,10 @@ first refreshes the installation directory, then populates the binary cache on
 a miss, then installs. Ordering invariants: the binary cache sees the pristine
 Theseus tree, never extension files; extension files exist before `Start`; the
 CLI setup-only path (`startup_setup_only.rs`) runs the hook without a `Start`.
+The hook checks for a declared request first and returns without recording when
+there is none; otherwise target resolution, lock acquisition and the install
+run in one fallible block per path, whose result passes through one helper that
+records the terminal metric and returns the result unchanged.
 
 ### Compile target
 

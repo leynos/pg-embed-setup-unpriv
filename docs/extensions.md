@@ -126,6 +126,35 @@ lifecycle (synchronous, asynchronous and the CLI's setup-only path).
 Binary-cache population moves to just before the hook, so the shared binary
 cache never contains extension files.
 
+## Metrics
+
+The hook records five bounded counts through `observability::MetricsRecorder`
+alongside its tracing events. Each count is a closed label set, so a consumer
+can forward it without a cardinality problem: no label carries a name, URL,
+path, digest or error message.
+
+Table: Extension metrics and the event each records.
+
+| `Metric` variant    | Value                           | Recorded when                                                                                                                                                                                                                                   |
+| ------------------- | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ExtensionHook`     | `ExtensionHookOutcomeMetric`    | Once when a hook with extensions declared finishes: `Installed`, or the `BootstrapErrorKind::Extension*` that ended it, with `OtherFailure` for any other kind. A hook with nothing declared records nothing.                                   |
+| `ExtensionCache`    | `ExtensionCacheStateMetric`     | Once per acquisition, after the cache entry is classified: `Missing`, `Valid`, `Corrupt` or `Unreadable`. Cache-directory and lock failures record no value.                                                                                    |
+| `ExtensionDownload` | `ExtensionDownloadMetric`       | Once per bounded GET, with an outcome, a target (`Manifest` or `Archive`) and an attempt count. `Completed` means the body copy finished, before any size or digest check; a document later refused for either still counts as `Completed`.     |
+| `ExtensionArchive`  | `ExtensionArchiveOutcomeMetric` | Once per archive validation: the first refusal (`EntryPathRefused`, `FileListMismatch`, `DigestMismatch` or `OtherRefusal`), or `Accepted` when validation completes, before any file is written. A write failure records no second value here. |
+| `ExtensionFile`     | `ExtensionFileOutcomeMetric`    | Once per file that installs: `Written`, or `Reused` when the destination already held identical bytes and only its mode and ownership were repaired. A failed write records nothing.                                                            |
+
+`ExtensionDownloadMetric` exposes its labels through `outcome()`, `target()` and
+`attempts()`. `attempts` is bounded by the retry limit: zero when the URL was
+refused or the client could not be built, otherwise the number of attempts
+actually made (`0..=HTTP_ATTEMPTS`, three at present). Its outcomes are
+`Completed`, `PermanentFailure`, `RetriesExhausted`, `NotSent` and
+`BodyReadFailed`.
+
+Cache, download, validation and file counts are emitted whenever the install
+pipeline runs, including a direct call to `install_extensions` or
+`install_extensions_async`. The hook terminal is emitted only by the lifecycle
+hook, and only when the bootstrap declared extensions.
+
 ## Cache layout
 
 ```plaintext

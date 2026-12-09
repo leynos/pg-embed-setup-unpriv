@@ -205,6 +205,8 @@ pub(super) struct CannedResponse {
     pub(super) headers: Vec<String>,
     /// Response body.
     pub(super) body: Vec<u8>,
+    /// `Content-Length` to advertise; defaults to the body length.
+    pub(super) content_length: Option<u64>,
 }
 
 impl CannedResponse {
@@ -213,6 +215,7 @@ impl CannedResponse {
             status: "200 OK",
             headers: Vec::new(),
             body,
+            content_length: None,
         }
     }
 
@@ -221,6 +224,7 @@ impl CannedResponse {
             status,
             headers: Vec::new(),
             body: Vec::new(),
+            content_length: None,
         }
     }
 
@@ -229,7 +233,23 @@ impl CannedResponse {
             status: "302 Found",
             headers: vec![format!("Location: {location}")],
             body: Vec::new(),
+            content_length: None,
         }
+    }
+
+    /// Advertises `advertised` bytes but sends only `body`, then closes.
+    pub(super) fn truncated(body: Vec<u8>, advertised: u64) -> Self {
+        Self {
+            status: "200 OK",
+            headers: Vec::new(),
+            body,
+            content_length: Some(advertised),
+        }
+    }
+
+    /// Repeats `status` `count` times, for a retried or exhausted sequence.
+    pub(super) fn repeat_status(status: &'static str, count: usize) -> Vec<Self> {
+        (0..count).map(|_| Self::status(status)).collect()
     }
 }
 
@@ -270,10 +290,13 @@ pub(super) fn serve_sequence(responses: Vec<CannedResponse>) -> Result<String> {
                     acc.push_str("\r\n");
                     acc
                 });
+            let content_length = response
+                .content_length
+                .unwrap_or(response.body.len() as u64);
             let head = format!(
-                "HTTP/1.1 {}\r\n{header_lines}Content-Length: {}\r\nConnection: close\r\n\r\n",
-                response.status,
-                response.body.len()
+                "HTTP/1.1 {}\r\n{header_lines}Content-Length: {content_length}\r\nConnection: \
+                 close\r\n\r\n",
+                response.status
             );
             let served = stream
                 .write_all(head.as_bytes())

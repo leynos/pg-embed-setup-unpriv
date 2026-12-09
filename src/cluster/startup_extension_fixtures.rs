@@ -185,6 +185,19 @@ pub(super) fn failing_bootstrap(paths: &RootSetupPaths) -> Result<TestBootstrapS
     extension_bootstrap(paths, failing_request)
 }
 
+/// A root bootstrap that declares no extensions, leaving the hook inert.
+pub(super) fn no_extension_bootstrap(paths: &RootSetupPaths) -> Result<TestBootstrapSettings> {
+    let mut bootstrap = dummy_settings(ExecutionPrivileges::Root);
+    configure_root_bootstrap(
+        &mut bootstrap,
+        &paths.install_dir,
+        &paths.data_dir,
+        &paths.scoped_cache_home,
+    )?;
+    bootstrap.extensions = None;
+    Ok(bootstrap)
+}
+
 /// Whether another handle can take the setup lock in `install_root`.
 pub(super) fn lock_is_free(install_root: &Utf8Path) -> bool {
     use fs4::FileExt;
