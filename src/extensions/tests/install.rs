@@ -6,20 +6,22 @@ use camino::Utf8PathBuf;
 use color_eyre::eyre::Result;
 use proptest::prelude::*;
 use rstest::rstest;
+#[cfg(unix)]
 use serial_test::serial;
 
-use super::{
-    fixture::{
-        Entry,
-        FIXTURE_FILES,
-        archive_bytes,
-        artifact_for,
-        install_tree,
-        temp_root,
-        write_file,
-    },
-    metrics_capture::{MetricsCapture, file_outcomes, metrics_capture},
+use super::fixture::{
+    Entry,
+    FIXTURE_FILES,
+    archive_bytes,
+    artifact_for,
+    install_tree,
+    temp_root,
+    write_file,
 };
+#[cfg(unix)]
+use super::metrics_capture::{MetricsCapture, file_outcomes, metrics_capture};
+#[cfg(unix)]
+use crate::observability::ExtensionFileOutcomeMetric;
 use crate::{
     error::BootstrapErrorKind,
     extensions::{
@@ -28,7 +30,6 @@ use crate::{
         classify_entry_path,
         install::install_archive,
     },
-    observability::ExtensionFileOutcomeMetric,
 };
 
 /// A scratch tree with an archive written next to it and a matching artefact.
