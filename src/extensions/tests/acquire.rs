@@ -16,7 +16,7 @@ use super::{
         unreachable_url,
         write_file,
     },
-    metrics_capture::{MetricsCapture, cache_states, download_metrics},
+    metrics_capture::{MetricsCapture, cache_states, download_metrics, metrics_capture},
 };
 use crate::{
     error::BootstrapErrorKind,
@@ -298,7 +298,7 @@ fn seed_entry(case: &CacheCase, kind: EntryKind) {
 #[case::corrupt(EntryKind::WrongBytes, ExtensionCacheStateMetric::Corrupt)]
 #[case::unreadable(EntryKind::Directory, ExtensionCacheStateMetric::Unreadable)]
 fn acquisition_records_one_cache_state(
-    capture: MetricsCapture,
+    #[from(metrics_capture)] capture: MetricsCapture,
     #[case] kind: EntryKind,
     #[case] expected: ExtensionCacheStateMetric,
 ) {

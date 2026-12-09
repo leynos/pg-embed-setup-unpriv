@@ -30,7 +30,7 @@ use crate::observability::{
 /// Keeps the extension metrics recorded on the installing thread.
 struct ThreadScoped {
     thread: ThreadId,
-    seen: Mutex<Vec<Metric>>,
+    seen: Arc<Mutex<Vec<Metric>>>,
 }
 
 impl MetricsRecorder for ThreadScoped {

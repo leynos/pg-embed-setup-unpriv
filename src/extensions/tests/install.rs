@@ -159,7 +159,7 @@ fn install_archive_writes_files_with_modes() {
 #[cfg(unix)]
 #[rstest]
 #[serial(metrics_recorder)]
-fn install_archive_is_idempotent(capture: MetricsCapture) {
+fn install_archive_is_idempotent(#[from(metrics_capture)] capture: MetricsCapture) {
     let prepared = prepared(&fixture_entries()).expect("fixture");
     install(&prepared).expect("first install");
     assert_eq!(

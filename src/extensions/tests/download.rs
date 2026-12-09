@@ -10,7 +10,7 @@ use serial_test::serial;
 use super::{
     acquire::cache_case,
     fixture::{CannedResponse, fixture_archive, serve_once, serve_sequence},
-    metrics_capture::{MetricsCapture, download_metrics},
+    metrics_capture::{MetricsCapture, download_metrics, metrics_capture},
 };
 use crate::{
     error::BootstrapErrorKind,
@@ -33,7 +33,9 @@ const fn archive_download(
 /// A successful download records `Completed` with one attempt.
 #[rstest]
 #[serial(metrics_recorder)]
-fn a_completed_archive_download_records_one_attempt(capture: MetricsCapture) {
+fn a_completed_archive_download_records_one_attempt(
+    #[from(metrics_capture)] capture: MetricsCapture,
+) {
     let bytes = fixture_archive().expect("fixture");
     let url = serve_once(bytes).expect("server");
     let case = cache_case(&url).expect("fixture");
@@ -53,7 +55,7 @@ fn a_completed_archive_download_records_one_attempt(capture: MetricsCapture) {
 #[case::service_unavailable("503 Service Unavailable")]
 #[case::too_many_requests("429 Too Many Requests")]
 fn a_retried_download_records_completed_with_two_attempts(
-    capture: MetricsCapture,
+    #[from(metrics_capture)] capture: MetricsCapture,
     #[case] status: &'static str,
 ) {
     let bytes = fixture_archive().expect("fixture");
@@ -115,7 +117,7 @@ impl FailedDownload {
 #[case::retries_exhausted(FailedDownload::RetriesExhausted)]
 #[case::permanent(FailedDownload::Permanent)]
 fn a_failed_download_records_its_attempts(
-    capture: MetricsCapture,
+    #[from(metrics_capture)] capture: MetricsCapture,
     #[case] failure: FailedDownload,
 ) {
     let url = serve_sequence(CannedResponse::repeat_status(
@@ -135,7 +137,7 @@ fn a_failed_download_records_its_attempts(
 /// A refused URL sends nothing, so it records zero attempts.
 #[rstest]
 #[serial(metrics_recorder)]
-fn a_refused_url_records_not_sent(capture: MetricsCapture) {
+fn a_refused_url_records_not_sent(#[from(metrics_capture)] capture: MetricsCapture) {
     let case = cache_case("http://example.invalid/fixture.tar.gz").expect("fixture");
     let err = acquire(&case.cache, &case.artifact).expect_err("plain http is refused");
     assert_eq!(err.kind(), BootstrapErrorKind::ExtensionArchiveUnavailable);
@@ -148,7 +150,7 @@ fn a_refused_url_records_not_sent(capture: MetricsCapture) {
 /// A body cut short of its advertised length records the read failure.
 #[rstest]
 #[serial(metrics_recorder)]
-fn a_truncated_body_records_body_read_failed(capture: MetricsCapture) {
+fn a_truncated_body_records_body_read_failed(#[from(metrics_capture)] capture: MetricsCapture) {
     let bytes = fixture_archive().expect("fixture");
     let advertised = bytes.len() as u64 + 4096;
     let url = serve_sequence(vec![CannedResponse::truncated(bytes, advertised)]).expect("server");
@@ -168,7 +170,7 @@ fn a_truncated_body_records_body_read_failed(capture: MetricsCapture) {
 /// target, so a consumer can separate the two kinds of request.
 #[rstest]
 #[serial(metrics_recorder)]
-fn a_manifest_fetch_records_the_manifest_target(capture: MetricsCapture) {
+fn a_manifest_fetch_records_the_manifest_target(#[from(metrics_capture)] capture: MetricsCapture) {
     let url = serve_once(br#"{"schema_version":1}"#.to_vec()).expect("server");
     let bytes = fetch_url(&url).expect("fetched");
     assert!(!bytes.is_empty(), "the manifest body is returned");

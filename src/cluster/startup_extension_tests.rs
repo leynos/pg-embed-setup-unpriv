@@ -376,7 +376,7 @@ fn drive_hook_case(case: HookCase, paths: &RootSetupPaths) -> Result<()> {
 #[case::no_extensions(HookCase::NoExtensions, None)]
 fn hook_terminal_metrics_record_once(
     #[from(root_setup_paths)] root_setup_paths_res: Result<Arc<RootSetupPaths>>,
-    capture: MetricsCapture,
+    #[from(metrics_capture)] capture: MetricsCapture,
     #[case] case: HookCase,
     #[case] expected: Option<ExtensionHookOutcomeMetric>,
 ) -> Result<()> {
@@ -384,9 +384,9 @@ fn hook_terminal_metrics_record_once(
     drive_hook_case(case, &paths)?;
     let outcomes = hook_outcomes(&capture.drain());
     match expected {
-        Some(expected) => ensure!(
-            outcomes == [expected],
-            "expected one {expected:?} terminal, got {outcomes:?}"
+        Some(want) => ensure!(
+            outcomes == [want],
+            "expected one {want:?} terminal, got {outcomes:?}"
         ),
         None => ensure!(
             outcomes.is_empty(),
@@ -403,7 +403,7 @@ fn hook_terminal_metrics_record_once(
 #[serial(metrics_recorder)]
 fn a_failing_async_hook_records_one_manifest_invalid_metric(
     #[from(root_setup_paths)] root_setup_paths_res: Result<Arc<RootSetupPaths>>,
-    capture: MetricsCapture,
+    #[from(metrics_capture)] capture: MetricsCapture,
 ) -> Result<()> {
     let paths = root_setup_paths_res?;
     let case = lifecycle_case(&paths, failing_bootstrap)?;

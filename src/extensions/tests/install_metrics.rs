@@ -7,7 +7,7 @@ use serial_test::serial;
 use super::{
     fixture::{Entry, write_file},
     install::{Prepared, fixture_entries, install, prepared},
-    metrics_capture::{MetricsCapture, archive_outcomes, file_outcomes},
+    metrics_capture::{MetricsCapture, archive_outcomes, file_outcomes, metrics_capture},
 };
 use crate::observability::{ExtensionArchiveOutcomeMetric, ExtensionFileOutcomeMetric};
 
@@ -70,7 +70,7 @@ fn prepare_case(case: ArchiveCase) -> Result<Prepared> {
     Some(ExtensionArchiveOutcomeMetric::DigestMismatch)
 )]
 fn install_archive_records_one_validation_outcome(
-    capture: MetricsCapture,
+    #[from(metrics_capture)] capture: MetricsCapture,
     #[case] case: ArchiveCase,
     #[case] expected: Option<ExtensionArchiveOutcomeMetric>,
 ) {
@@ -78,9 +78,9 @@ fn install_archive_records_one_validation_outcome(
     let result = install(&prepared);
     let outcomes = archive_outcomes(&capture.drain());
     match expected {
-        Some(expected) => {
+        Some(want) => {
             assert!(result.is_err(), "a refused archive must fail");
-            assert_eq!(outcomes, vec![expected], "exactly one refusal is recorded");
+            assert_eq!(outcomes, vec![want], "exactly one refusal is recorded");
         }
         None => {
             result.expect("accepted archive installs");
@@ -92,7 +92,9 @@ fn install_archive_records_one_validation_outcome(
 /// A first install records one written outcome per fixture file.
 #[rstest]
 #[serial(metrics_recorder)]
-fn a_first_install_records_one_written_outcome_per_file(capture: MetricsCapture) {
+fn a_first_install_records_one_written_outcome_per_file(
+    #[from(metrics_capture)] capture: MetricsCapture,
+) {
     let prepared = prepared(&fixture_entries()).expect("fixture");
     install(&prepared).expect("install");
     assert_eq!(
@@ -105,7 +107,9 @@ fn a_first_install_records_one_written_outcome_per_file(capture: MetricsCapture)
 /// metric distinguishes the two outcomes within one install.
 #[rstest]
 #[serial(metrics_recorder)]
-fn a_changed_file_is_written_and_identical_files_are_reused(capture: MetricsCapture) {
+fn a_changed_file_is_written_and_identical_files_are_reused(
+    #[from(metrics_capture)] capture: MetricsCapture,
+) {
     let prepared = prepared(&fixture_entries()).expect("fixture");
     write_file(&prepared.install_dir, "lib/fixture.so", b"old contents").expect("seed");
     install(&prepared).expect("install");
