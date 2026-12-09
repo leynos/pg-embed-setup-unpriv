@@ -150,10 +150,10 @@ fn a_refused_url_records_not_sent(#[from(metrics_capture)] capture: MetricsCaptu
     Ok(())
 }
 
-/// A body cut short of its advertised length records the read failure.
+/// A body cut short of its advertised length records the copy failure.
 #[rstest]
 #[serial(metrics_recorder)]
-fn a_truncated_body_records_body_read_failed(
+fn a_truncated_body_records_body_copy_failed(
     #[from(metrics_capture)] capture: MetricsCapture,
 ) -> Result<()> {
     let bytes = fixture_archive()?;
@@ -168,7 +168,7 @@ fn a_truncated_body_records_body_read_failed(
         "unexpected error kind: {err:?}"
     );
     let seen = download_metrics(&capture.drain());
-    let expected = archive_download(ExtensionDownloadOutcomeMetric::BodyReadFailed, 1);
+    let expected = archive_download(ExtensionDownloadOutcomeMetric::BodyCopyFailed, 1);
     ensure!(
         seen == vec![expected],
         "expected {expected:?}, got {seen:?}"

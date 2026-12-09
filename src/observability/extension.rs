@@ -96,9 +96,10 @@ pub enum ExtensionDownloadOutcomeMetric {
     /// No request was sent because the URL was refused or the HTTP client
     /// could not be built.
     NotSent,
-    /// The response began but reading its body failed, as when the body is
-    /// cut short of its advertised length.
-    BodyReadFailed,
+    /// The response began but copying its body failed, as when the body is
+    /// cut short of its advertised length or the destination cannot be
+    /// written.
+    BodyCopyFailed,
 }
 
 /// Which extension document one download fetched.

@@ -187,8 +187,8 @@ fn attempt_get(
             )
         }
         Err(err) => (
-            Err(eyre!("body read failed: {err}")),
-            ExtensionDownloadOutcomeMetric::BodyReadFailed,
+            Err(eyre!("body copy failed: {err}")),
+            ExtensionDownloadOutcomeMetric::BodyCopyFailed,
             attempts,
         ),
     }

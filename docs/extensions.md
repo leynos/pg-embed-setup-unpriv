@@ -148,7 +148,8 @@ Table: Extension metrics and the event each records.
 refused or the client could not be built, otherwise the number of attempts
 actually made (`0..=HTTP_ATTEMPTS`, three at present). Its outcomes are
 `Completed`, `PermanentFailure`, `RetriesExhausted`, `NotSent` and
-`BodyReadFailed`.
+`BodyCopyFailed`. `BodyCopyFailed` covers both a response cut short of its
+advertised length and a destination that cannot be written.
 
 Cache, download, validation and file counts are emitted whenever the install
 pipeline runs, including a direct call to `install_extensions` or
