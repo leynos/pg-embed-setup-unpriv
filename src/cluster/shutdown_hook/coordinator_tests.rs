@@ -211,6 +211,17 @@ fn assert_effects_skipped(effects: &FakeEffects) {
     assert_eq!(effects.callback_attempts(), 0);
 }
 
+fn assert_retry_registers(
+    outcome: Result<RegisterOutcome, &'static str>,
+    slot: &StdRegistrationSync<u32>,
+    effects: &FakeEffects,
+    callback_attempts: usize,
+) {
+    assert_eq!(outcome, Ok(RegisterOutcome::Registered));
+    assert_install_counts(effects, callback_attempts, 1);
+    assert_payload(slot, 7);
+}
+
 #[test]
 fn register_rolls_back_after_callback_failure() {
     let slot = StdRegistrationSync::<u32>::new();
@@ -233,12 +244,8 @@ fn register_retry_succeeds_after_callback_failure() {
 
     assert_eq!(coordinator::register(&slot, &effects), Err("atexit failed"));
     assert!(is_empty(&slot), "first attempt should roll back");
-
-    let outcome = coordinator::register(&slot, &effects).expect("retry should succeed");
-
-    assert_eq!(outcome, RegisterOutcome::Registered);
-    assert_install_counts(&effects, 2, 1);
-    assert_payload(&slot, 7);
+    let retry = coordinator::register(&slot, &effects);
+    assert_retry_registers(retry, &slot, &effects, 2);
 }
 
 #[test]
@@ -254,12 +261,8 @@ fn register_unwind_after_installation_rolls_back_without_reinstalling() {
         "scripted unwind after callback installation"
     );
     assert_unwind_released_slot(&slot);
-
-    let outcome = coordinator::register(&slot, &effects).expect("retry should succeed");
-
-    assert_eq!(outcome, RegisterOutcome::Registered);
-    assert_install_counts(&effects, 1, 1);
-    assert_payload(&slot, 7);
+    let retry = coordinator::register(&slot, &effects);
+    assert_retry_registers(retry, &slot, &effects, 1);
 }
 
 #[test]
@@ -275,13 +278,8 @@ fn register_rolls_back_after_failsafe_failure() {
         Err("failsafe failed")
     );
     assert_rollback_kept_installation(&slot);
-    assert_install_counts(&effects, 1, 1);
-
-    let outcome = coordinator::register(&slot, &effects).expect("retry should succeed");
-
-    assert_eq!(outcome, RegisterOutcome::Registered);
-    assert_install_counts(&effects, 1, 1);
-    assert_payload(&slot, 7);
+    let retry = coordinator::register(&slot, &effects);
+    assert_retry_registers(retry, &slot, &effects, 1);
 }
 
 #[test]
@@ -298,12 +296,8 @@ fn register_unwind_before_installation_installs_once_on_retry() {
     );
     assert!(is_empty(&slot), "unwind must release the slot");
     assert!(!callback_installed(&slot));
-
-    let outcome = coordinator::register(&slot, &effects).expect("retry should succeed");
-
-    assert_eq!(outcome, RegisterOutcome::Registered);
-    assert_install_counts(&effects, 1, 1);
-    assert_payload(&slot, 7);
+    let retry = coordinator::register(&slot, &effects);
+    assert_retry_registers(retry, &slot, &effects, 1);
 }
 
 #[test]

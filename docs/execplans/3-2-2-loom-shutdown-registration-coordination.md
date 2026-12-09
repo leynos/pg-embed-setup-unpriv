@@ -188,9 +188,9 @@ implementation pull request.
   the 400-line limit, and the coordinator tests form a coherent unit.
   Date/Author: 2026-12-05 / Claude
 - Decision: record an explicit scope exception for the line-count tolerance.
-  The final change is 11 non-ExecPlan files and 1,633 net lines measured from
+  The final change is 11 non-ExecPlan files and 1,635 net lines measured from
   the merge base `57bea44`, mainly the coordinator (352 lines), its native
-  tests (381), the Loom harness (390), scenarios (363) and assertion helpers
+  tests (371), the Loom harness (390), scenarios (375) and assertion helpers
   (174). The initial 900-line estimate was too small for the approved coding
   plan, but no feature beyond that plan was added; splitting the coordinator,
   its native tests or the Loom harness would break the verified correspondence
