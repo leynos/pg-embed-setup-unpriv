@@ -16,8 +16,39 @@ use color_eyre::eyre::{Report, eyre};
 use flate2::read::GzDecoder;
 use tar::{Archive, EntryType};
 
-use super::{Sha256Hex, extension_error, layout::classify_entry_path, manifest::ManifestArtifact};
-use crate::error::{BootstrapError, BootstrapErrorKind, BootstrapResult};
+use super::{
+    Sha256Hex,
+    extension_error,
+    layout::classify_entry_path,
+    manifest::ManifestArtifact,
+    metrics,
+};
+use crate::{
+    error::{BootstrapError, BootstrapErrorKind, BootstrapResult},
+    observability::ExtensionArchiveOutcomeMetric,
+};
+
+/// A validation refusal together with the bounded reason the metric records.
+///
+/// The reason travels with the unchanged error so [`install_archive`] records
+/// exactly one outcome and returns the error the caller already expected.
+#[derive(Debug)]
+pub(super) struct ArchiveRefusal {
+    reason: ExtensionArchiveOutcomeMetric,
+    error: BootstrapError,
+}
+
+impl ArchiveRefusal {
+    /// Wraps `error` with the reason validation refused the archive.
+    const fn new(reason: ExtensionArchiveOutcomeMetric, error: BootstrapError) -> Self {
+        Self { reason, error }
+    }
+
+    /// Wraps a refusal whose cause has no more specific label.
+    const fn other(error: BootstrapError) -> Self {
+        Self::new(ExtensionArchiveOutcomeMetric::OtherRefusal, error)
+    }
+}
 
 pub(super) const LIB_MODE: u32 = 0o755;
 pub(super) const SHARE_MODE: u32 = 0o644;
@@ -55,8 +86,9 @@ pub(super) fn install_archive(
     artifact: &ManifestArtifact,
     install_dir: &Utf8Path,
 ) -> BootstrapResult<Vec<Utf8PathBuf>> {
-    let bytes = read_verified(path, artifact)?;
-    let planned = plan(path, &bytes, artifact)?;
+    let bytes = read_verified(path, artifact).map_err(record_refusal)?;
+    let planned = plan(path, &bytes, artifact).map_err(record_refusal)?;
+    metrics::record_archive(ExtensionArchiveOutcomeMetric::Accepted);
     super::write::write_all(path, &bytes, &planned, install_dir)?;
     tracing::info!(
         target: super::LOG_TARGET,
@@ -80,24 +112,36 @@ pub(super) fn install_archive(
 /// absurd size cannot overflow the limit or ask for an allocation the process
 /// cannot serve. `Manifest::validate` bounds `size` at `ARCHIVE_SIZE_CAP`; this
 /// is the second line of that defence.
-fn read_verified(path: &Utf8Path, artifact: &ManifestArtifact) -> BootstrapResult<Vec<u8>> {
-    let file = fs::File::open(path)
-        .map_err(|err| invalid(path, &format!("cannot open archive: {err}")))?;
+fn read_verified(path: &Utf8Path, artifact: &ManifestArtifact) -> Result<Vec<u8>, ArchiveRefusal> {
+    let file = fs::File::open(path).map_err(|err| {
+        ArchiveRefusal::other(invalid(path, &format!("cannot open archive: {err}")))
+    })?;
     let mut bytes = Vec::new();
     file.take(artifact.size.saturating_add(1))
         .read_to_end(&mut bytes)
-        .map_err(|err| invalid(path, &format!("cannot read archive: {err}")))?;
+        .map_err(|err| {
+            ArchiveRefusal::other(invalid(path, &format!("cannot read archive: {err}")))
+        })?;
     let actual = Sha256Hex::of_bytes(&bytes);
     if bytes.len() as u64 != artifact.size || actual != artifact.sha256 {
-        return Err(extension_error(
-            BootstrapErrorKind::ExtensionArchiveDigestMismatch,
-            eyre!(
-                "extension archive {path} hashes to {actual} but the manifest records {}",
-                artifact.sha256
+        return Err(ArchiveRefusal::new(
+            ExtensionArchiveOutcomeMetric::DigestMismatch,
+            extension_error(
+                BootstrapErrorKind::ExtensionArchiveDigestMismatch,
+                eyre!(
+                    "extension archive {path} hashes to {actual} but the manifest records {}",
+                    artifact.sha256
+                ),
             ),
         ));
     }
     Ok(bytes)
+}
+
+/// Records one validation refusal and hands back the unchanged error.
+fn record_refusal(refusal: ArchiveRefusal) -> BootstrapError {
+    metrics::record_archive(refusal.reason);
+    refusal.error
 }
 
 /// Pass one: read every entry and validate without writing.
@@ -105,32 +149,38 @@ fn plan(
     path: &Utf8Path,
     bytes: &[u8],
     artifact: &ManifestArtifact,
-) -> BootstrapResult<Vec<PlannedFile>> {
+) -> Result<Vec<PlannedFile>, ArchiveRefusal> {
     let mut files: Vec<PlannedFile> = Vec::new();
     // A set rather than a scan, so an archive with many entries costs
     // linearithmic time overall instead of quadratic.
     let mut seen: std::collections::BTreeSet<Utf8PathBuf> = std::collections::BTreeSet::new();
     let mut declared: u64 = 0;
     let mut reader = open_archive(bytes);
-    for entry_result in reader.entries()? {
-        let entry =
-            entry_result.map_err(|err| invalid(path, &format!("unreadable entry: {err}")))?;
+    let entries = reader.entries().map_err(ArchiveRefusal::other)?;
+    for entry_result in entries {
+        let entry = entry_result.map_err(|err| {
+            ArchiveRefusal::other(invalid(path, &format!("unreadable entry: {err}")))
+        })?;
         let size = entry.header().size().map_err(|err| {
-            invalid(
+            ArchiveRefusal::other(invalid(
                 path,
                 &format!(
                     "entry {:?} has an unreadable size: {err}",
                     entry.path_bytes_lossy()
                 ),
-            )
+            ))
         })?;
         if let Some(file) =
             plan_entry(path, entry.header().entry_type(), &entry.path_bytes_lossy())?
         {
             if !seen.insert(file.relative.clone()) {
-                return Err(invalid(path, &format!("duplicate entry {}", file.relative)));
+                return Err(ArchiveRefusal::other(invalid(
+                    path,
+                    &format!("duplicate entry {}", file.relative),
+                )));
             }
-            declared = check_decompressed_caps(path, &file.relative, size, declared)?;
+            declared = check_decompressed_caps(path, &file.relative, size, declared)
+                .map_err(ArchiveRefusal::other)?;
             files.push(file);
         }
     }
@@ -146,22 +196,25 @@ fn plan_entry(
     path: &Utf8Path,
     kind: EntryType,
     name: &str,
-) -> BootstrapResult<Option<PlannedFile>> {
+) -> Result<Option<PlannedFile>, ArchiveRefusal> {
     if kind.is_dir() {
         return Ok(None);
     }
     if !kind.is_file() {
-        return Err(invalid(
+        return Err(ArchiveRefusal::other(invalid(
             path,
             &format!(
                 "entry {name:?} is a {kind:?}; only regular files and directories are allowed"
             ),
-        ));
+        )));
     }
     let relative = classify_entry_path(Path::new(name)).ok_or_else(|| {
-        invalid(
-            path,
-            &format!("entry {name:?} is outside lib/ or share/extension/"),
+        ArchiveRefusal::new(
+            ExtensionArchiveOutcomeMetric::EntryPathRefused,
+            invalid(
+                path,
+                &format!("entry {name:?} is outside lib/ or share/extension/"),
+            ),
         )
     })?;
     let mode = if relative.starts_with("lib") {
@@ -219,14 +272,19 @@ fn check_against_manifest(
     path: &Utf8Path,
     files: &[PlannedFile],
     artifact: &ManifestArtifact,
-) -> BootstrapResult<()> {
+) -> Result<(), ArchiveRefusal> {
     let mut expected: Vec<&str> = artifact.files.iter().map(String::as_str).collect();
     expected.sort_unstable();
     let actual: Vec<&str> = files.iter().map(|file| file.relative.as_str()).collect();
     if actual != expected {
-        return Err(invalid(
-            path,
-            &format!("archive contents {actual:?} differ from the manifest file list {expected:?}"),
+        return Err(ArchiveRefusal::new(
+            ExtensionArchiveOutcomeMetric::FileListMismatch,
+            invalid(
+                path,
+                &format!(
+                    "archive contents {actual:?} differ from the manifest file list {expected:?}"
+                ),
+            ),
         ));
     }
     Ok(())

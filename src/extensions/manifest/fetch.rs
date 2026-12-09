@@ -23,6 +23,7 @@ use crate::{
         extension_error,
         http::{http_get, redact_url},
     },
+    observability::ExtensionDownloadTargetMetric,
 };
 
 /// Fetches, verifies and parses the manifest described by `source`.
@@ -75,9 +76,15 @@ fn read_path(path: &camino::Utf8Path) -> BootstrapResult<Vec<u8>> {
 }
 
 /// Fetches a manifest over HTTP, subject to the same size cap as a local one.
-fn fetch_url(url: &str) -> BootstrapResult<Vec<u8>> {
+pub(in crate::extensions) fn fetch_url(url: &str) -> BootstrapResult<Vec<u8>> {
     let mut bytes = Vec::new();
-    http_get(url, MANIFEST_SIZE_CAP, &mut bytes).map_err(|err| {
+    http_get(
+        url,
+        ExtensionDownloadTargetMetric::Manifest,
+        MANIFEST_SIZE_CAP,
+        &mut bytes,
+    )
+    .map_err(|err| {
         unavailable_manifest(eyre!(
             "cannot fetch manifest from {}: {err}",
             redact_url(url)

@@ -11,7 +11,7 @@ use serde::Deserialize;
 use super::{ExtensionName, Sha256Hex, extension_error, http::is_permitted_url};
 use crate::error::{BootstrapError, BootstrapErrorKind, BootstrapResult};
 
-mod fetch;
+pub(super) mod fetch;
 mod select;
 mod source;
 

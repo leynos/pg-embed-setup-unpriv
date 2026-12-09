@@ -51,13 +51,14 @@ mod http;
 mod install;
 mod layout;
 mod manifest;
+pub(crate) mod metrics;
 mod name;
 mod tree;
 mod version;
 mod write;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use camino::{Utf8Path, Utf8PathBuf};
 use color_eyre::eyre::Report;

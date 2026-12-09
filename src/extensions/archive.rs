@@ -20,10 +20,12 @@ use super::{
     extension_error,
     http::{http_get, millis, redact_url},
     manifest::ManifestArtifact,
+    metrics,
 };
 use crate::{
     cache::CacheLock,
     error::{BootstrapError, BootstrapErrorKind, BootstrapResult},
+    observability::ExtensionDownloadTargetMetric,
 };
 
 /// An archive on local disk whose digest has been verified.
@@ -47,6 +49,7 @@ pub(super) fn acquire(
         .map_err(|err| unavailable(eyre!("cannot lock extension cache {cache_dir}: {err}")))?;
     let path = entry_dir.join(&artifact.file);
     let state = cached_state(&path, &artifact.sha256);
+    metrics::record_cache(&state);
     let reusable = matches!(state, CachedState::Valid);
     log_cache_state(state, &path);
     if reusable {
@@ -200,7 +203,13 @@ fn download(
     let temp = tempfile::NamedTempFile::new_in(entry_dir)
         .map_err(|err| unavailable(eyre!("cannot create temporary file in {entry_dir}: {err}")))?;
     let mut writer = HashingWriter::new(temp);
-    http_get(&artifact.url, artifact.size, &mut writer).map_err(|err| {
+    http_get(
+        &artifact.url,
+        ExtensionDownloadTargetMetric::Archive,
+        artifact.size,
+        &mut writer,
+    )
+    .map_err(|err| {
         unavailable(eyre!(
             "cannot download {}: {err}",
             redact_url(&artifact.url)
