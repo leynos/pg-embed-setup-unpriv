@@ -383,15 +383,16 @@ fn hook_terminal_metrics_record_once(
     let paths = root_setup_paths_res?;
     drive_hook_case(case, &paths)?;
     let outcomes = hook_outcomes(&capture.drain());
-    match expected {
-        Some(want) => ensure!(
+    if let Some(want) = expected {
+        ensure!(
             outcomes == [want],
             "expected one {want:?} terminal, got {outcomes:?}"
-        ),
-        None => ensure!(
+        );
+    } else {
+        ensure!(
             outcomes.is_empty(),
             "an inert hook records no terminal, got {outcomes:?}"
-        ),
+        );
     }
     Ok(())
 }

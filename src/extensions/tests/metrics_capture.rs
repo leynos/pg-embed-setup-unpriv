@@ -35,7 +35,7 @@ struct ThreadScoped {
 
 impl MetricsRecorder for ThreadScoped {
     fn record(&self, metric: Metric) {
-        if std::thread::current().id() == self.thread && is_extension(&metric) {
+        if std::thread::current().id() == self.thread && is_extension(metric) {
             self.seen
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
@@ -45,7 +45,7 @@ impl MetricsRecorder for ThreadScoped {
 }
 
 /// Whether `metric` is one of the extension-install counts.
-const fn is_extension(metric: &Metric) -> bool {
+const fn is_extension(metric: Metric) -> bool {
     matches!(
         metric,
         Metric::ExtensionHook(_)

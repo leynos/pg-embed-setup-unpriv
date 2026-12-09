@@ -77,15 +77,12 @@ fn install_archive_records_one_validation_outcome(
     let prepared = prepare_case(case).expect("fixture");
     let result = install(&prepared);
     let outcomes = archive_outcomes(&capture.drain());
-    match expected {
-        Some(want) => {
-            assert!(result.is_err(), "a refused archive must fail");
-            assert_eq!(outcomes, vec![want], "exactly one refusal is recorded");
-        }
-        None => {
-            result.expect("accepted archive installs");
-            assert_eq!(outcomes, vec![ExtensionArchiveOutcomeMetric::Accepted]);
-        }
+    if let Some(want) = expected {
+        assert!(result.is_err(), "a refused archive must fail");
+        assert_eq!(outcomes, vec![want], "exactly one refusal is recorded");
+    } else {
+        result.expect("accepted archive installs");
+        assert_eq!(outcomes, vec![ExtensionArchiveOutcomeMetric::Accepted]);
     }
 }
 

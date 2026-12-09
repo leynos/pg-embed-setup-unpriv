@@ -226,5 +226,5 @@ pub(crate) fn record(metric: Metric) {
 }
 
 #[cfg(test)]
-#[path = "observability_tests.rs"]
+#[path = "../observability_tests.rs"]
 mod tests;
