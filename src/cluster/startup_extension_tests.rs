@@ -296,76 +296,103 @@ fn setup_only_lifecycle_installs_extensions_after_setup(
     Ok(())
 }
 
-/// A successful configured hook records exactly one terminal outcome.
-#[rstest]
-#[serial(worker_hook)]
-#[serial(metrics_recorder)]
-fn a_successful_configured_hook_records_one_installed_metric(
-    #[from(root_setup_paths)] root_setup_paths_res: Result<Arc<RootSetupPaths>>,
-    capture: MetricsCapture,
-) -> Result<()> {
-    let paths = root_setup_paths_res?;
-    let case = lifecycle_case(&paths, ordering_bootstrap)?;
-    start_postgres(
-        &case.runtime,
-        case.bootstrap,
-        &case.env_vars,
-        &case.cache_config,
-    )?;
-    ensure!(
-        hook_outcomes(&capture.drain()) == [ExtensionHookOutcomeMetric::Installed],
-        "a configured hook records exactly one terminal outcome"
-    );
-    Ok(())
+/// How one hook case drives the lifecycle.
+#[derive(Debug, Clone, Copy)]
+enum HookCase {
+    /// The hook installs a configured request successfully.
+    Installed,
+    /// The synchronous lifecycle fails on a broken manifest.
+    FailingSync,
+    /// The setup-only lifecycle fails on a broken manifest.
+    FailingSetupOnly,
+    /// No extensions are declared, so the hook is inert.
+    NoExtensions,
 }
 
-/// A failing synchronous hook records the kind that ended it, once.
-#[rstest]
-#[serial(worker_hook)]
-#[serial(metrics_recorder)]
-fn a_failing_hook_records_one_manifest_invalid_metric(
-    #[from(root_setup_paths)] root_setup_paths_res: Result<Arc<RootSetupPaths>>,
-    capture: MetricsCapture,
-) -> Result<()> {
-    let paths = root_setup_paths_res?;
-    let case = lifecycle_case(&paths, failing_bootstrap)?;
-    start_postgres(
-        &case.runtime,
-        case.bootstrap,
-        &case.env_vars,
-        &case.cache_config,
-    )
-    .err()
-    .ok_or_else(|| eyre!("a broken manifest must fail the hook"))?;
-    ensure!(
-        hook_outcomes(&capture.drain()) == [ExtensionHookOutcomeMetric::ManifestInvalid],
-        "the hook records the kind that ended it"
-    );
-    Ok(())
+/// Drives the lifecycle each case names.
+fn drive_hook_case(case: HookCase, paths: &RootSetupPaths) -> Result<()> {
+    match case {
+        HookCase::Installed => {
+            let staged = lifecycle_case(paths, ordering_bootstrap)?;
+            start_postgres(
+                &staged.runtime,
+                staged.bootstrap,
+                &staged.env_vars,
+                &staged.cache_config,
+            )?;
+            Ok(())
+        }
+        HookCase::FailingSync => {
+            let staged = lifecycle_case(paths, failing_bootstrap)?;
+            start_postgres(
+                &staged.runtime,
+                staged.bootstrap,
+                &staged.env_vars,
+                &staged.cache_config,
+            )
+            .err()
+            .ok_or_else(|| eyre!("a broken manifest must fail the hook"))?;
+            Ok(())
+        }
+        HookCase::FailingSetupOnly => {
+            let staged = lifecycle_case(paths, failing_bootstrap)?;
+            setup_lifecycle(
+                &staged.runtime,
+                staged.bootstrap,
+                &staged.env_vars,
+                &staged.cache_config,
+            )
+            .err()
+            .ok_or_else(|| eyre!("a broken manifest must fail the setup-only hook"))?;
+            Ok(())
+        }
+        HookCase::NoExtensions => {
+            let staged = lifecycle_case(paths, no_extension_bootstrap)?;
+            start_postgres(
+                &staged.runtime,
+                staged.bootstrap,
+                &staged.env_vars,
+                &staged.cache_config,
+            )?;
+            Ok(())
+        }
+    }
 }
 
-/// The setup-only lifecycle records the same terminal outcome.
+/// Every configured hook records exactly one terminal outcome, and an inert
+/// hook records none.
 #[rstest]
 #[serial(worker_hook)]
 #[serial(metrics_recorder)]
-fn a_failing_setup_only_hook_records_one_manifest_invalid_metric(
+#[case::installed(HookCase::Installed, Some(ExtensionHookOutcomeMetric::Installed))]
+#[case::failing_sync(
+    HookCase::FailingSync,
+    Some(ExtensionHookOutcomeMetric::ManifestInvalid)
+)]
+#[case::failing_setup_only(
+    HookCase::FailingSetupOnly,
+    Some(ExtensionHookOutcomeMetric::ManifestInvalid)
+)]
+#[case::no_extensions(HookCase::NoExtensions, None)]
+fn hook_terminal_metrics_record_once(
     #[from(root_setup_paths)] root_setup_paths_res: Result<Arc<RootSetupPaths>>,
     capture: MetricsCapture,
+    #[case] case: HookCase,
+    #[case] expected: Option<ExtensionHookOutcomeMetric>,
 ) -> Result<()> {
     let paths = root_setup_paths_res?;
-    let case = lifecycle_case(&paths, failing_bootstrap)?;
-    setup_lifecycle(
-        &case.runtime,
-        case.bootstrap,
-        &case.env_vars,
-        &case.cache_config,
-    )
-    .err()
-    .ok_or_else(|| eyre!("a broken manifest must fail the setup-only hook"))?;
-    ensure!(
-        hook_outcomes(&capture.drain()) == [ExtensionHookOutcomeMetric::ManifestInvalid],
-        "the setup-only hook records the kind that ended it"
-    );
+    drive_hook_case(case, &paths)?;
+    let outcomes = hook_outcomes(&capture.drain());
+    match expected {
+        Some(expected) => ensure!(
+            outcomes == [expected],
+            "expected one {expected:?} terminal, got {outcomes:?}"
+        ),
+        None => ensure!(
+            outcomes.is_empty(),
+            "an inert hook records no terminal, got {outcomes:?}"
+        ),
+    }
     Ok(())
 }
 
@@ -391,29 +418,6 @@ fn a_failing_async_hook_records_one_manifest_invalid_metric(
     ensure!(
         hook_outcomes(&capture.drain()) == [ExtensionHookOutcomeMetric::ManifestInvalid],
         "the async hook records the kind that ended it"
-    );
-    Ok(())
-}
-
-/// A hook with nothing declared records no terminal outcome at all.
-#[rstest]
-#[serial(worker_hook)]
-#[serial(metrics_recorder)]
-fn a_hook_without_extensions_records_no_hook_metric(
-    #[from(root_setup_paths)] root_setup_paths_res: Result<Arc<RootSetupPaths>>,
-    capture: MetricsCapture,
-) -> Result<()> {
-    let paths = root_setup_paths_res?;
-    let case = lifecycle_case(&paths, no_extension_bootstrap)?;
-    start_postgres(
-        &case.runtime,
-        case.bootstrap,
-        &case.env_vars,
-        &case.cache_config,
-    )?;
-    ensure!(
-        hook_outcomes(&capture.drain()).is_empty(),
-        "an inert hook records no terminal outcome"
     );
     Ok(())
 }

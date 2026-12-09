@@ -73,38 +73,62 @@ fn a_retried_download_records_completed_with_two_attempts(
     );
 }
 
-/// Exhausting every permitted attempt records the limit.
-#[rstest]
-#[serial(metrics_recorder)]
-fn exhausted_retries_record_three_attempts(capture: MetricsCapture) {
-    let url = serve_sequence(CannedResponse::repeat_status("503 Service Unavailable", 3))
-        .expect("server");
-    let case = cache_case(&url).expect("fixture");
-    let err = acquire(&case.cache, &case.artifact).expect_err("every attempt fails");
-    assert_eq!(err.kind(), BootstrapErrorKind::ExtensionArchiveUnavailable);
-    assert_eq!(
-        download_metrics(&capture.drain()),
-        vec![archive_download(
-            ExtensionDownloadOutcomeMetric::RetriesExhausted,
-            3
-        )]
-    );
+/// The two ways a download can end without a body to read.
+#[derive(Debug, Clone, Copy)]
+enum FailedDownload {
+    /// Every permitted attempt returned a transient status.
+    RetriesExhausted,
+    /// A client error ended the download without a retry.
+    Permanent,
 }
 
-/// A client error is permanent and is not retried.
+impl FailedDownload {
+    /// Status the server returns for this case.
+    const fn status(self) -> &'static str {
+        match self {
+            Self::RetriesExhausted => "503 Service Unavailable",
+            Self::Permanent => "404 Not Found",
+        }
+    }
+
+    /// Responses to queue, equal to the attempts the client makes.
+    const fn attempts(self) -> u8 {
+        match self {
+            Self::RetriesExhausted => 3,
+            Self::Permanent => 1,
+        }
+    }
+
+    /// The outcome the metric records.
+    const fn outcome(self) -> ExtensionDownloadOutcomeMetric {
+        match self {
+            Self::RetriesExhausted => ExtensionDownloadOutcomeMetric::RetriesExhausted,
+            Self::Permanent => ExtensionDownloadOutcomeMetric::PermanentFailure,
+        }
+    }
+}
+
+/// A failed download records whether retries were exhausted or the failure
+/// was permanent, with the attempts it made.
 #[rstest]
 #[serial(metrics_recorder)]
-fn a_client_error_records_permanent_failure_with_one_attempt(capture: MetricsCapture) {
-    let url = serve_sequence(vec![CannedResponse::status("404 Not Found")]).expect("server");
+#[case::retries_exhausted(FailedDownload::RetriesExhausted)]
+#[case::permanent(FailedDownload::Permanent)]
+fn a_failed_download_records_its_attempts(
+    capture: MetricsCapture,
+    #[case] failure: FailedDownload,
+) {
+    let url = serve_sequence(CannedResponse::repeat_status(
+        failure.status(),
+        usize::from(failure.attempts()),
+    ))
+    .expect("server");
     let case = cache_case(&url).expect("fixture");
-    let err = acquire(&case.cache, &case.artifact).expect_err("404 is final");
+    let err = acquire(&case.cache, &case.artifact).expect_err("download must fail");
     assert_eq!(err.kind(), BootstrapErrorKind::ExtensionArchiveUnavailable);
     assert_eq!(
         download_metrics(&capture.drain()),
-        vec![archive_download(
-            ExtensionDownloadOutcomeMetric::PermanentFailure,
-            1
-        )]
+        vec![archive_download(failure.outcome(), failure.attempts())]
     );
 }
 

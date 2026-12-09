@@ -116,6 +116,13 @@ pub(super) fn extension_bootstrap(
     paths: &RootSetupPaths,
     build: fn(&Utf8Path) -> Result<crate::extensions::ExtensionRequest>,
 ) -> Result<TestBootstrapSettings> {
+    let mut bootstrap = root_bootstrap(paths)?;
+    bootstrap.extensions = Some(build(&paths.install_dir)?);
+    Ok(bootstrap)
+}
+
+/// A configured root bootstrap with no extension request yet.
+fn root_bootstrap(paths: &RootSetupPaths) -> Result<TestBootstrapSettings> {
     let mut bootstrap = dummy_settings(ExecutionPrivileges::Root);
     configure_root_bootstrap(
         &mut bootstrap,
@@ -123,7 +130,6 @@ pub(super) fn extension_bootstrap(
         &paths.data_dir,
         &paths.scoped_cache_home,
     )?;
-    bootstrap.extensions = Some(build(&paths.install_dir)?);
     Ok(bootstrap)
 }
 
@@ -187,15 +193,7 @@ pub(super) fn failing_bootstrap(paths: &RootSetupPaths) -> Result<TestBootstrapS
 
 /// A root bootstrap that declares no extensions, leaving the hook inert.
 pub(super) fn no_extension_bootstrap(paths: &RootSetupPaths) -> Result<TestBootstrapSettings> {
-    let mut bootstrap = dummy_settings(ExecutionPrivileges::Root);
-    configure_root_bootstrap(
-        &mut bootstrap,
-        &paths.install_dir,
-        &paths.data_dir,
-        &paths.scoped_cache_home,
-    )?;
-    bootstrap.extensions = None;
-    Ok(bootstrap)
+    root_bootstrap(paths)
 }
 
 /// Whether another handle can take the setup lock in `install_root`.
