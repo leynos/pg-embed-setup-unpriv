@@ -1,7 +1,7 @@
 //! Tests for archive acquisition: cache reuse, downloads, retries and URL policy.
 
 use camino::Utf8PathBuf;
-use color_eyre::eyre::Result;
+use color_eyre::eyre::{Result, ensure};
 use rstest::rstest;
 use serial_test::serial;
 
@@ -228,7 +228,7 @@ fn acquire_replaces_an_unusable_entry(#[case] as_directory: bool) {
 fn cache_entry_states_are_distinct(#[case] kind: EntryKind) {
     let case = cache_case("https://example.invalid/fixture.tar.gz").expect("fixture");
     let path = case.entry_path();
-    seed_entry(&case, kind);
+    seed_entry(&case, kind).expect("seed");
     let state = cached_state(&path, &case.artifact.sha256);
     match (kind, &state) {
         (EntryKind::Absent, CachedState::Missing)
@@ -263,28 +263,29 @@ enum EntryKind {
 }
 
 /// Places the occupant `kind` describes at the cache entry path.
-fn seed_entry(case: &CacheCase, kind: EntryKind) {
+fn seed_entry(case: &CacheCase, kind: EntryKind) -> Result<()> {
     match kind {
         EntryKind::Absent => {}
         EntryKind::ExpectedBytes => {
-            case.seed(&case.bytes).expect("seed");
+            case.seed(&case.bytes)?;
         }
         EntryKind::WrongBytes => {
-            case.seed(b"corrupt").expect("seed");
+            case.seed(b"corrupt")?;
         }
         EntryKind::Directory => {
-            std::fs::create_dir_all(case.entry_path()).expect("directory in place of an entry");
+            std::fs::create_dir_all(case.entry_path())?;
         }
         #[cfg(unix)]
         EntryKind::SymlinkToExpectedBytes => {
             let target = case.entry_path().with_extension("target");
             if let Some(parent) = target.parent() {
-                std::fs::create_dir_all(parent).expect("cache directory");
+                std::fs::create_dir_all(parent)?;
             }
-            std::fs::write(&target, &case.bytes).expect("link target holds the archive");
-            symlink_to(&target, &case.entry_path()).expect("symlink in place of an entry");
+            std::fs::write(&target, &case.bytes)?;
+            symlink_to(&target, &case.entry_path())?;
         }
     }
+    Ok(())
 }
 
 /// Every cache-entry state is recorded once on acquisition.
@@ -301,25 +302,29 @@ fn acquisition_records_one_cache_state(
     #[from(metrics_capture)] capture: MetricsCapture,
     #[case] kind: EntryKind,
     #[case] expected: ExtensionCacheStateMetric,
-) {
-    let mut case = cache_case(&unreachable_url().expect("port")).expect("fixture");
+) -> Result<()> {
+    let mut case = cache_case(&unreachable_url()?)?;
     if !matches!(kind, EntryKind::ExpectedBytes) {
-        case.artifact.url = serve_once(case.bytes.clone()).expect("server");
+        case.artifact.url = serve_once(case.bytes.clone())?;
     }
-    seed_entry(&case, kind);
-    let acquired = acquire(&case.cache, &case.artifact).expect("acquired");
+    seed_entry(&case, kind)?;
+    let acquired = acquire(&case.cache, &case.artifact)?;
     let metrics = capture.drain();
-    assert_eq!(cache_states(&metrics), vec![expected]);
+    ensure!(
+        cache_states(&metrics) == vec![expected],
+        "expected {expected:?}, got {metrics:?}"
+    );
     if matches!(kind, EntryKind::ExpectedBytes) {
-        assert_eq!(acquired.origin, ArchiveOrigin::Cached);
-        assert!(
+        ensure!(acquired.origin == ArchiveOrigin::Cached, "{metrics:?}");
+        ensure!(
             download_metrics(&metrics).is_empty(),
             "a valid cache hit downloads nothing: {metrics:?}"
         );
     } else {
-        assert_eq!(acquired.origin, ArchiveOrigin::Downloaded);
-        assert_eq!(download_metrics(&metrics).len(), 1, "{metrics:?}");
+        ensure!(acquired.origin == ArchiveOrigin::Downloaded, "{metrics:?}");
+        ensure!(download_metrics(&metrics).len() == 1, "{metrics:?}");
     }
+    Ok(())
 }
 
 /// Creates a symlink at `link` pointing at `target`.

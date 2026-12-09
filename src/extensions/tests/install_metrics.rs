@@ -1,6 +1,6 @@
 //! Metric outcomes recorded by archive validation and file installation.
 
-use color_eyre::eyre::Result;
+use color_eyre::eyre::{Result, ensure};
 use rstest::rstest;
 use serial_test::serial;
 
@@ -73,17 +73,24 @@ fn install_archive_records_one_validation_outcome(
     #[from(metrics_capture)] capture: MetricsCapture,
     #[case] case: ArchiveCase,
     #[case] expected: Option<ExtensionArchiveOutcomeMetric>,
-) {
-    let prepared = prepare_case(case).expect("fixture");
+) -> Result<()> {
+    let prepared = prepare_case(case)?;
     let result = install(&prepared);
     let outcomes = archive_outcomes(&capture.drain());
     if let Some(want) = expected {
-        assert!(result.is_err(), "a refused archive must fail");
-        assert_eq!(outcomes, vec![want], "exactly one refusal is recorded");
+        ensure!(result.is_err(), "a refused archive must fail");
+        ensure!(
+            outcomes == vec![want],
+            "exactly one refusal is recorded, got {outcomes:?}"
+        );
     } else {
-        result.expect("accepted archive installs");
-        assert_eq!(outcomes, vec![ExtensionArchiveOutcomeMetric::Accepted]);
+        result?;
+        ensure!(
+            outcomes == vec![ExtensionArchiveOutcomeMetric::Accepted],
+            "the accepted archive records Accepted, got {outcomes:?}"
+        );
     }
+    Ok(())
 }
 
 /// A first install records one written outcome per fixture file.
@@ -91,13 +98,15 @@ fn install_archive_records_one_validation_outcome(
 #[serial(metrics_recorder)]
 fn a_first_install_records_one_written_outcome_per_file(
     #[from(metrics_capture)] capture: MetricsCapture,
-) {
-    let prepared = prepared(&fixture_entries()).expect("fixture");
-    install(&prepared).expect("install");
-    assert_eq!(
-        file_outcomes(&capture.drain()),
-        vec![ExtensionFileOutcomeMetric::Written; 3]
+) -> Result<()> {
+    let prepared = prepared(&fixture_entries())?;
+    install(&prepared)?;
+    let outcomes = file_outcomes(&capture.drain());
+    ensure!(
+        outcomes == vec![ExtensionFileOutcomeMetric::Written; 3],
+        "expected three written outcomes, got {outcomes:?}"
     );
+    Ok(())
 }
 
 /// A changed file is written and the unchanged files are reused, so the file
@@ -106,23 +115,26 @@ fn a_first_install_records_one_written_outcome_per_file(
 #[serial(metrics_recorder)]
 fn a_changed_file_is_written_and_identical_files_are_reused(
     #[from(metrics_capture)] capture: MetricsCapture,
-) {
-    let prepared = prepared(&fixture_entries()).expect("fixture");
-    install(&prepared).expect("first install");
-    assert_eq!(
-        file_outcomes(&capture.drain()),
-        vec![ExtensionFileOutcomeMetric::Written; 3],
-        "the first install writes every file"
+) -> Result<()> {
+    let prepared = prepared(&fixture_entries())?;
+    install(&prepared)?;
+    let first = file_outcomes(&capture.drain());
+    ensure!(
+        first == vec![ExtensionFileOutcomeMetric::Written; 3],
+        "the first install writes every file, got {first:?}"
     );
-    write_file(&prepared.install_dir, "lib/fixture.so", b"old contents").expect("seed");
+    write_file(&prepared.install_dir, "lib/fixture.so", b"old contents")?;
     let second = metrics_capture();
-    install(&prepared).expect("second install");
-    assert_eq!(
-        file_outcomes(&second.drain()),
-        vec![
-            ExtensionFileOutcomeMetric::Written,
-            ExtensionFileOutcomeMetric::Reused,
-            ExtensionFileOutcomeMetric::Reused
-        ]
+    install(&prepared)?;
+    let outcomes = file_outcomes(&second.drain());
+    ensure!(
+        outcomes
+            == vec![
+                ExtensionFileOutcomeMetric::Written,
+                ExtensionFileOutcomeMetric::Reused,
+                ExtensionFileOutcomeMetric::Reused
+            ],
+        "expected one written and two reused files, got {outcomes:?}"
     );
+    Ok(())
 }

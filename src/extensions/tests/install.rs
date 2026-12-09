@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use camino::Utf8PathBuf;
-use color_eyre::eyre::Result;
+use color_eyre::eyre::{Result, ensure};
 use proptest::prelude::*;
 use rstest::rstest;
 #[cfg(unix)]
@@ -160,29 +160,29 @@ fn install_archive_writes_files_with_modes() {
 #[cfg(unix)]
 #[rstest]
 #[serial(metrics_recorder)]
-fn install_archive_is_idempotent(#[from(metrics_capture)] capture: MetricsCapture) {
-    let prepared = prepared(&fixture_entries()).expect("fixture");
-    install(&prepared).expect("first install");
-    assert_eq!(
-        file_outcomes(&capture.drain()),
-        vec![ExtensionFileOutcomeMetric::Written; 3],
-        "the first install writes every file"
+fn install_archive_is_idempotent(#[from(metrics_capture)] capture: MetricsCapture) -> Result<()> {
+    let prepared = prepared(&fixture_entries())?;
+    install(&prepared)?;
+    let first = file_outcomes(&capture.drain());
+    ensure!(
+        first == vec![ExtensionFileOutcomeMetric::Written; 3],
+        "the first install writes every file, got {first:?}"
     );
     let module = prepared.install_dir.join("lib/fixture.so");
-    let before = inode(&module).expect("inode");
+    let before = inode(&module)?;
     let second = metrics_capture();
-    let files = install(&prepared).expect("second install");
-    assert_eq!(
-        before,
-        inode(&module).expect("inode"),
+    let files = install(&prepared)?;
+    ensure!(
+        before == inode(&module)?,
         "an identical file must not be rewritten"
     );
-    assert_eq!(files.len(), 3, "the report still lists every file");
-    assert_eq!(
-        file_outcomes(&second.drain()),
-        vec![ExtensionFileOutcomeMetric::Reused; 3],
-        "the reinstall reuses every file"
+    ensure!(files.len() == 3, "the report still lists every file");
+    let outcomes = file_outcomes(&second.drain());
+    ensure!(
+        outcomes == vec![ExtensionFileOutcomeMetric::Reused; 3],
+        "the reinstall reuses every file, got {outcomes:?}"
     );
+    Ok(())
 }
 
 /// A changed file is replaced through a new inode, never truncated in place.
