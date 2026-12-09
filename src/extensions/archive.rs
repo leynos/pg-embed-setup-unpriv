@@ -45,25 +45,34 @@ pub(super) fn acquire(
     let entry_dir = cache_dir.join(artifact.sha256.as_str());
     std::fs::create_dir_all(&entry_dir)
         .map_err(|err| unavailable(eyre!("cannot create extension cache {entry_dir}: {err}")))?;
-    let _lock = CacheLock::acquire_exclusive(cache_dir, artifact.sha256.as_str())
-        .map_err(|err| unavailable(eyre!("cannot lock extension cache {cache_dir}: {err}")))?;
-    let path = entry_dir.join(&artifact.file);
-    let state = cached_state(&path, &artifact.sha256);
-    metrics::record_cache(&state);
-    let reusable = matches!(state, CachedState::Valid);
-    log_cache_state(state, &path);
-    if reusable {
-        return Ok(AcquiredArchive {
-            path,
-            origin: ArchiveOrigin::Cached,
-        });
-    }
-    clear_unusable_entry(&path)?;
-    download(artifact, &entry_dir, &path)?;
-    Ok(AcquiredArchive {
-        path,
-        origin: ArchiveOrigin::Downloaded,
-    })
+    // The label is captured under the lock, but delivered after the guard
+    // drops: a recorder that re-enters acquisition must not wait for a cache
+    // lock its own thread still holds.
+    let (label, result) = {
+        let _lock = CacheLock::acquire_exclusive(cache_dir, artifact.sha256.as_str())
+            .map_err(|err| unavailable(eyre!("cannot lock extension cache {cache_dir}: {err}")))?;
+        let path = entry_dir.join(&artifact.file);
+        let state = cached_state(&path, &artifact.sha256);
+        let label = metrics::cache_state_label(&state);
+        let reusable = matches!(state, CachedState::Valid);
+        log_cache_state(&state, &path);
+        let result = if reusable {
+            Ok(AcquiredArchive {
+                path: path.clone(),
+                origin: ArchiveOrigin::Cached,
+            })
+        } else {
+            clear_unusable_entry(&path)
+                .and_then(|()| download(artifact, &entry_dir, &path))
+                .map(|()| AcquiredArchive {
+                    path: path.clone(),
+                    origin: ArchiveOrigin::Downloaded,
+                })
+        };
+        (label, result)
+    };
+    metrics::record_cache_label(label);
+    result
 }
 
 /// Removes whatever occupies the entry path so a download can replace it.
@@ -154,12 +163,12 @@ pub(super) fn cached_state(path: &Utf8Path, expected: &Sha256Hex) -> CachedState
 }
 
 /// Emits the cache hit, miss, corrupt or unreadable event for `path`.
-fn log_cache_state(state: CachedState, path: &Utf8Path) {
+fn log_cache_state(state: &CachedState, path: &Utf8Path) {
     match state {
         CachedState::Valid => log_cache_hit(path),
         CachedState::Missing => log_cache_miss(path),
         CachedState::Corrupt => log_cache_corrupt(path),
-        CachedState::Unreadable(error) => log_cache_unreadable(path, &error),
+        CachedState::Unreadable(error) => log_cache_unreadable(path, error),
     }
 }
 

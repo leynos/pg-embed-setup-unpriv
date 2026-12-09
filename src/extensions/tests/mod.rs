@@ -1,6 +1,7 @@
 //! Unit tests for the extension hook.
 
 mod acquire;
+mod acquire_reentrant;
 mod config;
 mod destination;
 mod digest;

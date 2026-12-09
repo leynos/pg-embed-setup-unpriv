@@ -22,13 +22,20 @@ use crate::{
 };
 
 /// Maps a cache-entry classification to its metric label.
-pub(super) fn record_cache(state: &CachedState) {
-    let label = match state {
+///
+/// Kept separate from [`record_cache_label`] so a caller can capture the label
+/// while it holds the cache lock and deliver it after releasing the lock.
+pub(super) fn cache_state_label(state: &CachedState) -> ExtensionCacheStateMetric {
+    match state {
         CachedState::Missing => ExtensionCacheStateMetric::Missing,
         CachedState::Valid => ExtensionCacheStateMetric::Valid,
         CachedState::Corrupt => ExtensionCacheStateMetric::Corrupt,
         CachedState::Unreadable(_) => ExtensionCacheStateMetric::Unreadable,
-    };
+    }
+}
+
+/// Records one cache-entry classification.
+pub(super) fn record_cache_label(label: ExtensionCacheStateMetric) {
     record(Metric::ExtensionCache(label));
 }
 
