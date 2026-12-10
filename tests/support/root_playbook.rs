@@ -168,8 +168,7 @@ impl Stubs {
     /// Builds the stub-first `PATH` for a child process.
     pub(crate) fn path(&self) -> std::ffi::OsString {
         let inherited = std::env::var_os("PATH").unwrap_or_default();
-        let paths = std::iter::once(self.bin.clone().into_os_string())
-            .chain(std::env::split_paths(&inherited));
+        let paths = std::iter::once(self.bin.clone()).chain(std::env::split_paths(&inherited));
         std::env::join_paths(paths).expect("join the stub and inherited PATH entries")
     }
 
