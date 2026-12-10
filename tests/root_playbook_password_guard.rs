@@ -37,24 +37,24 @@ use playbook::{EXAMPLE_MARKER, Script, run_in_pty};
 #[rstest::rstest]
 #[case::unset(None)]
 #[case::empty(Some(""))]
-fn missing_or_empty_password_aborts_each_setup_fence(#[case] input: Option<&str>) {
+fn missing_or_empty_password_aborts_each_setup_fence(#[case] password: Option<&str>) {
     for fence in setup_fences() {
         let stubs = Stubs::new(&["cargo"]);
-        let input = input.map(|text| format!("{text}\n"));
-        let output = run(fence, input.as_deref(), &stubs);
+        let stdin = password.map(|text| format!("{text}\n"));
+        let output = run(fence, stdin.as_deref(), &stubs);
         let (_, stderr) = streams(&output);
 
         assert!(
             !output.status.success(),
-            "{input:?}: the guard accepted the password",
+            "{password:?}: the guard accepted the password",
         );
         assert!(
             stderr.contains(MISSING_MESSAGE),
-            "{input:?}: the guard reported unexpected diagnostics:\n{stderr}",
+            "{password:?}: the guard reported unexpected diagnostics:\n{stderr}",
         );
         assert!(
             stubs.calls().is_none(),
-            "{input:?}: the guarded command ran despite the failed guard",
+            "{password:?}: the guarded command ran despite the failed guard",
         );
     }
 }
