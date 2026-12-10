@@ -3,7 +3,14 @@
 All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased
+## 0.9.0
+
+This is the final release published as `pg-embed-setup-unpriv`. The name will
+not be used after it: every later release is published as
+[`pgtestkit`](https://crates.io/crates/pgtestkit), whose v0.9.0 carries the
+same code under the new name. The
+[v0.9.0 migration guide](docs/v0-9-0-migration-guide.md#moving-to-pgtestkit)
+lists the three names that change.
 
 ### Breaking changes
 
@@ -22,11 +29,33 @@ All notable changes to this crate are recorded here. The format follows
 See the [v0.9.0 migration guide](docs/v0-9-0-migration-guide.md) for the
 actions these changes require.
 
+### Extension metrics
+
+- `observability::Metric` gains five variants for prebuilt extension
+  installation: `ExtensionHook`, `ExtensionCache`, `ExtensionDownload`,
+  `ExtensionArchive` and `ExtensionFile`, with seven new public value types
+  beside them. Their labels are closed enums, so no name, URL, path or digest
+  can reach a metric. `Metric` is `#[non_exhaustive]`, so a recorder with a
+  wildcard arm keeps compiling.
+
+### Documentation
+
+- The users' guide now opens with a first passing test and a goal-to-section
+  table, and its sections run from first use to reference material. The README
+  follows the same first test.
+- Every fenced example in the README, the users' guide and the v0.9.0
+  migration guide is tested: Rust examples compile under `make test-doc`, and
+  the other examples are held to the manifest, the binary and its real error
+  messages. Three examples that imported the private `error` module, and one
+  that called the now-`unsafe` `std::env::set_var`, are corrected.
+
 ### Dependency updates
 
 - The crate requires `ortho_config` 0.12.0 (it was 0.11.0), so a project that
-  pins `ortho_config` itself must move to 0.12 to share one copy. The `json5`,
-  `yaml`, and `toml` features remain enabled.
+  pins `ortho_config` itself must move to 0.12 to share one copy. That is a
+  compile-time requirement for a caller of `PgEnvCfg::load_with_env` with its
+  own environment source, or of `OrthoConfig` trait methods on `PgEnvCfg`. The
+  `json5`, `yaml`, and `toml` features remain enabled.
 
 ### Release process
 

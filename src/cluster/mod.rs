@@ -44,7 +44,7 @@
 //!
 //! ```toml
 //! [dependencies]
-//! pg-embedded-setup-unpriv = { version = "...", features = ["async-api"] }
+//! pg-embed-setup-unpriv = { version = "...", features = ["async-api"] }
 //! ```
 
 #[cfg(feature = "async-api")]

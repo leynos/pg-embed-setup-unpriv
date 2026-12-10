@@ -529,6 +529,55 @@ mistakes.
 Local Make does not provision Nixie, Merman or that toolchain, so `make all`
 omits `nixie`; run it by hand after changing a Mermaid diagram.
 
+## Tested documentation examples
+
+Every fenced example in `README.md`, `docs/users-guide.md` and the current
+migration guide (`docs/v0-9-0-migration-guide.md`) is a contract. The approach
+follows `leynos/netsuke`: each fence is preceded by a marker comment carrying a
+stable identifier, and the tests read the published text, not a copied fixture.
+
+```markdown
+<!-- tested-example: guide-first-test -->
+```
+
+`tests/documentation_examples/mod.rs` is the shared loader. It fails on an
+unmarked fence, an unterminated fence, a fence with no language, an empty
+identifier, or a duplicate identifier. A marker and its fence may be indented
+inside a numbered step; the indentation is removed from the loaded body.
+
+Table: How each kind of example is tested.
+
+| Language     | Contract                                                                                        | Run by           |
+| ------------ | ----------------------------------------------------------------------------------------------- | ---------------- |
+| `rust`       | Compiled as a doctest through `documentation_doctests` in `src/lib.rs`; pure examples also run. | `make test-doc`  |
+| `toml`       | Each dependency and version is compared with `Cargo.toml`, and each feature must exist.         | `make test`      |
+| `sh`, `bash` | Compared with the expected command, or exercised by a named test; `PG_*` names must be read.    | `make test`      |
+| `yaml`       | Runs the real setup binary name, with variables the crate reads and matching cache settings.    | `make test`      |
+| `text`       | Reproduced by running the setup binary (`tests/documentation_migration_errors.rs`).             | `make test`      |
+| `mermaid`    | Must carry `accTitle` and `accDescr`; rendered by `make nixie`.                                 | `make nixie`, CI |
+
+`tests/documentation_examples_contracts.rs` holds the table above to account:
+an example in a language with no contract fails the suite. When adding an
+example:
+
+- Give it a marker with a new identifier, prefixed `readme-`, `guide-` or
+  `migration-`.
+- Write Rust examples as complete programs or items that a reader can paste.
+  Use `rust,no_run` when the example starts a cluster, and
+  `rust,test_harness,no_run` when it declares a test (`#[rstest]`,
+  `#[tokio::test]`, `#[scenario]`). Without `test_harness`, the compiler drops
+  the test function before checking its body, and the contract test rejects the
+  fence.
+- The doctest module is gated on the `async-api` and `diesel-support`
+  features, because the guide documents both. `make test-doc` enables every
+  feature; a plain `cargo test --doc` skips these documents.
+- For a shell example that is not a fixed command, add a test that runs the
+  published text and name it in `SHELL_EXAMPLES_TESTED_ELSEWHERE`.
+
+When a release adds a migration guide, add it to `DOCUMENTS` in the loader and
+to `documentation_doctests`; the contract test fails until both name the same
+documents.
+
 ## Vendored OrthoConfig documentation
 
 `docs/ortho-config-users-guide.md` and

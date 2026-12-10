@@ -1,32 +1,67 @@
-# pg_embedded_setup_unpriv user guide
+# pg_embedded_setup_unpriv users' guide
 
-The `pg_embedded_setup_unpriv` binary prepares a PostgreSQL installation and
-data directory regardless of whether it starts with `root` privileges. When the
-process runs as `root` it stages directories for `nobody` and delegates
-PostgreSQL lifecycle commands to the worker helper, which executes as the
-sandbox user. Unprivileged invocations keep the current identity and provision
-directories with the caller’s UID. This guide explains how to configure the
-tool and integrate it into automated test flows.
+`pg_embedded_setup_unpriv` gives a Rust test suite a real PostgreSQL server
+without a container runtime, a separately installed server, or a page of
+environment variables. A test asks for a cluster; the library downloads
+PostgreSQL once, starts it, and stops it again when the test ends. The same
+test code works as an ordinary user on a laptop and as `root` in a CI container.
 
-## Prerequisites
+The crate has two parts:
+
+- a **library** that starts and stops clusters from test code, through the
+  `TestCluster` guard and ready-made `rstest` fixtures; and
+- a **command-line helper**, `pg_embedded_setup_unpriv`, that prepares a
+  PostgreSQL installation and data directory ahead of time, for example to warm
+  a CI cache.
+
+Most readers need only the library. This guide begins with a first passing test
+and works outwards: faster suites, configuration, and then the reference
+material on how clusters are laid out, secured, and observed.
+
+## Find your way
+
+Each row names a goal and the section that serves it. Newcomers can read the
+first three sections in order; everything after that stands alone.
+
+| Goal                                        | Start here                                                                                     |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Run a first test against PostgreSQL         | [Your first test](#your-first-test)                                                            |
+| Understand when a cluster starts and stops  | [RAII test clusters](#resource-acquisition-is-initialization-raii-test-clusters)               |
+| Use a cluster from `#[tokio::test]`         | [Async API](#async-api-for-tokiotest-contexts)                                                 |
+| Make a slow suite fast                      | [Faster test suites](#faster-test-suites)                                                      |
+| Pin a version, a port, or a directory       | [Configuration files](#configuration-files), [Explicit configuration](#explicit-configuration) |
+| Install an extension such as `pgvector`     | [Prebuilt extensions](#prebuilt-extensions)                                                    |
+| Run tests as `root` in a container          | [Integrating with root-only test agents](#integrating-with-root-only-test-agents)              |
+| Prepare a cluster from a shell or a CI step | [Prepare a cluster from the command line](#prepare-a-cluster-from-the-command-line)            |
+| Keep a flaky network from failing a CI run  | [Transient bootstrap failures in CI](#transient-bootstrap-failures-in-ci)                      |
+| Work out why a bootstrap failed             | [Troubleshooting](#troubleshooting)                                                            |
+| Move an existing project from 0.8.0         | [v0.9.0 migration guide](v0-9-0-migration-guide.md)                                            |
+
+_Table 1: Goals and the sections that serve them._
+
+## Before you start
+
+The library needs little, and the first test below works on a typical developer
+machine or hosted CI runner without any of this section. Read it when a
+platform is unusual, or when a first run fails.
+
+### Prerequisites
 
 - Linux, macOS, or Windows host. Linux supports both the root
   privilege-dropping path and the unprivileged path; macOS and Windows support
   the unprivileged path.
-- Rust toolchain specified in `rust-toolchain.toml` for developing this crate.
-  A project that depends on it needs Rust 1.94 or newer, the crate's
-  `rust-version` from 0.7.0. Releases 0.6.2 and 0.6.3 declared 1.92, releases
-  before 0.6.2 declared 1.85, and 0.6.1 required 1.94 through a direct
-  `postgresql_archive` requirement. The `msrv` CI job enforces the declared
-  version, and the change log records any later change to it.
+- Rust 1.94 or newer for a project that depends on the crate. The change log
+  records the requirement of each earlier release. Working on the crate itself
+  uses the toolchain pinned in `rust-toolchain.toml`.
 - Outbound network access to crates.io and the PostgreSQL binary archive.
 - System timezone database where required. On Unix-like systems, this package is
   usually named `tzdata`; Windows uses the platform timezone database.
 
-## Platform expectations
+### Platform expectations
 
-- Linux supports both privilege branches. Root executions require
-  `PG_EMBEDDED_WORKER` so the helper can drop to `nobody` for filesystem work.
+- Linux supports both privilege branches. Root executions need the
+  `pg_worker` helper, named by `PG_EMBEDDED_WORKER` or found on `PATH`, so
+  PostgreSQL lifecycle commands can run as `nobody`.
 - macOS runs the unprivileged path; root executions are expected to fail fast
   because privilege dropping is not supported on that target.
 - Windows always behaves as unprivileged, so the helper runs in-process and
@@ -37,387 +72,132 @@ tool and integrate it into automated test flows.
 - Windows on ARM is not a supported target because the upstream PostgreSQL
   binary archive does not provide `aarch64-pc-windows-msvc` binaries.
 
-## Supported host images and runtime packages
+## Your first test
 
-The staged `PostgreSQL` binaries are prebuilt and dynamically linked against
-the host's shared libraries. A host that lacks one of them cannot load
-`postgres`, and the failure would otherwise surface as an opaque cluster
-start-up error. The bootstrap therefore runs a runtime-compatibility preflight
-in the normal path, with no opt-in.
+This section takes a project from nothing to a passing test against a real
+PostgreSQL server. It assumes a working Rust toolchain and network access; see
+[Before you start](#before-you-start) for the details.
 
-### What the preflight checks and when
+### Add the dependencies
 
-The preflight asks the host's `ldd` which shared libraries (SONAMEs) the staged
-`postgres`, `initdb` and `pg_ctl` cannot resolve, and, after the extension hook
-runs, the same for the installed extension libraries (`vector.so`, for example).
-`postgresql_embedded` downloads, extracts and runs `initdb` inside a single
-`setup()` call, and this crate does not bypass that call. The check therefore
-runs at three points:
+Add the crate and `rstest` to the project's `Cargo.toml`. Both are test-only
+dependencies:
 
-- Before `Setup`, when a tree is already staged (a binary-cache hit or an
-  earlier install). This check precedes `initdb`.
-- After a failed `Setup`. On a first download nothing is staged beforehand, so
-  `initdb` fails first on an incompatible host. The preflight then inspects the
-  freshly staged tree and replaces that opaque failure with the explanation
-  below. A first run on an incompatible host therefore fails at `initdb` and is
-  then explained. Later runs check before `initdb`, unless a recorded pass
-  (below) skips the check.
-- After the extension hook, for the extension libraries it installed.
+<!-- tested-example: guide-first-test-dependencies -->
 
-A pass is remembered in a marker file inside the staged installation directory,
-keyed by the `PostgreSQL` version, the release URL, the host operating system
-release and architecture, and the size and modification time of the loader cache
-(`/etc/ld.so.cache`), which installing or removing a library package changes.
-A later run on the same host skips the check. The marker never enters the
-shared binary cache, so a cache that several hosts or images share is checked
-afresh for each installation. A failure is never remembered, and the
-explanation of a failed `Setup` always checks afresh. A host that changes
-libraries without touching the loader cache is not seen; delete the
-`.pg-embed-runtime-ok` file in the installation directory to force a new check.
-On a warm run the check costs a single file read; a cold check runs `ldd` three
-times, which took about 30 ms in total on the `ubuntu:24.04` container measured
-below.
-
-On failure the bootstrap returns a `BootstrapError` whose kind is
-`BootstrapErrorKind::RuntimeIncompatible`. Downcast its report to
-`RuntimePreflightError` to read the structured fields. The message names each
-binary, each missing SONAME, the host operating system from `/etc/os-release`,
-the `PostgreSQL` version and the archive source, and gives the two remedies:
-run on a supported host image, or point `with_releases_url` at an archive built
-for this host. The preflight never symlinks a SONAME and never fetches a
-library from another distribution.
-
-Only Linux is checked. On macOS and Windows the preflight is skipped.
-
-### Hosts without `ldd`
-
-The check needs `ldd`. When it cannot run, the bootstrap fails with
-`BootstrapErrorKind::RuntimeCheckIndeterminate` rather than passing silently.
-The one exception is the explanation of a failed first-download `Setup`: with no
-`ldd` the explanation cannot be made, so that run returns the original
-`initdb` failure with the same kind, plus a note that the runtime preflight was
-unavailable and why. The `libc-bin` package provides `ldd` and is installed on
-every Debian and Ubuntu image, so only distroless-style images lack it. Either
-install it, or opt out explicitly:
-
-```rust
-use pg_embedded_setup_unpriv::{PgEnvCfg, RuntimePreflight, TestBootstrapConfig};
-
-let config = TestBootstrapConfig::new(PgEnvCfg::default())
-    .with_runtime_preflight(RuntimePreflight::Skip);
+```toml
+[dev-dependencies]
+pg-embed-setup-unpriv = "0.9.0"
+rstest = "0.28"
 ```
 
-The opt-out is a builder option and not an environment variable.
+### Write a test
 
-The [v0.8.0 migration guide](v0-8-0-migration-guide.md) lists what changes for
-an existing consumer. The [v0.9.0 migration guide](v0-9-0-migration-guide.md)
-covers the configuration-file changes staged for the next release.
+Create `tests/database.rs`:
 
-### Supported host images
+<!-- tested-example: guide-first-test -->
 
-| Host image   | Status                                | Runtime packages                          |
-| ------------ | ------------------------------------- | ----------------------------------------- |
-| Ubuntu 24.04 | Verified                              | `libxml2`, `libgssapi-krb5-2`, `libc-bin` |
-| Ubuntu 26.04 | Unsupported with the current archives | None available; see the known gap below   |
+```rust,test_harness,no_run
+use pg_embedded_setup_unpriv::{test_support::test_cluster, TestCluster};
+use rstest::rstest;
 
-_Table 1: Supported host images and their runtime packages._
-
-The package list came from running the check against the real staged
-`PostgreSQL` 17.11.0 `x86_64-unknown-linux-gnu` archive in a bare
-`ubuntu:24.04` container (Ubuntu 24.04.5 LTS), measured on 23 November 2026.
-The bare image resolved every library except two:
-
-| Unresolved SONAME     | Binary               | Ubuntu 24.04 package |
-| --------------------- | -------------------- | -------------------- |
-| `libxml2.so.2`        | `postgres`           | `libxml2`            |
-| `libgssapi_krb5.so.2` | `postgres`, `initdb` | `libgssapi-krb5-2`   |
-
-_Table 2: Libraries unresolved on a bare `ubuntu:24.04` image._
-
-After `apt-get install libxml2 libgssapi-krb5-2` all three executables
-resolved. The remaining SONAMEs (`libssl.so.3`, `libcrypto.so.3`, `libz.so.1`,
-`libzstd.so.1`, `liblz4.so.1`, `liblzma.so.5` and the Kerberos support
-libraries) are already present on the base image or arrive as dependencies of
-those two packages. Developer machines and hosted runner images usually have
-both packages already; when one is missing, the preflight names it. The crate's
-own integration test (`tests/runtime_preflight.rs`) runs the preflight against
-the real archive in Linux CI, where a failure would fail the build.
-
-The same archive also passed the preflight on a Fedora 43 development host,
-which provides the same SONAMEs. Other distributions that provide them can run
-the archives and the preflight will confirm it, but they are not part of the
-verified set.
-
-### Known gap: Ubuntu 26.04
-
-Ubuntu 26.04 (which `ubuntu-latest` resolves to on GitHub-hosted runners) ships
-`libxml2-16`, which provides `libxml2.so.16` and no `libxml2.so.2`. The staged
-`postgres` needs `libxml2.so.2`, so it cannot load there, and installing
-packages does not help: the 26.04 archive index has no package providing that
-SONAME. Measured in a bare `ubuntu:26.04` container (Ubuntu 26.04.1 LTS),
-`postgres` leaves `libxml2.so.2` unresolved even with `libxml2-16` and
-`libgssapi-krb5-2` installed. Consumers should pin their `PostgreSQL` CI lanes
-to `ubuntu-24.04` until a compatible archive exists.
-
-As of 23 November 2026, theseus-rs does not publish archives for Ubuntu 26.04.
-Its releases carry one archive per target triple (for example
-`postgresql-17.11.0-x86_64-unknown-linux-gnu.tar.gz`, plus a `musl` variant),
-built on its `ubuntu-latest` runners, with no per-distribution variants and no
-open upstream issue about this gap
-(`https://github.com/theseus-rs/postgresql-binaries/issues`). That is the known
-gap; this crate does not fork or rebuild archives.
-
-### Pointing `with_releases_url` at an archive built for the host
-
-`TestBootstrapConfig::with_releases_url` selects where archives are downloaded
-from (see [Explicit configuration](#explicit-configuration)). An archive built
-for a newer host image must:
-
-- carry the same `PostgreSQL` version that the configuration selects, so the
-  version pin and the binary cache entry stay valid;
-- use the Theseus layout and naming, `postgresql-<version>-<target>.tar.gz`
-  with a `.sha256` file beside it, and the same `bin/`, `lib/` and `share/`
-  tree;
-- keep `lib/` and `share/extension/` where the prebuilt extension hook expects
-  them, built for the same `PostgreSQL` major and minor and the same target
-  triple, so the pgvector artefact the hook installs still loads; and
-- be served from a URL that begins with a repository `postgresql_archive`
-  supports (the Theseus repository, or the Zonky repository when that feature
-  is enabled). The crate does not register new download sources.
-
-Because of the last point, no archive for Ubuntu 26.04 is reachable today: the
-upgrade path opens when upstream publishes one. When it does, pass the
-repository URL to `with_releases_url`, and the preflight confirms that the
-result resolves on the host before any cluster starts. Because the release URL
-is not part of the binary-cache key, give the new source its own
-`binary_cache_dir` (see
-[Binary cache and release sources](#binary-cache-and-release-sources)). Also
-choose a fresh `runtime_dir`: an incompatible archive that is already staged in
-the old one is checked before any download, so the preflight would report it
-again. If an existing cluster keeps its explicit `PG_DATA_DIR`, set
-`PG_PASSWORD` to that cluster's password when switching installation
-directories: the password file lives in the installation tree, so the new
-directory has none and the bootstrap would otherwise fail with
-`ClusterPasswordMissing`.
-
-## Test backend selection
-
-`PG_TEST_BACKEND` selects the backend used by `bootstrap_for_tests()` and
-`TestCluster`. Supported values are:
-
-- unset or empty: `postgresql_embedded`
-- `postgresql_embedded`: run the embedded PostgreSQL backend
-
-Any other value triggers a `SKIP-TEST-CLUSTER` error, so test harnesses can
-intentionally skip the embedded cluster in mixed environments.
-
-The embedded backend downloads PostgreSQL binaries, initializes the data
-directory, and writes to the configured runtime and data paths. It requires
-outbound network access. On Linux, root workflows must supply
-`PG_EMBEDDED_WORKER` so the helper can drop privileges. On macOS, root
-execution is unsupported and expected to fail fast; on Windows the backend
-always runs in-process.
-
-Troubleshooting guidance:
-
-- If tests skip with `SKIP-TEST-CLUSTER: unsupported PG_TEST_BACKEND`, unset
-  `PG_TEST_BACKEND` or set it to `postgresql_embedded`.
-- If setup fails under root, verify `PG_EMBEDDED_WORKER` points to the worker
-  binary.
-
-## Quick start
-
-Tagged releases publish both CLI binaries in `cargo binstall` archives for:
-
-| Operating system | Targets                                                 |
-| ---------------- | ------------------------------------------------------- |
-| Linux            | `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu` |
-| macOS            | `aarch64-apple-darwin`, `x86_64-apple-darwin`           |
-| Windows          | `x86_64-pc-windows-msvc`                                |
-
-_Table 3: Host release targets for tagged `cargo binstall` archives._
-
-Install the host release with:
-
-```bash
-cargo binstall pg-embed-setup-unpriv
-```
-
-1. Choose directories for the staged PostgreSQL distribution and the cluster’s
-   data files. They must be writable by the invoking account on non-root runs
-   or by `nobody` on root runs. On Unix, existing target directories whose
-   modes are reapplied on non-root runs must also be owned by the invoking
-   account, unless the process holds a capability such as `CAP_FOWNER` that
-   permits the mode change. On Unix, each run reapplies the target modes; on
-   Windows no Unix modes are applied. Only the root-to-`nobody` path changes
-   directory ownership.
-
-2. For a fresh cluster, read a strong, unique password without echoing it:
-
-   ```bash
-   IFS= read -rs PG_PASSWORD
-   printf '\n'
-   ```
-
-   Then export the configuration:
-
-   ```bash
-   export PG_VERSION_REQ="=16.4.0"
-   export PG_RUNTIME_DIR="/var/tmp/pg-embedded-setup-it/install"
-   export PG_DATA_DIR="/var/tmp/pg-embedded-setup-it/data"
-   export PG_SUPERUSER="postgres"
-   if [ -z "${PG_PASSWORD:+set}" ]; then
-     : "${PG_PASSWORD:?Set PG_PASSWORD externally to a strong, unique password}"
-   fi
-   export PG_PASSWORD
-   # If the guard fails, stop here. Do not run step 3 until PG_PASSWORD is set.
-   ```
-
-   This walkthrough initializes a fresh cluster and requires a strong, unique
-   `PG_PASSWORD` supplied by the caller, for example from a password manager or
-   a random generator. The value must be set before the guard runs. The guard
-   tests only whether the value is set: it does not print the value, and it
-   does not expose the password to `set -x` traces. It fails with the message
-   shown when the value is unset or empty. If the guard fails, stop before step
-   3 rather than continuing with the variable unset.
-
-   For an existing cluster, skip the password entry, the guard, and the
-   `export PG_PASSWORD` line. Run `unset PG_PASSWORD` to reuse the password
-   stored in `<install>/.pgpass`. A `password` supplied by a configuration file
-   also counts as explicit, so remove it as well before relying on the stored
-   password. To use the original password explicitly, read it with
-   `IFS= read -rs PG_PASSWORD`, then run `export PG_PASSWORD`. A value left
-   exported overrides the stored password and can cause authentication to fail.
-
-   With no base root configured, an unset leaf is derived under
-   `/var/tmp/pg-embed-{uid}` on Linux and the BSDs, one tree per user that
-   every project on the host shares. Supply a base root (`PG_EMBED_ROOT` or the
-   `embed_root` configuration-file key) to give a project or a test run its own
-   tree (`<root>/install` and `<root>/data`); the two leaf settings still win
-   when set. A derived `<root>/data` holds one directory per test-cluster
-   bootstrap, so concurrent test processes can share one root; the setup-only
-   `run` and CLI keep `<root>/data` itself (see "Per-cluster data directories"
-   below). On macOS and Windows there is no per-user default tree: when no
-   source supplies a base root, the `postgresql_embedded` defaults apply; when
-   one does, each leaf that has no explicit override is derived from it.
-
-   If no configuration source supplies a version requirement, the helper
-   accepts any release, so upstream's newest listed release wins when the
-   helper must consult upstream. A matching binary-cache entry is used first,
-   and without a requirement it can be an older release. Set `PG_VERSION_REQ` or
-   `version_req` in a configuration file to a semver requirement to choose a
-   specific release. When an installation directory contains version-named
-   subdirectories, the highest version matching that requirement is selected;
-   non-matching versioned directories are ignored. If a matching binary-cache
-   entry is copied successfully, the helper uses that versioned copy instead of
-   an existing direct installation. Otherwise, a direct installation containing
-   `bin/` is reused as-is, without checking it against that requirement.
-
-   The diagram shows how subdirectories are filtered and ordered: directories
-   without `bin/` are ignored, non-semver names remain as lexical fallbacks,
-   and versioned directories must satisfy the requirement before the highest
-   eligible candidate is selected.
-
-   ```mermaid
-   flowchart TD
-       accTitle: PostgreSQL installation directory selection
-       accDescr: Filter by bin/ and VersionReq; keep lexical fallbacks, then sort and select the highest candidate.
-       A[Scan installation subdirectories] --> B{Directory has bin/}
-       B -- No --> X[Ignore directory]
-       B -- Yes --> C{Semver name?}
-       C -- No --> D[Keep as lexical fallback]
-       C -- Yes --> E{VersionReq accepts version?}
-       E -- No --> X
-       E -- Yes --> F[Keep eligible version]
-       D --> G[Sort candidates]
-       F --> G
-       G --> H[Select highest eligible candidate]
-   ```
-
-   _Figure: Installation subdirectories are filtered by `bin/` and the version
-   requirement, then sorted to select the highest eligible candidate._
-
-   Releases before 0.7.0 failed on named time zones with PostgreSQL 18.6.1 and
-   later, because their archive dependency dropped the hard-linked time-zone
-   files. 0.7.0 extracts them. If named zones still fail, remove a cache entry
-   that an older release filled before retrying; see
-   [binary cache troubleshooting](cache.md#cache-entries-and-stale-time-zone-data).
-
-   Test clusters cap `max_connections` at 20 (a `postgres` container defaults
-   to 100); set `PG_MAX_CONNECTIONS` when parallel test runners need more. The
-   override applies to plain `bootstrap()` runs as well as test bootstraps, and
-   values below 4 are rejected because PostgreSQL keeps three connection slots
-   for superusers below `max_connections`.
-
-   Optionally set `PG_SHUTDOWN_TIMEOUT_SECS` to override the 15-second drop
-   budget. The helper accepts values between `1` and `600` seconds and reports
-   an error when the override falls outside that range or cannot be parsed.
-
-3. Run the installed helper (`pg_embedded_setup_unpriv`). The command reuses an
-   available installation or downloads the selected PostgreSQL release when
-   needed. It ensures the directories exist and applies Unix modes of `0755` to
-   the installation directory and its `cache` child, and `0700` to its `run`
-   child and the data directory. On Unix, both supported privilege flows
-   reapply these modes. On Windows, Unix modes are skipped, and the helper does
-   not set or change ACLs. New directories normally inherit inheritable ACL
-   entries from their parent; if none apply, Windows uses the creator token's
-   default DACL. The helper reuses an existing data directory when it contains
-   a completed cluster; otherwise, it initializes the cluster with the provided
-   credentials via `initdb`. The root-to-`nobody` worker treats the directory
-   as set up when it exists, contains `PG_VERSION`, and the installation
-   reports a status other than not-installed; otherwise, it removes a non-empty
-   directory that lacks `global/pg_filenode.map` before initializing. A
-   non-root run with an invalid non-empty directory fails and leaves it for
-   manual cleanup. The PostgreSQL server is **not** started — the installation
-   is left ready for subsequent use by `TestCluster` or other tools.
-   Invocations that begin as `root` prepare directories for `nobody` before the
-   worker drops privileges for PostgreSQL lifecycle commands. Only this
-   root-to-`nobody` path changes ownership, and it repeats those ownership
-   fix-ups on every call.
-
-4. Pass the resulting paths and credentials to the test suite. Direct
-   `postgresql_embedded` usage after the setup step can reuse the staged
-   binaries and data directory without needing `root`.
-
-## Bootstrap for test suites
-
-Invoke `pg_embedded_setup_unpriv::bootstrap_for_tests()` in integration suites
-when both the prepared filesystem layout and the resulting settings are needed.
-The helper performs the same orchestration as the CLI entry point but returns a
-`TestBootstrapSettings` struct containing the final
-`postgresql_embedded::Settings` and the environment variables required to
-exercise the cluster.
-
-```rust
-use pg_embedded_setup_unpriv::{bootstrap_for_tests, TestBootstrapSettings};
-use pg_embedded_setup_unpriv::error::BootstrapResult;
-
-fn bootstrap() -> BootstrapResult<TestBootstrapSettings> {
-    let prepared = bootstrap_for_tests()?;
-    for (key, value) in prepared.environment.to_env() {
-        match value {
-            Some(value) => std::env::set_var(&key, value),
-            None => std::env::remove_var(&key),
-        }
-    }
-    Ok(prepared)
+#[rstest]
+fn connects_to_postgres(test_cluster: TestCluster) {
+    let url = test_cluster.connection().database_url("postgres");
+    assert!(url.starts_with("postgresql://"));
 }
 ```
 
-`bootstrap_for_tests()` ensures that `PGPASSFILE`, `HOME`, `XDG_CACHE_HOME`,
-`XDG_RUNTIME_DIR`, and `TZ` are populated with deterministic defaults. When a
-timezone database can be discovered (currently on Unix-like hosts) the helper
-also sets `TZDIR`; otherwise it leaves any caller-provided value untouched so
-platform-specific defaults remain available. If the system timezone database is
-missing, the helper returns an error advising the caller to install `tzdata` or
-set `TZDIR` explicitly, making the dependency visible during test startup
-rather than when PostgreSQL launches.
+Naming a `test_cluster: TestCluster` parameter is the whole request. `rstest`
+sees the imported fixture, starts a cluster before the test body runs, and
+passes it in. `database_url` returns a `postgresql://` URL that carries the
+generated credentials, ready to hand to any PostgreSQL client.
 
-`bootstrap_for_tests()` also inserts a small set of PostgreSQL server
-configuration entries into `bootstrap.settings.configuration` to minimize
-background and parallel worker processes for ephemeral test clusters. Suites
-that need different behaviour can override these values by mutating the
-configuration map before starting the cluster.
+### Run it
+
+<!-- tested-example: guide-first-test-run -->
+
+```bash
+cargo test
+```
+
+The first run downloads a PostgreSQL archive and initializes a cluster, so
+allow it a minute or two. Later runs reuse the downloaded binaries and start
+much sooner. When the test ends, the `TestCluster` value is dropped: the server
+stops and its data directory is removed, so nothing is left running.
+
+### If the first run fails
+
+A failure here is nearly always about the host rather than the test. The panic
+message begins with `SKIP-TEST-CLUSTER` and keeps the underlying error.
+
+| What the error mentions                       | What to do                                                                                                    |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| A download, a repository, or a rate limit     | Check outbound network access; set `GITHUB_TOKEN` when GitHub rate-limits the runner.                         |
+| Missing shared libraries, or `libxml2.so.2`   | Install the packages in [Supported host images](#supported-host-images), or move to a supported image.        |
+| `PG_EMBEDDED_WORKER`, privileges, or `nobody` | The process is `root`: see [Integrating with root-only test agents](#integrating-with-root-only-test-agents). |
+| A time zone, `tzdata`, or `TZDIR`             | Install the host's `tzdata` package.                                                                          |
+
+_Table 2: First-run failures and their remedies._
+
+[Troubleshooting](#troubleshooting) covers the less common cases.
+
+### Using the `rstest` fixture
+
+The first test above is the whole pattern. The
+`pg_embedded_setup_unpriv::test_support::test_cluster` fixture constructs a
+`TestCluster` guard on demand: import the fixture so it is in scope, declare a
+`test_cluster: TestCluster` parameter inside an `#[rstest]` function, and the
+macro injects the running cluster. The value gives access to the connection
+details, as here, where a test reads the port the server chose:
+
+<!-- tested-example: guide-rstest-fixture -->
+
+```rust,test_harness,no_run
+use pg_embedded_setup_unpriv::{test_support::test_cluster, TestCluster};
+use rstest::rstest;
+
+#[rstest]
+fn runs_migrations(test_cluster: TestCluster) {
+    let metadata = test_cluster.connection().metadata();
+    assert!(metadata.port() > 0);
+}
+```
+
+The `test_cluster` and `shared_test_cluster` fixtures are synchronous. They
+construct the cluster with `TestCluster::new()`, so they must not be used in
+async tests; use `TestCluster::start_async()` there (see [Async API for
+`#[tokio::test]` contexts](#async-api-for-tokiotest-contexts)).
+
+The fixture also works with `rstest-bdd`, a Behaviour-Driven Development (BDD)
+crate, so behaviour tests can stay declarative:
+
+<!-- tested-example: guide-rstest-bdd-scenario -->
+
+```rust,test_harness,no_run
+use pg_embedded_setup_unpriv::{test_support::test_cluster, TestCluster};
+use rstest_bdd_macros::scenario;
+
+#[scenario(path = "tests/features/test_cluster_fixture.feature", index = 0)]
+fn coverage(test_cluster: TestCluster) {
+    let _ = test_cluster.environment();
+}
+```
+
+If PostgreSQL cannot start, the fixture panics with a
+`SKIP-TEST-CLUSTER`-prefixed message that retains the original error. Unit
+tests fail immediately. A behaviour suite can match on that prefix to turn a
+known transient condition into a soft skip.
+
+### Where to go next
+
+- One cluster per test is the simplest model and the slowest. When a suite
+  grows, [Faster test suites](#faster-test-suites) shows how to share one
+  cluster and clone a migrated template database in milliseconds.
+- To choose the PostgreSQL version, the port, or where files live, see
+  [Configuration files](#configuration-files).
+- For async tests, see
+  [Async API for `#[tokio::test]` contexts](#async-api-for-tokiotest-contexts).
 
 ## Resource Acquisition Is Initialization (RAII) test clusters
 
@@ -428,14 +208,16 @@ produced by the bootstrap helper, and exposes the configuration to callers.
 Dropping the guard stops the instance and restores the prior process
 environment, so subsequent tests start from a clean slate.
 
+<!-- tested-example: guide-raii-cluster -->
+
 ```rust,no_run
-use pg_embedded_setup_unpriv::{TestCluster, error::BootstrapResult};
+use pg_embedded_setup_unpriv::{BootstrapResult, TestCluster};
 
 fn exercise_cluster() -> BootstrapResult<()> {
     let cluster = TestCluster::new()?;
     let url = cluster.settings().url("app_db");
     // Issue queries using any preferred client here.
-drop(cluster); // PostgreSQL shuts down automatically.
+    drop(cluster); // PostgreSQL shuts down automatically.
     Ok(())
 }
 ```
@@ -448,14 +230,16 @@ By default the guard removes the PostgreSQL data directory when it drops. Use
 `CleanupMode` to control whether the installation directory is removed or to
 skip cleanup for debugging:
 
+<!-- tested-example: guide-cleanup-mode -->
+
 ```rust,no_run
 use pg_embedded_setup_unpriv::{CleanupMode, TestCluster};
 
-# fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
-let cluster = TestCluster::new()?.with_cleanup_mode(CleanupMode::Full);
-drop(cluster);
-# Ok(())
-# }
+fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+    let cluster = TestCluster::new()?.with_cleanup_mode(CleanupMode::Full);
+    drop(cluster);
+    Ok(())
+}
 ```
 
 Shared clusters created with `test_support::shared_test_cluster()` are
@@ -480,15 +264,21 @@ constructor and shutdown methods.
 
 Enable the feature in your `Cargo.toml`:
 
+<!-- tested-example: guide-async-dependency -->
+
 ```toml
 [dev-dependencies]
-pg-embed-setup-unpriv = { version = "0.8.0", features = ["async-api"] }
+pg-embed-setup-unpriv = { version = "0.9.0", features = ["async-api"] }
 ```
 
-Then use `start_async()` and `stop_async()` in your async tests:
+The test project also needs its own `tokio` dev-dependency with the `macros` and
+`rt` features, for `#[tokio::test]`. Then use `start_async()` and
+`stop_async()` in the async tests:
 
-```rust,no_run
-use pg_embedded_setup_unpriv::{TestCluster, error::BootstrapResult};
+<!-- tested-example: guide-async-cluster -->
+
+```rust,test_harness,no_run
+use pg_embedded_setup_unpriv::{BootstrapResult, TestCluster};
 
 #[tokio::test]
 async fn test_async_database_operations() -> BootstrapResult<()> {
@@ -507,6 +297,8 @@ async fn test_async_database_operations() -> BootstrapResult<()> {
 Async clusters behave like the synchronous guard: the same accessors apply, and
 the environment overrides are restored on shutdown. `stop_async()` consumes the
 guard, so capture any required connection details before calling it.
+`TestCluster::start_async_split()` returns the `ClusterHandle` and
+`ClusterGuard` pair instead, for tests that share the handle across tasks.
 
 **Important:** `stop_async()` must be called explicitly before the cluster goes
 out of scope. Unlike the synchronous API where `Drop` can reliably shut down
@@ -523,12 +315,474 @@ running as `root`, the async API still delegates to the worker helper, and
 those operations are executed with `spawn_blocking` so they do not block the
 async executor.
 
+## Faster test suites
+
+Starting a cluster for every test gives perfect isolation and costs seconds
+each time. Most suites need less: one cluster for the whole test binary and a
+database per test. This section builds up to that pattern in three steps.
+
+1. Share one cluster with the `shared_test_cluster` fixture.
+2. Give each test its own database, and drop it afterwards.
+3. Clone each database from a migrated template instead of running migrations
+   again.
+
+[Performance comparison](#performance-comparison) summarizes what each step
+buys, so a suite can stop at whichever step is fast enough.
+
+### Shared cluster fixture for fast test isolation
+
+When test execution time is critical, use the `shared_test_cluster` fixture
+instead of `test_cluster`. The shared fixture initializes a single `PostgreSQL`
+cluster on first access and reuses it across all tests in the same binary,
+eliminating per-test bootstrap overhead.
+
+<!-- tested-example: guide-shared-fixture -->
+
+```rust,test_harness,no_run
+use pg_embedded_setup_unpriv::{
+    test_support::shared_test_cluster, BootstrapResult, TestCluster,
+};
+use rstest::rstest;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+static DB_COUNTER: AtomicUsize = AtomicUsize::new(0);
+
+fn unique_database_name() -> String {
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |duration| duration.as_nanos());
+    let id = DB_COUNTER.fetch_add(1, Ordering::Relaxed);
+    format!("shared_db_{}_{timestamp}_{id}", std::process::id())
+}
+
+#[rstest]
+fn uses_shared_cluster(shared_test_cluster: &'static TestCluster) -> BootstrapResult<()> {
+    let db_name = unique_database_name();
+
+    // Create a per-test database for isolation.
+    shared_test_cluster.create_database(db_name.as_str())?;
+
+    // Run tests against the database.
+    let url = shared_test_cluster.connection().database_url(&db_name);
+    assert!(url.contains(&db_name));
+
+    // Clean up the per-test database.
+    shared_test_cluster.drop_database(db_name.as_str())?;
+    Ok(())
+}
+```
+
+For programmatic access without `rstest`, use `shared_cluster()` directly:
+
+<!-- tested-example: guide-shared-cluster -->
+
+```rust,no_run
+use pg_embedded_setup_unpriv::test_support::shared_cluster;
+
+fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+    let cluster = shared_cluster()?;
+
+    // Multiple calls return the same instance
+    let cluster2 = shared_cluster()?;
+    assert!(std::ptr::eq(cluster, cluster2));
+    Ok(())
+}
+```
+
+A third fixture, `shared_test_cluster_handle`, yields a
+`&'static ClusterHandle` to the same shared cluster. The handle is `Send` and
+`Sync`, so use it when a test passes the cluster to another thread or task.
+
+**When to use each fixture:**
+
+| Fixture               | Use case                                          |
+| --------------------- | ------------------------------------------------- |
+| `test_cluster`        | Tests that modify cluster-level settings or state |
+| `shared_test_cluster` | Tests that only need database-level isolation     |
+
+_Table 3: Fixture selection for `pg-embed-setup-unpriv` test clusters._
+
+The shared cluster is particularly effective when combined with template
+databases (see "Database lifecycle management" below) to reduce per-test
+overhead from seconds to milliseconds.
+
+### Connection helpers and Diesel integration
+
+`TestCluster::connection()` exposes `TestClusterConnection`, a lightweight view
+over the running cluster's connection metadata. Use it to read the host, port,
+superuser name, generated password, or the `.pgpass` path without cloning the
+entire bootstrap struct. When you need to persist those values beyond the guard
+you can call `metadata()` to obtain an owned `ConnectionMetadata`.
+
+Enable the `diesel-support` feature to call `diesel_connection()` and obtain a
+ready-to-use `diesel::PgConnection`. The default feature set keeps Diesel
+optional for consumers.
+
+<!-- tested-example: guide-diesel-connection -->
+
+```rust,no_run
+use diesel::prelude::*;
+use pg_embedded_setup_unpriv::TestCluster;
+
+fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+    let cluster = TestCluster::new()?;
+    let connection = cluster.connection();
+    let url = connection.database_url("postgres");
+    assert!(url.starts_with("postgresql://"));
+
+    #[derive(QueryableByName)]
+    struct ValueRow {
+        #[diesel(sql_type = diesel::sql_types::Integer)]
+        value: i32,
+    }
+
+    let mut diesel_conn = connection.diesel_connection("postgres")?;
+    let rows: Vec<ValueRow> = diesel::sql_query("SELECT 1 AS value")
+        .load(&mut diesel_conn)
+        .expect("the query should run");
+    assert_eq!(rows.first().map(|row| row.value), Some(1));
+    Ok(())
+}
+```
+
+### Database lifecycle management
+
+`TestClusterConnection` provides methods for programmatically creating and
+dropping databases on the running cluster. These are useful for test isolation
+patterns where each test creates its own database to avoid cross-test
+interference.
+
+<!-- tested-example: guide-database-lifecycle -->
+
+```rust,no_run
+use pg_embedded_setup_unpriv::TestCluster;
+
+fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+    let cluster = TestCluster::new()?;
+    let conn = cluster.connection();
+
+    // Create a new database
+    conn.create_database("my_test_db")?;
+
+    // Check if a database exists
+    assert!(conn.database_exists("my_test_db")?);
+    assert!(conn.database_exists("postgres")?); // Built-in database
+
+    // Drop the database when done
+    conn.drop_database("my_test_db")?;
+    assert!(!conn.database_exists("my_test_db")?);
+    Ok(())
+}
+```
+
+The `TestCluster` type also exposes convenience wrappers that delegate to the
+connection methods:
+
+<!-- tested-example: guide-database-lifecycle-cluster -->
+
+```rust,no_run
+use pg_embedded_setup_unpriv::TestCluster;
+
+fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+    let cluster = TestCluster::new()?;
+
+    // These delegate to cluster.connection().create_database(...) etc.
+    cluster.create_database("my_test_db")?;
+    assert!(cluster.database_exists("my_test_db")?);
+    cluster.drop_database("my_test_db")?;
+    Ok(())
+}
+```
+
+All methods connect to the `postgres` database as the superuser to execute the
+Data Definition Language (DDL) statements. Errors are returned when:
+
+- Creating a database that already exists
+- Dropping a database that does not exist
+- Dropping a database with active connections
+- Connection to the cluster fails
+
+### Template databases for fast test isolation
+
+PostgreSQL's `CREATE DATABASE … TEMPLATE` mechanism clones an existing database
+via a filesystem-level copy, completing in milliseconds regardless of schema
+complexity. This is significantly faster than running migrations on each test
+database.
+
+<!-- tested-example: guide-template-clone -->
+
+```rust,no_run
+use pg_embedded_setup_unpriv::TestCluster;
+
+fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+    let cluster = TestCluster::new()?;
+
+    // Create a template database and apply migrations
+    cluster.create_database("my_template")?;
+    // ... run migrations on my_template ...
+
+    // Clone the template for each test (milliseconds vs seconds)
+    cluster.create_database_from_template("test_db_1", "my_template")?;
+    cluster.create_database_from_template("test_db_2", "my_template")?;
+    Ok(())
+}
+```
+
+Template helpers live on `TestClusterConnection` and are also exposed on
+`TestCluster` for convenience. Use unique database names. The examples combine
+a process ID, current timestamp, and atomic counter to reduce collisions
+between parallel tests and with databases retained from earlier runs.
+
+The `ensure_template_exists` method provides concurrency-safe template creation
+with per-template locking to prevent race conditions when multiple tests try to
+initialize the same template simultaneously. The per-name lock is held while
+the template is created and while the setup callback runs. A caller that
+creates the template returns success only after its setup completes; a caller
+that finds the template already present accepts it as-is without rerunning
+setup or verifying that setup ever completed. As described below, a failed
+rollback can leave a partial template that later callers accept in this way.
+
+If setup fails after the helper created the template, the helper makes one
+rollback attempt by dropping the partial template. A successful rollback
+returns the original setup error, or resumes a setup panic. A failed rollback
+returns a combined error that describes both failures and does not resume a
+setup panic.
+
+Rollback uses PostgreSQL's `DROP DATABASE`, which PostgreSQL refuses while the
+template has active connections. A failed rollback can therefore leave the
+partial template in place, and later calls treat it as already existing without
+rerunning setup. If you must not reuse such a template, drop it explicitly or
+choose a different template name. Errors and unwinds release the per-name lock
+in every case.
+
+<!-- tested-example: guide-ensure-template -->
+
+```rust,no_run
+use pg_embedded_setup_unpriv::TestCluster;
+
+fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+    let cluster = TestCluster::new()?;
+
+    // Only creates and migrates if the template doesn't exist
+    cluster.ensure_template_exists("migrated_template", |db_name| {
+        // Run migrations on the newly created database
+        // e.g., diesel::migration::run(&mut conn)?;
+        Ok(())
+    })?;
+
+    // Clone for the test
+    cluster.create_database_from_template("test_db", "migrated_template")?;
+    Ok(())
+}
+```
+
+For versioned template names that automatically invalidate when migrations
+change, use the `hash_directory` helper to generate a content-based hash:
+
+<!-- tested-example: guide-hash-directory -->
+
+```rust,no_run
+use pg_embedded_setup_unpriv::test_support::hash_directory;
+
+fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+    let hash = hash_directory("migrations")?;
+    let template_name = format!("template_{}", &hash[..8]);
+    // Template name changes when any migration file changes
+    Ok(())
+}
+```
+
+If you already track a migration version, include it in the template name
+instead (for example, `format!("template_v{SCHEMA_VERSION}")`). This keeps
+template invalidation explicit without hashing the migration directory.
+
+### Performance comparison
+
+The following table reports approximate benchmark results from one development
+test environment. Treat the timings as environment-dependent guidance rather
+than guaranteed performance figures.
+
+| Approach                       | Bootstrap | Per-test overhead | Isolation |
+| ------------------------------ | --------- | ----------------- | --------- |
+| Per-test `TestCluster`         | Per test  | 20–30 seconds     | Full      |
+| Shared cluster, fresh database | Once      | 1–5 seconds       | Database  |
+| Shared cluster, template clone | Once      | 10–50 ms          | Database  |
+
+_Table 4: Performance comparison for test isolation approaches._
+
+**When to use each approach:**
+
+- **Per-test cluster (`test_cluster` fixture):** Use when tests modify
+  cluster-level settings, require specific PostgreSQL versions, or need
+  complete isolation from other tests.
+- **Shared cluster with fresh databases:** Use when tests need database-level
+  isolation but can share the same cluster. Suitable when migration overhead is
+  acceptable.
+- **Shared cluster with template cloning (`shared_test_cluster` fixture):** Use
+  for maximum performance when tests only need database-level isolation.
+  Requires upfront template creation, but reduces per-test overhead by orders
+  of magnitude.
+
+### Database cleanup strategies
+
+Databases created directly with `create_database` in a shared cluster remain
+present for the process lifetime unless explicitly dropped; cluster shutdown
+does not drop them individually. This can consume disk space during a run and
+cause name collisions if names are reused. At process exit, the hook attempts
+to stop the first registered cluster and handles directories according to
+`CleanupMode`; databases in a preserved data directory remain on disk. Use
+unique per-test database names. Close clients and drain connection pools before
+cleanup: `drop_database` fails if the database is missing or has active
+connections. `TemporaryDatabase` provides best-effort implicit cleanup when its
+guard leaves scope.
+
+**Explicit cleanup:** Drop databases after each test to reclaim disk space and
+prevent name collisions:
+
+<!-- tested-example: guide-explicit-cleanup -->
+
+```rust,no_run
+use pg_embedded_setup_unpriv::test_support::shared_cluster;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+static DB_COUNTER: AtomicUsize = AtomicUsize::new(0);
+
+fn unique_database_name() -> String {
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |duration| duration.as_nanos());
+    let id = DB_COUNTER.fetch_add(1, Ordering::Relaxed);
+    format!("shared_db_{}_{timestamp}_{id}", std::process::id())
+}
+
+fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+    let cluster = shared_cluster()?;
+    let db_name = unique_database_name();
+    cluster.create_database(db_name.as_str())?;
+
+    // ... run test ...
+
+    // Close clients and drain pools before cleanup.
+    cluster.drop_database(db_name.as_str())?; // Explicit cleanup
+    Ok(())
+}
+```
+
+This explicit cleanup runs only if execution reaches `drop_database`. If the
+test returns early or panics after creating the database, it remains in the
+shared cluster. Use `TemporaryDatabase` when a cleanup attempt is needed on
+scope exit; its implicit drop is best-effort and logs a warning on failure.
+
+### Automatic cleanup with TemporaryDatabase
+
+`TemporaryDatabase` provides automatic per-database cleanup for shared
+clusters. The `temporary_database` and `temporary_database_from_template`
+methods are available on `TestCluster`, `ClusterHandle`, and
+`TestClusterConnection`; they require no feature flag. When a guard goes out of
+scope, it attempts to drop its database. A failed implicit drop logs a warning
+and does not fail the test. The guard does not keep the server alive, and the
+shared server outlives the guard. It does not generate unique names, so each
+test must use a unique name. Close clients and drain connection pools before
+cleanup; use `force_drop()` if sessions remain open.
+
+<!-- tested-example: guide-temporary-database -->
+
+```rust,no_run
+use pg_embedded_setup_unpriv::test_support::shared_cluster;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+static DB_COUNTER: AtomicUsize = AtomicUsize::new(0);
+
+fn unique_database_name() -> String {
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |duration| duration.as_nanos());
+    let id = DB_COUNTER.fetch_add(1, Ordering::Relaxed);
+    format!("shared_db_{}_{timestamp}_{id}", std::process::id())
+}
+
+fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+    let cluster = shared_cluster()?;
+    let db_name = unique_database_name();
+
+    // The guard drops this uniquely named database when it leaves scope.
+    let temp_db = cluster.temporary_database(db_name.as_str())?;
+
+    // Use the database
+    let url = temp_db.url();
+    // ... run queries ...
+
+    // Database is dropped automatically when temp_db goes out of scope
+    drop(temp_db);
+    Ok(())
+}
+```
+
+For template-based workflows, use `temporary_database_from_template`:
+
+<!-- tested-example: guide-temporary-database-from-template -->
+
+```rust,no_run
+use pg_embedded_setup_unpriv::TestCluster;
+
+fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+    let cluster = TestCluster::new()?;
+
+    // Ensure the template exists
+    cluster.ensure_template_exists("migrated_template", |_| Ok(()))?;
+
+    // Create a temporary database from the template
+    let temp_db = cluster.temporary_database_from_template("test_db", "migrated_template")?;
+
+    // Database is automatically dropped when temp_db goes out of scope
+    Ok(())
+}
+```
+
+**Drop behaviour:**
+
+- `drop_database()` — Explicitly drop the database, failing if connections
+  exist. Consumes the guard.
+- `force_drop()` — Terminate active connections before dropping. Useful when
+  connection pools haven't been drained.
+- Implicit drop (guard goes out of scope) — Best-effort drop with a warning
+  logged on failure.
+
+## Test backend selection
+
+`PG_TEST_BACKEND` selects the backend used by `bootstrap_for_tests()` and
+`TestCluster`. Supported values are:
+
+- unset or empty: `postgresql_embedded`
+- `postgresql_embedded`: run the embedded PostgreSQL backend
+
+Any other value triggers a `SKIP-TEST-CLUSTER` error, so test harnesses can
+intentionally skip the embedded cluster in mixed environments.
+
+The embedded backend downloads PostgreSQL binaries, initializes the data
+directory, and writes to the configured runtime and data paths. It requires
+outbound network access. On Linux, root workflows must supply the `pg_worker`
+helper, through `PG_EMBEDDED_WORKER` or on `PATH`, so the helper can drop
+privileges. On macOS, root execution is unsupported and expected to fail fast;
+on Windows the backend always runs in-process.
+
+Troubleshooting guidance:
+
+- If tests skip with `SKIP-TEST-CLUSTER: unsupported PG_TEST_BACKEND`, unset
+  `PG_TEST_BACKEND` or set it to `postgresql_embedded`.
+- If setup fails under root, verify `PG_EMBEDDED_WORKER` points to the worker
+  binary, or that `pg_worker` is on `PATH`.
+
 ## Configuration files
 
 The zero-configuration helpers also read an optional configuration file. With
-no explicit selection, `ortho_config` searches for `.pg.toml` in the working
-directory and in the platform configuration directories, using the same `PG`
-application name as the environment variables.
+no explicit selection, `ortho_config` searches the working directory, the home
+directory and the platform configuration directories, using the same `PG`
+application name as the environment variables. In each it looks for
+`pg/config.toml` and then `.pg.toml`.
 
 Set `PG_CONFIG_PATH` to select a file explicitly. A non-empty value is a
 required choice: a missing, unreadable, or malformed selected file fails the
@@ -540,8 +794,10 @@ in precedence, so a variable overrides a file value.
 TOML is always enabled. This crate also enables the JSON5 and YAML formats, so
 a selected file may use any of the three. A file may name a parent with
 `extends`; one chain may contain at most 64 files, counting the file that
-starts it. A deeper chain fails with `OrthoError::ExtendsDepthExceeded` instead
-of loading without a bound.
+starts it. A deeper chain fails instead of loading without a bound. The failure
+reaches a caller wrapped in this crate's configuration error, with the message
+`extends chain exceeds the maximum depth of 64 files`; the underlying cause is
+`OrthoError::ExtendsDepthExceeded`.
 
 Moving a project from `ortho_config` 0.11.0 to 0.12.0 changes two file-related
 behaviours: a broken explicit selection now fails closed instead of falling
@@ -564,6 +820,8 @@ ask for different settings in the same process.
 `TestBootstrapConfig` resolves that state explicitly. Build one from a
 `PgEnvCfg`, optionally add the worker binary, shutdown timeout, and release
 URL, then pass it to the `*_with` constructors:
+
+<!-- tested-example: guide-explicit-configuration -->
 
 ```rust,no_run
 use std::time::Duration;
@@ -615,8 +873,6 @@ seconds; the default is 15 seconds.
 Some inputs are still ambient by design. They are read after configuration
 resolution, and none of them can be supplied through `TestBootstrapConfig`:
 
-Table 4: Inputs that remain ambient after explicit configuration resolution.
-
 | Input                         | When it is read                                                    |
 | ----------------------------- | ------------------------------------------------------------------ |
 | `PG_EMBED_DURABLE`            | converting the `PgEnvCfg` into settings for a test bootstrap       |
@@ -627,6 +883,8 @@ Table 4: Inputs that remain ambient after explicit configuration resolution.
 | `PG_EMBED_ORPHAN_WATCHER`     | starting the cluster                                               |
 | privilege detection           | deciding whether the worker path applies at all                    |
 | `Settings::default()` lookups | home and current-directory fallbacks inside `postgresql_embedded`  |
+
+_Table 5: Inputs that remain ambient after explicit configuration resolution._
 
 The prepared environment produced by the bootstrap is still applied to the
 process for the lifetime of the cluster, exactly as with the ambient
@@ -648,6 +906,8 @@ the conflict without echoing configuration values. Initialize the shared
 cluster once, or use a separate process, when tests need different explicit
 configurations.
 
+<!-- tested-example: guide-shared-explicit-configuration -->
+
 ```rust,no_run
 use pg_embedded_setup_unpriv::{
     PgEnvCfg,
@@ -655,12 +915,12 @@ use pg_embedded_setup_unpriv::{
     test_support::shared_cluster_handle_with,
 };
 
-# fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
-let config = TestBootstrapConfig::new(PgEnvCfg::default());
-let handle = shared_cluster_handle_with(config)?;
-assert!(handle.database_exists("postgres")?);
-# Ok(())
-# }
+fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+    let config = TestBootstrapConfig::new(PgEnvCfg::default());
+    let handle = shared_cluster_handle_with(config)?;
+    assert!(handle.database_exists("postgres")?);
+    Ok(())
+}
 ```
 
 ### Binary cache and release sources
@@ -671,463 +931,293 @@ sources that publish the same version therefore share one cache entry, and the
 first download wins. When tests must not share binaries across sources, give
 each source its own `binary_cache_dir` in the explicit `PgEnvCfg`.
 
-## Observability
+## Test clusters are non-durable by default
 
-Set `RUST_LOG=pg_embed::observability=info` to emit tracing spans that describe
-privilege drops, directory ownership or permission updates, scoped environment
-application, and the `postgresql_embedded` setup/start/stop lifecycle. The log
-target keeps sensitive values redacted: environment changes are rendered as
-`KEY=set` or `KEY=unset`, and PostgreSQL settings avoid echoing passwords.
-Enable `RUST_LOG=pg_embed::observability=debug` to surface a sanitized snapshot
-of the prepared settings, including the version requirement, host and port,
-installation and data directories, and the `.pgpass` location. Passwords log as
-`<redacted>` and configuration entries are reduced to their keys, so secrets
-stay out of the debug stream, even when bootstrap fails early. Subscribers that
-record span enter/exit events, for example via `FmtSpan::ENTER|CLOSE`, can
-reconstruct the lifecycle flow without needing additional instrumentation in
-downstream crates.
+A cluster started for a test is thrown away, so it does not pay for durability.
+`TestCluster`, `shared_cluster_handle()` and `bootstrap_for_tests()` run
+`initdb --no-sync` and start the server with `fsync`, `synchronous_commit` and
+`full_page_writes` off. The setup-only `run` function and the
+`pg_embedded_setup_unpriv` binary build clusters meant to outlive the process
+and keep PostgreSQL's durable defaults.
 
-Environment change summaries are truncated once they exceed roughly 512
-characters, while the change count is always recorded. Lifecycle failures now
-emit at `error` level, so log streams can distinguish genuine errors from the
-normal informational lifecycle noise.
+- **Why.** `initdb` syncs its whole data directory, and on a loaded or
+  shared-disk host that dominated cluster start times: a single `initdb` took
+  22 to 137 seconds on one shared filesystem, against under a second without
+  the sync (#297). The gain is large on such hosts, including agent hosts and
+  local development, and modest on CI runners.
+- **Opting out.** Set `PG_EMBED_DURABLE=1` in the environment of the process
+  that starts the cluster. That states `fsync = on` explicitly, because the
+  embedded server is otherwise always started with `-F`, and leaves the other
+  two settings at PostgreSQL's defaults. Only the value `1` opts out.
+- **Warning.** A test that depends on durability must opt out. A crash or
+  `SIGKILL` of the server can lose or corrupt a non-durable cluster, so a test
+  that kills the server and expects committed data to survive, or inspects
+  on-disk state after an unclean stop, would pass or fail for the wrong reason.
+- **A cold install tree.** When the PostgreSQL binaries are not yet installed,
+  `PostgreSQL::setup` installs them and runs `initdb` in one step that cannot
+  be split, so the first cluster in a cold root runs the ordinary synced
+  `initdb`. Every later cluster, which finds the binaries in place, runs the
+  unsynced one.
 
-### Using the `rstest` fixture
+## Prebuilt extensions
 
-`pg_embedded_setup_unpriv::test_support::test_cluster` exposes an `rstest`
-fixture that constructs the RAII guard on demand. Import the fixture so it is
-in scope and declare a `test_cluster: TestCluster` parameter inside an
-`#[rstest]` function; the macro injects the running cluster automatically. The
-`test_cluster` and `shared_test_cluster` fixtures are synchronous and
-constructed via `TestCluster::new()`, so they must not be used in async tests;
-`TestCluster::start_async()` should be used for async tests.
+Out-of-tree extensions such as `pgvector` are not part of the Theseus binaries.
+Declare them through the environment and the cluster installs digest-verified
+prebuilt archives before the server starts:
 
-```rust,no_run
-use pg_embedded_setup_unpriv::{test_support::test_cluster, TestCluster};
-use rstest::rstest;
+<!-- tested-example: guide-extensions-environment -->
 
-#[rstest]
-fn runs_migrations(test_cluster: TestCluster) {
-    let metadata = test_cluster.connection().metadata();
-    assert!(metadata.port() > 0);
-}
+```bash
+export PG_VERSION_REQ="=17.11.0"
+export PG_EXTENSIONS="vector"
+export PG_EXTENSIONS_MANIFEST="https://github.com/leynos/df12-pg-extensions/releases/download/v1.0.0/manifest.json"
+export PG_EXTENSIONS_MANIFEST_SHA256="<digest from manifest.json.sha256>"
 ```
 
-The fixture integrates with `rstest-bdd`, a Behaviour-Driven Development (BDD)
-crate, so behaviour tests can remain declarative as well:
+Extension names can also be parsed through the standard Rust parsing API:
 
-```rust,no_run
-use pg_embedded_setup_unpriv::{test_support::test_cluster, TestCluster};
-use rstest_bdd_macros::scenario;
+<!-- tested-example: guide-extension-name -->
 
-#[scenario(path = "tests/features/test_cluster_fixture.feature", index = 0)]
-fn coverage(test_cluster: TestCluster) {
-    let _ = test_cluster.environment();
-}
-```
+```rust
+use pg_embedded_setup_unpriv::extensions::ExtensionName;
 
-If PostgreSQL cannot start, the fixture panics with a
-`SKIP-TEST-CLUSTER`-prefixed message that retains the original error. Unit
-tests fail immediately, while behaviour tests can convert known transient
-conditions into soft skips via the shared `skip_message` helper.
-
-### Shared cluster fixture for fast test isolation
-
-When test execution time is critical, use the `shared_test_cluster` fixture
-instead of `test_cluster`. The shared fixture initializes a single `PostgreSQL`
-cluster on first access and reuses it across all tests in the same binary,
-eliminating per-test bootstrap overhead.
-
-```rust,no_run
-use pg_embedded_setup_unpriv::{
-    test_support::shared_test_cluster, BootstrapResult, TestCluster,
-};
-use rstest::rstest;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
-
-static DB_COUNTER: AtomicUsize = AtomicUsize::new(0);
-
-fn unique_database_name() -> String {
-    let timestamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |duration| duration.as_nanos());
-    let id = DB_COUNTER.fetch_add(1, Ordering::Relaxed);
-    format!("shared_db_{}_{timestamp}_{id}", std::process::id())
-}
-
-#[rstest]
-fn uses_shared_cluster(shared_test_cluster: &'static TestCluster) -> BootstrapResult<()> {
-    let db_name = unique_database_name();
-
-    // Create a per-test database for isolation.
-    shared_test_cluster.create_database(db_name.as_str())?;
-
-    // Run tests against the database.
-    let url = shared_test_cluster.connection().database_url(&db_name);
-    assert!(url.contains(&db_name));
-
-    // Clean up the per-test database.
-    shared_test_cluster.drop_database(db_name.as_str())?;
+fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+    let name: ExtensionName = "vector".parse()?;
+    assert_eq!(name.as_str(), "vector");
+    assert!("Vector".parse::<ExtensionName>().is_err());
     Ok(())
 }
 ```
 
-For programmatic access without `rstest`, use `shared_cluster()` directly:
+`CREATE EXTENSION vector` then works in any database of the cluster, and
+`ClusterHandle::installed_extensions()` reports what was installed. The hook
+also records cache, download, validation and file counts, plus one terminal
+outcome per configured run; [`docs/extensions.md`](extensions.md#metrics) lists
+the boundaries. The hook matches the running PostgreSQL major **and minor** and
+the compile target, so an archive built for 17.10 does not match a 17.11
+server; it fails closed when no verified archive exists and never builds from
+source. See [`docs/extensions.md`](extensions.md) for the manifest schema, the
+archive rules and the failure modes.
+
+## Bootstrap for test suites
+
+Invoke `pg_embedded_setup_unpriv::bootstrap_for_tests()` in integration suites
+when both the prepared filesystem layout and the resulting settings are needed.
+The helper performs the same orchestration as the CLI entry point but returns a
+`TestBootstrapSettings` struct containing the final
+`postgresql_embedded::Settings` and the environment variables required to
+exercise the cluster.
+
+<!-- tested-example: guide-bootstrap-for-tests -->
 
 ```rust,no_run
-use pg_embedded_setup_unpriv::test_support::shared_cluster;
+use std::process::Command;
 
-# fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
-let cluster = shared_cluster()?;
+use pg_embedded_setup_unpriv::{BootstrapResult, bootstrap_for_tests};
 
-// Multiple calls return the same instance
-let cluster2 = shared_cluster()?;
-assert!(std::ptr::eq(cluster, cluster2));
-# Ok(())
-# }
-```
-
-**When to use each fixture:**
-
-| Fixture               | Use case                                          |
-| --------------------- | ------------------------------------------------- |
-| `test_cluster`        | Tests that modify cluster-level settings or state |
-| `shared_test_cluster` | Tests that only need database-level isolation     |
-
-_Table 5: Fixture selection for `pg-embed-setup-unpriv` test clusters._
-
-The shared cluster is particularly effective when combined with template
-databases (see "Database lifecycle management" below) to reduce per-test
-overhead from seconds to milliseconds.
-
-### Connection helpers and Diesel integration
-
-`TestCluster::connection()` exposes `TestClusterConnection`, a lightweight view
-over the running cluster's connection metadata. Use it to read the host, port,
-superuser name, generated password, or the `.pgpass` path without cloning the
-entire bootstrap struct. When you need to persist those values beyond the guard
-you can call `metadata()` to obtain an owned `ConnectionMetadata`.
-
-Enable the `diesel-support` feature to call `diesel_connection()` and obtain a
-ready-to-use `diesel::PgConnection`. The default feature set keeps Diesel
-optional for consumers.
-
-```rust,no_run
-use diesel::prelude::*;
-use pg_embedded_setup_unpriv::TestCluster;
-
-# fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
-let cluster = TestCluster::new()?;
-let connection = cluster.connection();
-let url = connection.database_url("postgres");
-assert!(url.starts_with("postgresql://"));
-
-#[cfg(feature = "diesel-support")]
-{
-    let mut diesel_conn = connection.diesel_connection("postgres")?;
-    #[derive(QueryableByName)]
-    struct ValueRow {
-        #[diesel(sql_type = diesel::sql_types::Integer)]
-        value: i32,
+/// Build a command that sees the environment the bootstrap prepared.
+fn command_for_cluster(program: &str) -> BootstrapResult<Command> {
+    let prepared = bootstrap_for_tests()?;
+    let mut command = Command::new(program);
+    for (key, value) in prepared.environment.to_env() {
+        match value {
+            Some(value) => command.env(&key, value),
+            None => command.env_remove(&key),
+        };
     }
-
-    let rows: Vec<ValueRow> = diesel::sql_query("SELECT 1 AS value")
-        .load(&mut diesel_conn)?;
-    assert_eq!(rows[0].value, 1);
+    Ok(command)
 }
-# Ok(())
-# }
 ```
 
-### Database lifecycle management
+The example passes the prepared environment to a child process rather than
+changing the test process's own. From the 2024 edition, `std::env::set_var` is
+`unsafe`, because changing the environment while other threads read it is
+undefined behaviour; a child command sidesteps the problem.
 
-`TestClusterConnection` provides methods for programmatically creating and
-dropping databases on the running cluster. These are useful for test isolation
-patterns where each test creates its own database to avoid cross-test
-interference.
+`bootstrap_for_tests()` ensures that `PGPASSFILE`, `HOME`, `XDG_CACHE_HOME`,
+`XDG_RUNTIME_DIR`, and `TZ` are populated with deterministic defaults. When a
+timezone database can be discovered (currently on Unix-like hosts) the helper
+also sets `TZDIR`; otherwise it leaves any caller-provided value untouched so
+platform-specific defaults remain available. If the system timezone database is
+missing, the helper returns an error advising the caller to install `tzdata` or
+set `TZDIR` explicitly, making the dependency visible during test startup
+rather than when PostgreSQL launches.
 
-```rust,no_run
-use pg_embedded_setup_unpriv::TestCluster;
+`bootstrap_for_tests()` also inserts a small set of PostgreSQL server
+configuration entries into `bootstrap.settings.configuration` to minimize
+background and parallel worker processes for ephemeral test clusters. Suites
+that need different behaviour can override these values by mutating the
+configuration map before starting the cluster.
 
-# fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
-let cluster = TestCluster::new()?;
-let conn = cluster.connection();
+## Prepare a cluster from the command line
 
-// Create a new database
-conn.create_database("my_test_db")?;
+The library is all a test suite needs. The `pg_embedded_setup_unpriv` binary
+does the same preparation from a shell, without starting a server. Use it to
+stage PostgreSQL before handing control to less-privileged workers, or to
+[warm the caches](#warm-the-caches-before-the-tests-run) in a CI step so the
+tests need no network.
 
-// Check if a database exists
-assert!(conn.database_exists("my_test_db")?);
-assert!(conn.database_exists("postgres")?); // Built-in database
+Tagged releases publish both CLI binaries, `pg_embedded_setup_unpriv` and
+`pg_worker`, in `cargo binstall` archives for:
 
-// Drop the database when done
-conn.drop_database("my_test_db")?;
-assert!(!conn.database_exists("my_test_db")?);
-# Ok(())
-# }
+| Operating system | Targets                                                 |
+| ---------------- | ------------------------------------------------------- |
+| Linux            | `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu` |
+| macOS            | `aarch64-apple-darwin`, `x86_64-apple-darwin`           |
+| Windows          | `x86_64-pc-windows-msvc`                                |
+
+_Table 6: Host release targets for tagged `cargo binstall` archives._
+
+Install the host release with:
+
+<!-- tested-example: guide-binstall -->
+
+```bash
+cargo binstall pg-embed-setup-unpriv
 ```
 
-The `TestCluster` type also exposes convenience wrappers that delegate to the
-connection methods:
+1. Choose directories for the staged PostgreSQL distribution and the cluster’s
+   data files. They must be writable by the invoking account on non-root runs
+   or by `nobody` on root runs. On Unix, existing target directories whose
+   modes are reapplied on non-root runs must also be owned by the invoking
+   account, unless the process holds a capability such as `CAP_FOWNER` that
+   permits the mode change. On Unix, each run reapplies the target modes; on
+   Windows no Unix modes are applied. Only the root-to-`nobody` path changes
+   directory ownership.
 
-```rust,no_run
-use pg_embedded_setup_unpriv::TestCluster;
+2. For a fresh cluster, read a strong, unique password without echoing it:
 
-# fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
-let cluster = TestCluster::new()?;
+   <!-- tested-example: guide-cli-read-password -->
 
-// These delegate to cluster.connection().create_database(...) etc.
-cluster.create_database("my_test_db")?;
-assert!(cluster.database_exists("my_test_db")?);
-cluster.drop_database("my_test_db")?;
-# Ok(())
-# }
-```
+   ```bash
+   IFS= read -rs PG_PASSWORD
+   printf '\n'
+   ```
 
-All methods connect to the `postgres` database as the superuser to execute the
-Data Definition Language (DDL) statements. Errors are returned when:
+   Then export the configuration:
 
-- Creating a database that already exists
-- Dropping a database that does not exist
-- Dropping a database with active connections
-- Connection to the cluster fails
+   <!-- tested-example: guide-cli-export-configuration -->
 
-### Template databases for fast test isolation
+   ```bash
+   export PG_VERSION_REQ="=16.4.0"
+   export PG_RUNTIME_DIR="/var/tmp/pg-embedded-setup-it/install"
+   export PG_DATA_DIR="/var/tmp/pg-embedded-setup-it/data"
+   export PG_SUPERUSER="postgres"
+   if [ -z "${PG_PASSWORD:+set}" ]; then
+     : "${PG_PASSWORD:?Set PG_PASSWORD externally to a strong, unique password}"
+   fi
+   export PG_PASSWORD
+   # If the guard fails, stop here. Do not run step 3 until PG_PASSWORD is set.
+   ```
 
-PostgreSQL's `CREATE DATABASE … TEMPLATE` mechanism clones an existing database
-via a filesystem-level copy, completing in milliseconds regardless of schema
-complexity. This is significantly faster than running migrations on each test
-database.
+   This walkthrough initializes a fresh cluster and requires a strong, unique
+   `PG_PASSWORD` supplied by the caller, for example from a password manager or
+   a random generator. The value must be set before the guard runs. The guard
+   tests only whether the value is set: it does not print the value, and it
+   does not expose the password to `set -x` traces. It fails with the message
+   shown when the value is unset or empty. If the guard fails, stop before step
+   3 rather than continuing with the variable unset.
 
-```rust,no_run
-use pg_embedded_setup_unpriv::TestCluster;
+   For an existing cluster, skip the password entry, the guard, and the
+   `export PG_PASSWORD` line. Run `unset PG_PASSWORD` to reuse the password
+   stored in `<install>/.pgpass`. A `password` supplied by a configuration file
+   also counts as explicit, so remove it as well before relying on the stored
+   password. To use the original password explicitly, read it with
+   `IFS= read -rs PG_PASSWORD`, then run `export PG_PASSWORD`. A value left
+   exported overrides the stored password and can cause authentication to fail.
 
-# fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
-let cluster = TestCluster::new()?;
+   With no base root configured, an unset leaf is derived under
+   `/var/tmp/pg-embed-{uid}` on Linux, Android, FreeBSD, OpenBSD and DragonFly
+   BSD, one tree per user that every project on the host shares. Supply a base
+   root (`PG_EMBED_ROOT` or the `embed_root` configuration-file key) to give a
+   project or a test run its own tree (`<root>/install` and `<root>/data`); the
+   two leaf settings still win when set. A derived `<root>/data` holds one
+   directory per test-cluster bootstrap, so concurrent test processes can share
+   one root; the setup-only `run` and CLI keep `<root>/data` itself (see
+   "Per-cluster data directories" below). On macOS and Windows there is no
+   per-user default tree: when no source supplies a base root, the
+   `postgresql_embedded` defaults apply; when one does, each leaf that has no
+   explicit override is derived from it.
 
-// Create a template database and apply migrations
-cluster.create_database("my_template")?;
-// ... run migrations on my_template ...
+   If no configuration source supplies a version requirement, the helper
+   accepts any release, so upstream's newest listed release wins when the
+   helper must consult upstream. A matching binary-cache entry is used first,
+   and without a requirement it can be an older release. Set `PG_VERSION_REQ` or
+   `version_req` in a configuration file to a semver requirement to choose a
+   specific release. When an installation directory contains version-named
+   subdirectories, the highest version matching that requirement is selected;
+   non-matching versioned directories are ignored. If a matching binary-cache
+   entry is copied successfully, the helper uses that versioned copy instead of
+   an existing direct installation. Otherwise, a direct installation containing
+   `bin/` is reused as-is, without checking it against that requirement.
 
-// Clone the template for each test (milliseconds vs seconds)
-cluster.create_database_from_template("test_db_1", "my_template")?;
-cluster.create_database_from_template("test_db_2", "my_template")?;
-# Ok(())
-# }
-```
+   The diagram shows how subdirectories are filtered and ordered: directories
+   without `bin/` are ignored, non-semver names remain as lexical fallbacks,
+   and versioned directories must satisfy the requirement before the highest
+   eligible candidate is selected.
 
-Template helpers live on `TestClusterConnection` and are also exposed on
-`TestCluster` for convenience. Use unique database names. The examples combine
-a process ID, current timestamp, and atomic counter to reduce collisions
-between parallel tests and with databases retained from earlier runs.
+   <!-- tested-example: guide-installation-selection-diagram -->
 
-The `ensure_template_exists` method provides concurrency-safe template creation
-with per-template locking to prevent race conditions when multiple tests try to
-initialize the same template simultaneously. The per-name lock is held while
-the template is created and while the setup callback runs. A caller that
-creates the template returns success only after its setup completes; a caller
-that finds the template already present accepts it as-is without rerunning
-setup or verifying that setup ever completed. As described below, a failed
-rollback can leave a partial template that later callers accept in this way.
+   ```mermaid
+   flowchart TD
+       accTitle: PostgreSQL installation directory selection
+       accDescr: Filter by bin/ and VersionReq; keep lexical fallbacks, then sort and select the highest candidate.
+       A[Scan installation subdirectories] --> B{Directory has bin/}
+       B -- No --> X[Ignore directory]
+       B -- Yes --> C{Semver name?}
+       C -- No --> D[Keep as lexical fallback]
+       C -- Yes --> E{VersionReq accepts version?}
+       E -- No --> X
+       E -- Yes --> F[Keep eligible version]
+       D --> G[Sort candidates]
+       F --> G
+       G --> H[Select highest eligible candidate]
+   ```
 
-If setup fails after the helper created the template, the helper makes one
-rollback attempt by dropping the partial template. A successful rollback
-returns the original setup error, or resumes a setup panic. A failed rollback
-returns a combined error that describes both failures and does not resume a
-setup panic.
+   _Figure 1: Installation subdirectories are filtered by `bin/` and the
+   version requirement, then sorted to select the highest eligible candidate._
 
-Rollback uses PostgreSQL's `DROP DATABASE`, which PostgreSQL refuses while the
-template has active connections. A failed rollback can therefore leave the
-partial template in place, and later calls treat it as already existing without
-rerunning setup. If you must not reuse such a template, drop it explicitly or
-choose a different template name. Errors and unwinds release the per-name lock
-in every case.
+   Releases before 0.7.0 failed on named time zones with PostgreSQL 18.6.1 and
+   later, because their archive dependency dropped the hard-linked time-zone
+   files. 0.7.0 extracts them. If named zones still fail, remove a cache entry
+   that an older release filled before retrying; see
+   [binary cache troubleshooting](cache.md#cache-entries-and-stale-time-zone-data).
 
-```rust,no_run
-use pg_embedded_setup_unpriv::TestCluster;
+   Test clusters default `max_connections` to 20 (a `postgres` container
+   defaults to 100); set `PG_MAX_CONNECTIONS` when parallel test runners need
+   more. The override applies to setup-only `run()` and CLI bootstraps as well
+   as test bootstraps, and values below 4 are rejected because PostgreSQL keeps
+   three connection slots for superusers below `max_connections`.
 
-# fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
-let cluster = TestCluster::new()?;
+   Optionally set `PG_SHUTDOWN_TIMEOUT_SECS` to override the 15-second drop
+   budget. The helper accepts values between `1` and `600` seconds and reports
+   an error when the override falls outside that range or cannot be parsed.
 
-// Only creates and migrates if the template doesn't exist
-cluster.ensure_template_exists("migrated_template", |db_name| {
-    // Run migrations on the newly created database
-    // e.g., diesel::migration::run(&mut conn)?;
-    Ok(())
-})?;
+3. Run the installed helper (`pg_embedded_setup_unpriv`). The command reuses an
+   available installation or downloads the selected PostgreSQL release when
+   needed. It ensures the directories exist and applies Unix modes of `0755` to
+   the installation directory and its `cache` child, and `0700` to its `run`
+   child and the data directory. On Unix, both supported privilege flows
+   reapply these modes. On Windows, Unix modes are skipped, and the helper does
+   not set or change ACLs. New directories normally inherit inheritable ACL
+   entries from their parent; if none apply, Windows uses the creator token's
+   default DACL. The helper reuses an existing data directory when it contains
+   a completed cluster; otherwise, it initializes the cluster with the provided
+   credentials via `initdb`. The root-to-`nobody` worker treats the directory
+   as set up when it exists, contains `PG_VERSION`, and the installation
+   reports a status other than not-installed; otherwise, it removes a non-empty
+   directory that lacks `global/pg_filenode.map` before initializing. A
+   non-root run with an invalid non-empty directory fails and leaves it for
+   manual cleanup. The PostgreSQL server is **not** started — the installation
+   is left ready for subsequent use by `TestCluster` or other tools.
+   Invocations that begin as `root` prepare directories for `nobody` before the
+   worker drops privileges for PostgreSQL lifecycle commands. Only this
+   root-to-`nobody` path changes ownership, and it repeats those ownership
+   fix-ups on every call.
 
-// Clone for the test
-cluster.create_database_from_template("test_db", "migrated_template")?;
-# Ok(())
-# }
-```
-
-For versioned template names that automatically invalidate when migrations
-change, use the `hash_directory` helper to generate a content-based hash:
-
-```rust,no_run
-use pg_embedded_setup_unpriv::test_support::hash_directory;
-
-# fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
-let hash = hash_directory("migrations")?;
-let template_name = format!("template_{}", &hash[..8]);
-// Template name changes when any migration file changes
-# Ok(())
-# }
-```
-
-If you already track a migration version, include it in the template name
-instead (for example, `format!("template_v{SCHEMA_VERSION}")`). This keeps
-template invalidation explicit without hashing the migration directory.
-
-### Performance comparison
-
-The following table reports approximate benchmark results from one development
-test environment. Treat the timings as environment-dependent guidance rather
-than guaranteed performance figures.
-
-_Table 6: Performance comparison for test isolation approaches._
-
-| Approach                       | Bootstrap | Per-test overhead | Isolation |
-| ------------------------------ | --------- | ----------------- | --------- |
-| Per-test `TestCluster`         | Per test  | 20–30 seconds     | Full      |
-| Shared cluster, fresh database | Once      | 1–5 seconds       | Database  |
-| Shared cluster, template clone | Once      | 10–50 ms          | Database  |
-
-**When to use each approach:**
-
-- **Per-test cluster (`test_cluster` fixture):** Use when tests modify
-  cluster-level settings, require specific PostgreSQL versions, or need
-  complete isolation from other tests.
-- **Shared cluster with fresh databases:** Use when tests need database-level
-  isolation but can share the same cluster. Suitable when migration overhead is
-  acceptable.
-- **Shared cluster with template cloning (`shared_test_cluster` fixture):** Use
-  for maximum performance when tests only need database-level isolation.
-  Requires upfront template creation, but reduces per-test overhead by orders
-  of magnitude.
-
-### Database cleanup strategies
-
-Databases created directly with `create_database` in a shared cluster remain
-present for the process lifetime unless explicitly dropped; cluster shutdown
-does not drop them individually. This can consume disk space during a run and
-cause name collisions if names are reused. At process exit, the hook attempts
-to stop the first registered cluster and handles directories according to
-`CleanupMode`; databases in a preserved data directory remain on disk. Use
-unique per-test database names. Close clients and drain connection pools before
-cleanup: `drop_database` fails if the database is missing or has active
-connections. `TemporaryDatabase` provides best-effort implicit cleanup when its
-guard leaves scope.
-
-**Explicit cleanup:** Drop databases after each test to reclaim disk space and
-prevent name collisions:
-
-```rust,no_run
-use pg_embedded_setup_unpriv::test_support::shared_cluster;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
-
-static DB_COUNTER: AtomicUsize = AtomicUsize::new(0);
-
-fn unique_database_name() -> String {
-    let timestamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |duration| duration.as_nanos());
-    let id = DB_COUNTER.fetch_add(1, Ordering::Relaxed);
-    format!("shared_db_{}_{timestamp}_{id}", std::process::id())
-}
-
-# fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
-let cluster = shared_cluster()?;
-let db_name = unique_database_name();
-cluster.create_database(db_name.as_str())?;
-
-// ... run test ...
-
-// Close clients and drain pools before cleanup.
-cluster.drop_database(db_name.as_str())?; // Explicit cleanup
-# Ok(())
-# }
-```
-
-This explicit cleanup runs only if execution reaches `drop_database`. If the
-test returns early or panics after creating the database, it remains in the
-shared cluster. Use `TemporaryDatabase` when a cleanup attempt is needed on
-scope exit; its implicit drop is best-effort and logs a warning on failure.
-
-### Automatic cleanup with TemporaryDatabase
-
-`TemporaryDatabase` provides automatic per-database cleanup for shared
-clusters. The `temporary_database` and `temporary_database_from_template`
-methods are available on `TestCluster`, `ClusterHandle`, and
-`TestClusterConnection`; they require no feature flag. When a guard goes out of
-scope, it attempts to drop its database. A failed implicit drop logs a warning
-and does not fail the test. The guard does not keep the server alive, and the
-shared server outlives the guard. It does not generate unique names, so each
-test must use a unique name. Close clients and drain connection pools before
-cleanup; use `force_drop()` if sessions remain open.
-
-```rust,no_run
-use pg_embedded_setup_unpriv::test_support::shared_cluster;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
-
-static DB_COUNTER: AtomicUsize = AtomicUsize::new(0);
-
-fn unique_database_name() -> String {
-    let timestamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |duration| duration.as_nanos());
-    let id = DB_COUNTER.fetch_add(1, Ordering::Relaxed);
-    format!("shared_db_{}_{timestamp}_{id}", std::process::id())
-}
-
-# fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
-let cluster = shared_cluster()?;
-let db_name = unique_database_name();
-
-// The guard drops this uniquely named database when it leaves scope.
-let temp_db = cluster.temporary_database(db_name.as_str())?;
-
-// Use the database
-let url = temp_db.url();
-// ... run queries ...
-
-// Database is dropped automatically when temp_db goes out of scope
-drop(temp_db);
-# Ok(())
-# }
-```
-
-For template-based workflows, use `temporary_database_from_template`:
-
-```rust,no_run
-use pg_embedded_setup_unpriv::TestCluster;
-
-# fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
-let cluster = TestCluster::new()?;
-
-// Ensure the template exists
-cluster.ensure_template_exists("migrated_template", |_| Ok(()))?;
-
-// Create a temporary database from the template
-let temp_db = cluster.temporary_database_from_template("test_db", "migrated_template")?;
-
-// Database is automatically dropped when temp_db goes out of scope
-# Ok(())
-# }
-```
-
-**Drop behaviour:**
-
-- `drop_database()` — Explicitly drop the database, failing if connections
-  exist. Consumes the guard.
-- `force_drop()` — Terminate active connections before dropping. Useful when
-  connection pools haven't been drained.
-- Implicit drop (guard goes out of scope) — Best-effort drop with a warning
-  logged on failure.
+4. Pass the resulting paths and credentials to the test suite. Direct
+   `postgresql_embedded` usage after the setup step can reuse the staged
+   binaries and data directory without needing `root`.
 
 ## Reusing an existing cluster
 
@@ -1150,20 +1240,20 @@ stored file has been lost.
 
 When the data directory holds no cluster, the selected password file, left by
 an earlier, reaped cluster, is removed before the new cluster is initialized.
-In releases after 0.6.0 this applies whether or not `PG_PASSWORD` is set.
-`initdb` reads that file, so a stale one used to give the fresh cluster the old
-password while the bootstrap reported a new one, and every process after the
-first in a persistent install root (`PG_EMBED_ROOT`, or the default per-user
-root) failed with `password authentication failed`. Under `cargo nextest`,
-where each test is its own process, that was every test but the first. A stale
-path that cannot be removed fails the bootstrap with
-`ClusterPasswordUnreadable` rather than letting `initdb` read it.
+Since 0.6.1 this applies whether or not `PG_PASSWORD` is set. `initdb` reads
+that file, so a stale one used to give the fresh cluster the old password while
+the bootstrap reported a new one, and every process after the first in a
+persistent install root (`PG_EMBED_ROOT`, or the default per-user root) failed
+with `password authentication failed`. Under `cargo nextest`, where each test
+is its own process, that was every test but the first. A stale path that cannot
+be removed fails the bootstrap with `ClusterPasswordUnreadable` rather than
+letting `initdb` read it.
 
 With an explicit `PG_DATA_DIR`, the password file belongs to the install tree,
 not to a data directory, so an install tree serves one such cluster at a time.
 Point two clusters at one `PG_RUNTIME_DIR` with different `PG_DATA_DIR` values
 and a fresh cluster in the second data directory removes the file the first
-cluster's reuse depends on. Before this change, the fresh cluster was instead
+cluster's reuse depends on. Before 0.6.1, the fresh cluster was instead
 initialized with the first cluster's password, and nobody could log in to it.
 Give each cluster its own install root, for example its own `PG_EMBED_ROOT`, or
 set `PG_PASSWORD` for both.
@@ -1192,13 +1282,13 @@ mistaken for a fresh one and started with a new password.
 Three items at the crate root expose the same logic to a consumer that manages
 its own `Settings`.
 
-Table: Password-reuse API.
-
 | Item                      | Purpose                                                                                                                                                                                                                                                                                                |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `stored_cluster_password` | Query. Given the data directory and the password file, returns `Ok(None)` when the data directory holds no cluster, `Ok(Some(password))` when it does, and an error when the data directory cannot be probed or when the file is missing, unreadable, empty, not a regular file, or larger than 4 KiB. |
 | `reuse_existing_password` | Command. Takes the same two paths plus the mutable `Settings` and whether the caller supplied a password, aligns `settings.password` with the cluster on disk, and returns the outcome.                                                                                                                |
 | `PasswordReuseOutcome`    | The bounded outcome of a successful call: `Reused`, `ExplicitPassword`, or `NoCluster`. Each is also an `outcome` label of the `password_reuse` tracing event, which carries four further labels for the failures.                                                                                     |
+
+_Table 7: Password-reuse API._
 
 `reuse_existing_password` emits a warning-level `password_reuse` event on every
 failure branch before the error is returned, labelled `probe_failed`,
@@ -1206,109 +1296,32 @@ failure branch before the error is returned, labelled `probe_failed`,
 rather than a `PasswordReuseOutcome`, so those four labels appear only in the
 event: the field accepts all seven values, the returned enum carries the three
 successes. No password is ever a label. `stored_cluster_password` emits nothing
-at all: it is a query, so a caller that wants the event calls the command.
-
-The same call records one `Metric::PasswordReuse` count, once per call and
-never from the query. The crate takes no metrics dependency, because a library
-should not choose one on a consumer's behalf; install a `MetricsRecorder` and
-forward each count to whatever you already run.
-
-```rust,no_run
-use std::sync::Arc;
-
-use pg_embedded_setup_unpriv::observability::{
-    Metric,
-    MetricsRecorder,
-    install_metrics_recorder,
-};
-
-struct Forwarding;
-
-impl MetricsRecorder for Forwarding {
-    fn record(&self, metric: Metric) {
-        // `Metric` is `#[non_exhaustive]`, so a match needs a wildcard arm.
-        match metric {
-            // `outcome` is an enum, so it is safe to use as a label directly.
-            Metric::PasswordReuse(outcome) => println!("password_reuse {outcome:?}"),
-            Metric::OrphanWatcher(outcome) => println!("orphan_watcher {outcome:?}"),
-            Metric::ExtensionHook(outcome) => println!("extension_hook {outcome:?}"),
-            Metric::ExtensionCache(state) => println!("extension_cache {state:?}"),
-            Metric::ExtensionDownload(download) => println!(
-                "extension_download target={:?} outcome={:?} attempts={}",
-                download.target(),
-                download.outcome(),
-                download.attempts()
-            ),
-            Metric::ExtensionArchive(outcome) => println!("extension_archive {outcome:?}"),
-            Metric::ExtensionFile(outcome) => println!("extension_file {outcome:?}"),
-            _ => {}
-        }
-    }
-}
-
-let _guard = install_metrics_recorder(Arc::new(Forwarding));
-```
-
-The outcome is an enum rather than a string, so the label set is bounded by
-construction: a password or a path cannot reach a metric through it. The seven
-values are `Reused`, `ExplicitPassword` and `NoCluster` for the success
-branches, and `ProbeFailed`, `MissingFile`, `UnreadableFile` and `EmptyFile`
-for the failures. `ProbeFailed` and `UnreadableFile` stay distinct even though
-both return `ClusterPasswordUnreadable`. With no recorder installed, recording
-costs a branch and a return.
-
-A bootstrap that installs prebuilt extensions records five further counts: the
-hook's terminal outcome, each cache-entry state, each bounded download with its
-target and attempt count, each archive-validation outcome, and each file's
-written-or-reused outcome. The labels are closed enums for the same reason, so
-`ExtensionDownloadMetric` exposes `outcome()`, `target()` and `attempts()`
-rather than free-form fields. For an archive, the cache and download counts are
-captured under the per-digest cache lock and delivered after it is released, so
-they can arrive after the cache cleanup attempt and, if reached, the download
-and any size and digest checks. That ordering prevents a consumer's recorder
-from deadlocking if it re-enters acquisition for the same key. See
-[Prebuilt extensions](#prebuilt-extensions) and
-[`docs/extensions.md`](extensions.md#metrics) for the boundaries.
-
-### Orphan-watcher counts (Linux)
-
-On Linux a start also records `Metric::OrphanWatcher` with an
-`OrphanWatcherOutcomeMetric` for each decision about the watcher described
-under "Per-cluster data directories": `Disabled`
-(`PG_EMBED_ORPHAN_WATCHER=off`), `NotASlot`, `SlotUnknown`, `Spawned`,
-`SpawnFailed` (launching the watcher through `setsid` failed, for example
-because `setsid` is missing), `Released`, recorded when a cluster that is
-stopped normally, or whose start fails, kills and reaps its watcher, and
-`ReleaseFailed`, recorded instead when that fails and the watcher may still be
-waiting. Only the library's side is counted: the watcher is a detached process
-that outlives the owner and reports nothing. The enum is `#[non_exhaustive]`,
-so existing recorders keep compiling; see the
-[v0.7.0 migration guide](v0-7-0-migration-guide.md).
+at all: it is a query, so a caller that wants the event calls the command. The
+command also records a metric; see [Metrics](#metrics).
 
 ## Per-cluster data directories
 
-**Layout change in releases after 0.6.0.** When the data directory is derived
-from a root, `PG_EMBED_ROOT` or the per-user default, a derived-root test
-bootstrap, meaning one through `bootstrap_for_tests()` or a `TestCluster`
-constructor, gives each cluster a data directory of its own under the root.
-This lets concurrent processes, such as `cargo nextest` running one process per
-test, each bootstrap a working cluster in one root. Up to 0.6.0 they shared one
-directory, and every process but the first failed with
-`pg_ctl: another server might be running`.
+**Layout change since 0.6.1.** When the data directory is derived from a root,
+`PG_EMBED_ROOT` or the per-user default, a derived-root test bootstrap, meaning
+one through `bootstrap_for_tests()` or a `TestCluster` constructor, gives each
+cluster a data directory of its own under the root. This lets concurrent
+processes, such as `cargo nextest` running one process per test, each bootstrap
+a working cluster in one root. Up to 0.6.0 they shared one directory, and every
+process but the first failed with `pg_ctl: another server might be running`.
 
-|                | 0.6.0 and earlier        | Later releases              |
+|                | 0.6.0 and earlier        | 0.6.1 and later             |
 | -------------- | ------------------------ | --------------------------- |
 | Data directory | `<root>/data`            | `<root>/data/<name>/`       |
 | Password file  | `<root>/install/.pgpass` | `<root>/data/<name>.pgpass` |
 | Liveness lock  | none                     | `<root>/data/<name>.lock`   |
 
-_Table: Data layout under a derived root, for a derived-root test bootstrap._
+_Table 8: Data layout under a derived root, for a derived-root test bootstrap._
 
 The 0.6.0 password-file entry assumes `PG_RUNTIME_DIR` is unset. When set,
 `PG_RUNTIME_DIR` selects the install tree; see
 [Password-file locations](#password-file-locations).
 
-The "Later releases" column applies to a derived-root test bootstrap only. A
+The "0.6.1 and later" column applies to a derived-root test bootstrap only. A
 setup-only `run()`/CLI bootstrap keeps the 0.6.0 arrangement of the first
 column, so its data directory stays at `<root>/data`.
 
@@ -1363,9 +1376,9 @@ be deleted once the cluster is no longer needed.
   watcher. Set `PG_EMBED_ORPHAN_WATCHER=off` in a process to keep it from
   starting watchers, for example to test the sweep alone.
 - **Setup turns.** Clusters sharing an install tree take turns populating it,
-  under a lock on `<root>/install/.pg-embed-setup.lock`, so a cold root is set
-  up once rather than raced. Once the tree is populated, clusters initialize
-  and start in parallel; only the brief copy of cached binaries is serialized.
+  under a lock on `<install>/.pg-embed-setup.lock`, so a cold root is set up
+  once rather than raced. Once the tree is populated, clusters initialize and
+  start in parallel; only the brief copy of cached binaries is serialized.
   Clusters that declare extensions retake the lock while the extensions are
   installed, so that step is also serialized.
 
@@ -1418,68 +1431,6 @@ selected with `passfile` as shown above.
 
 ADR 005 records the design.
 
-## Test clusters are non-durable by default
-
-A cluster started for a test is thrown away, so it does not pay for durability.
-`TestCluster`, `shared_cluster_handle()` and `bootstrap_for_tests()` run
-`initdb --no-sync` and start the server with `fsync`, `synchronous_commit` and
-`full_page_writes` off. The setup-only `run` function and the
-`pg_embedded_setup_unpriv` binary build clusters meant to outlive the process
-and keep PostgreSQL's durable defaults.
-
-- **Why.** `initdb` syncs its whole data directory, and on a loaded or
-  shared-disk host that dominated cluster start times: a single `initdb` took
-  22 to 137 seconds on one shared filesystem, against under a second without
-  the sync (#297). The gain is large on such hosts, including agent hosts and
-  local development, and modest on CI runners.
-- **Opting out.** Set `PG_EMBED_DURABLE=1` in the environment of the process
-  that starts the cluster. That states `fsync = on` explicitly, because the
-  embedded server is otherwise always started with `-F`, and leaves the other
-  two settings at PostgreSQL's defaults. Only the value `1` opts out.
-- **Warning.** A test that depends on durability must opt out. A crash or
-  `SIGKILL` of the server can lose or corrupt a non-durable cluster, so a test
-  that kills the server and expects committed data to survive, or inspects
-  on-disk state after an unclean stop, would pass or fail for the wrong reason.
-- **A cold install tree.** When the PostgreSQL binaries are not yet installed,
-  `PostgreSQL::setup` installs them and runs `initdb` in one step that cannot
-  be split, so the first cluster in a cold root runs the ordinary synced
-  `initdb`. Every later cluster, which finds the binaries in place, runs the
-  unsynced one.
-
-## Prebuilt extensions
-
-Out-of-tree extensions such as `pgvector` are not part of the Theseus binaries.
-Declare them through the environment and the cluster installs digest-verified
-prebuilt archives before the server starts:
-
-```bash
-export PG_VERSION_REQ="=17.11.0"
-export PG_EXTENSIONS="vector"
-export PG_EXTENSIONS_MANIFEST="https://github.com/leynos/df12-pg-extensions/releases/download/v1.0.0/manifest.json"
-export PG_EXTENSIONS_MANIFEST_SHA256="<digest from manifest.json.sha256>"
-```
-
-Extension names can also be parsed through the standard Rust parsing API:
-
-```rust
-use pg_embedded_setup_unpriv::extensions::ExtensionName;
-
-let name: ExtensionName = "vector".parse()?;
-assert_eq!(name.as_str(), "vector");
-assert!("Vector".parse::<ExtensionName>().is_err());
-# Ok::<(), pg_embedded_setup_unpriv::BootstrapError>(())
-```
-
-`CREATE EXTENSION vector` then works in any database of the cluster, and
-`ClusterHandle::installed_extensions()` reports what was installed. The hook
-also records cache, download, validation and file counts, plus one terminal
-outcome per configured run; [`docs/extensions.md`](extensions.md#metrics) lists
-the boundaries. The hook matches the running PostgreSQL major **and minor** and
-the compile target, so an archive built for 17.10 does not match a 17.11
-server; it fails closed when no verified archive exists and never builds from
-source. See [`docs/extensions.md`](extensions.md) for the manifest schema, the
-archive rules and the failure modes.
-
 ## Privilege detection and idempotence
 
 `pg_embedded_setup_unpriv` detects its effective user ID at runtime. Non-root
@@ -1495,7 +1446,7 @@ demote the worker before PostgreSQL lifecycle operations.
 | Data directory (`PG_DATA_DIR` or the selected slot) | The helper preserves existing ownership, creates missing directories as the caller, and reapplies mode `0700` on each run. | The privileged parent assigns ownership to `nobody` and reapplies mode `0700`.                                                                   |
 | Immediate parent of a default-derived directory     | The helper preserves existing ownership and mode, and creates missing parents as the caller.                               | For defaults, the privileged parent assigns ownership to `nobody` and reapplies mode `0755`; explicit overrides skip this handoff for that path. |
 
-_Table 4: Directory ownership and mode handling by privilege flow._
+_Table 9: Directory ownership and mode handling by privilege flow._
 
 On Unix, non-root mode updates require the invoking user to own an existing
 target directory, unless the process holds a capability such as `CAP_FOWNER`
@@ -1603,6 +1554,171 @@ still running as `root`, follow these steps:
   automatically and, on Unix-like hosts, also seeds `TZDIR` when it discovers a
   valid timezone database.
 
+## Supported host images and runtime packages
+
+The staged `PostgreSQL` binaries are prebuilt and dynamically linked against
+the host's shared libraries. A host that lacks one of them cannot load
+`postgres`, and the failure would otherwise surface as an opaque cluster
+start-up error. The bootstrap therefore runs a runtime-compatibility preflight
+in the normal path, with no opt-in.
+
+### What the preflight checks and when
+
+The preflight asks the host's `ldd` which shared libraries (SONAMEs) the staged
+`postgres`, `initdb` and `pg_ctl` cannot resolve, and, after the extension hook
+runs, the same for the installed extension libraries (`vector.so`, for example).
+`postgresql_embedded` downloads, extracts and runs `initdb` inside a single
+`setup()` call, and this crate does not bypass that call. The check therefore
+runs at three points:
+
+- Before `Setup`, when a tree is already staged (a binary-cache hit or an
+  earlier install). This check precedes `initdb`.
+- After a failed `Setup`. On a first download nothing is staged beforehand, so
+  `initdb` fails first on an incompatible host. The preflight then inspects the
+  freshly staged tree and replaces that opaque failure with the explanation
+  below. A first run on an incompatible host therefore fails at `initdb` and is
+  then explained. Later runs check before `initdb`, unless a recorded pass
+  (below) skips the check.
+- After the extension hook, for the extension libraries it installed.
+
+A pass is remembered in a marker file inside the staged installation directory,
+keyed by the `PostgreSQL` version, the release URL, the host operating system
+release and architecture, and the size and modification time of the loader cache
+(`/etc/ld.so.cache`), which installing or removing a library package changes.
+A later run on the same host skips the check. The marker never enters the
+shared binary cache, so a cache that several hosts or images share is checked
+afresh for each installation. A failure is never remembered, and the
+explanation of a failed `Setup` always checks afresh. A host that changes
+libraries without touching the loader cache is not seen; delete the
+`.pg-embed-runtime-ok` file in the installation directory to force a new check.
+On a warm run the check costs a single file read; a cold check runs `ldd` three
+times, which took about 30 ms in total on the `ubuntu:24.04` container measured
+below.
+
+On failure the bootstrap returns a `BootstrapError` whose kind is
+`BootstrapErrorKind::RuntimeIncompatible`. Downcast its report to
+`RuntimePreflightError` to read the structured fields. The message names each
+binary, each missing SONAME, the host operating system from `/etc/os-release`,
+the `PostgreSQL` version and the archive source, and gives the two remedies:
+run on a supported host image, or point `with_releases_url` at an archive built
+for this host. The preflight never symlinks a SONAME and never fetches a
+library from another distribution.
+
+Only Linux is checked. On macOS and Windows the preflight is skipped.
+
+### Hosts without `ldd`
+
+The check needs `ldd`. When it cannot run, the bootstrap fails with
+`BootstrapErrorKind::RuntimeCheckIndeterminate` rather than passing silently.
+The one exception is the explanation of a failed first-download `Setup`: with no
+`ldd` the explanation cannot be made, so that run returns the original
+`initdb` failure with the same kind, plus a note that the runtime preflight was
+unavailable and why. The `libc-bin` package provides `ldd` and is installed on
+every Debian and Ubuntu image, so only distroless-style images lack it. Either
+install it, or opt out explicitly:
+
+<!-- tested-example: guide-skip-runtime-preflight -->
+
+```rust
+use pg_embedded_setup_unpriv::{PgEnvCfg, RuntimePreflight, TestBootstrapConfig};
+
+let config = TestBootstrapConfig::new(PgEnvCfg::default())
+    .with_runtime_preflight(RuntimePreflight::Skip);
+```
+
+The opt-out is a builder option and not an environment variable.
+
+The preflight arrived in 0.8.0; the
+[v0.8.0 migration guide](v0-8-0-migration-guide.md) lists what changed for a
+consumer moving from an earlier release.
+
+### Supported host images
+
+| Host image   | Status                                | Runtime packages                          |
+| ------------ | ------------------------------------- | ----------------------------------------- |
+| Ubuntu 24.04 | Verified                              | `libxml2`, `libgssapi-krb5-2`, `libc-bin` |
+| Ubuntu 26.04 | Unsupported with the current archives | None available; see the known gap below   |
+
+_Table 10: Supported host images and their runtime packages._
+
+The package list came from running the check against the real staged
+`PostgreSQL` 17.11.0 `x86_64-unknown-linux-gnu` archive in a bare
+`ubuntu:24.04` container (Ubuntu 24.04.5 LTS), measured on 23 November 2026.
+The bare image resolved every library except two:
+
+| Unresolved SONAME     | Binary               | Ubuntu 24.04 package |
+| --------------------- | -------------------- | -------------------- |
+| `libxml2.so.2`        | `postgres`           | `libxml2`            |
+| `libgssapi_krb5.so.2` | `postgres`, `initdb` | `libgssapi-krb5-2`   |
+
+_Table 11: Libraries unresolved on a bare `ubuntu:24.04` image._
+
+After `apt-get install libxml2 libgssapi-krb5-2` all three executables
+resolved. The remaining SONAMEs (`libssl.so.3`, `libcrypto.so.3`, `libz.so.1`,
+`libzstd.so.1`, `liblz4.so.1`, `liblzma.so.5` and the Kerberos support
+libraries) are already present on the base image or arrive as dependencies of
+those two packages. Developer machines and hosted runner images usually have
+both packages already; when one is missing, the preflight names it. The crate's
+own integration test (`tests/runtime_preflight.rs`) runs the preflight against
+the real archive in Linux CI, where a failure would fail the build.
+
+The same archive also passed the preflight on a Fedora 43 development host,
+which provides the same SONAMEs. Other distributions that provide them can run
+the archives and the preflight will confirm it, but they are not part of the
+verified set.
+
+### Known gap: Ubuntu 26.04
+
+Ubuntu 26.04 (which `ubuntu-latest` resolves to on GitHub-hosted runners) ships
+`libxml2-16`, which provides `libxml2.so.16` and no `libxml2.so.2`. The staged
+`postgres` needs `libxml2.so.2`, so it cannot load there, and installing
+packages does not help: the 26.04 archive index has no package providing that
+SONAME. Measured in a bare `ubuntu:26.04` container (Ubuntu 26.04.1 LTS),
+`postgres` leaves `libxml2.so.2` unresolved even with `libxml2-16` and
+`libgssapi-krb5-2` installed. Consumers should pin their `PostgreSQL` CI lanes
+to `ubuntu-24.04` until a compatible archive exists.
+
+As of 23 November 2026, theseus-rs does not publish archives for Ubuntu 26.04.
+Its releases carry one archive per target triple (for example
+`postgresql-17.11.0-x86_64-unknown-linux-gnu.tar.gz`, plus a `musl` variant),
+built on its `ubuntu-latest` runners, with no per-distribution variants and no
+open upstream issue about this gap
+(`https://github.com/theseus-rs/postgresql-binaries/issues`). That is the known
+gap; this crate does not fork or rebuild archives.
+
+### Pointing `with_releases_url` at an archive built for the host
+
+`TestBootstrapConfig::with_releases_url` selects where archives are downloaded
+from (see [Explicit configuration](#explicit-configuration)). An archive built
+for a newer host image must:
+
+- carry the same `PostgreSQL` version that the configuration selects, so the
+  version pin and the binary cache entry stay valid;
+- use the Theseus layout and naming, `postgresql-<version>-<target>.tar.gz`
+  with a `.sha256` file beside it, and the same `bin/`, `lib/` and `share/`
+  tree;
+- keep `lib/` and `share/extension/` where the prebuilt extension hook expects
+  them, built for the same `PostgreSQL` major and minor and the same target
+  triple, so the pgvector artefact the hook installs still loads; and
+- be served from a URL that begins with a repository `postgresql_archive`
+  supports (the Theseus repository, or the Zonky repository when that feature
+  is enabled). The crate does not register new download sources.
+
+Because of the last point, no archive for Ubuntu 26.04 is reachable today: the
+upgrade path opens when upstream publishes one. When it does, pass the
+repository URL to `with_releases_url`, and the preflight confirms that the
+result resolves on the host before any cluster starts. Because the release URL
+is not part of the binary-cache key, give the new source its own
+`binary_cache_dir` (see
+[Binary cache and release sources](#binary-cache-and-release-sources)). Also
+choose a fresh `runtime_dir`: an incompatible archive that is already staged in
+the old one is checked before any download, so the preflight would report it
+again. If an existing cluster keeps its explicit `PG_DATA_DIR`, set
+`PG_PASSWORD` to that cluster's password when switching installation
+directories: the password file lives in the installation tree, so the new
+directory has none and the bootstrap would otherwise fail with
+`ClusterPasswordMissing`.
+
 ## Transient bootstrap failures in CI
 
 A shared cluster (`shared_cluster()`, `shared_cluster_handle()` and the
@@ -1614,8 +1730,8 @@ binary.
 
 ### Bounded retry
 
-In releases after 0.6.0, a shared cluster retries a bootstrap that fails for a
-plainly transient reason:
+Since 0.6.1, a shared cluster retries a bootstrap that fails for a plainly
+transient reason:
 
 - an I/O or repository failure while downloading or extracting the
   PostgreSQL archive;
@@ -1651,6 +1767,8 @@ the extension cache, so the test processes then need no network. Give it
 throwaway installation and data directories, and the same cache, version and
 extension settings as the test step:
 
+<!-- tested-example: guide-ci-cache-warm -->
+
 ```yaml
 - name: Warm the PostgreSQL caches
   env:
@@ -1671,6 +1789,138 @@ Install the binary at the version of the library the tests use, for example with
 effort: it is skipped when the cache lock cannot be taken. To prove the tests
 will not download, assert that the cache directory holds a complete entry after
 the warm step.
+
+## Observability
+
+Set `RUST_LOG=pg_embed::observability=info` to emit tracing spans that describe
+privilege drops, directory ownership or permission updates, scoped environment
+application, and the `postgresql_embedded` setup/start/stop lifecycle. The log
+target keeps sensitive values redacted: environment changes are rendered as
+`KEY=set` or `KEY=unset`, and PostgreSQL settings avoid echoing passwords.
+Enable `RUST_LOG=pg_embed::observability=debug` to surface a sanitized snapshot
+of the prepared settings, including the version requirement, host and port,
+installation and data directories, and the `.pgpass` location. Passwords log as
+`<redacted>` and configuration entries are reduced to their keys, so secrets
+stay out of the debug stream, even when bootstrap fails early. Subscribers that
+record span enter/exit events, for example via `FmtSpan::ENTER|CLOSE`, can
+reconstruct the lifecycle flow without needing additional instrumentation in
+downstream crates.
+
+Environment change summaries are truncated once they exceed roughly 512
+characters, while the change count is always recorded. Lifecycle failures emit
+at `error` level, so log streams can distinguish genuine errors from the normal
+informational lifecycle noise.
+
+### Metrics
+
+The crate takes no metrics dependency, because a library should not choose one
+on a consumer's behalf. Instead it reports bounded counts through one seam:
+install a `MetricsRecorder` and forward each count to whatever the project
+already runs. With no recorder installed, recording costs a branch and a return.
+
+The first count describes password reuse (see
+[Reusing an existing cluster](#reusing-an-existing-cluster)). A call to
+`reuse_existing_password` records one `Metric::PasswordReuse` count, once per
+call; the `stored_cluster_password` query records nothing.
+
+<!-- tested-example: guide-metrics-recorder -->
+
+```rust,no_run
+use std::sync::Arc;
+
+use pg_embedded_setup_unpriv::observability::{
+    Metric,
+    MetricsRecorder,
+    install_metrics_recorder,
+};
+
+struct Forwarding;
+
+impl MetricsRecorder for Forwarding {
+    fn record(&self, metric: Metric) {
+        // `Metric` is `#[non_exhaustive]`, so a match needs a wildcard arm.
+        match metric {
+            // `outcome` is an enum, so it is safe to use as a label directly.
+            Metric::PasswordReuse(outcome) => println!("password_reuse {outcome:?}"),
+            Metric::OrphanWatcher(outcome) => println!("orphan_watcher {outcome:?}"),
+            Metric::ExtensionHook(outcome) => println!("extension_hook {outcome:?}"),
+            Metric::ExtensionCache(state) => println!("extension_cache {state:?}"),
+            Metric::ExtensionDownload(download) => println!(
+                "extension_download target={:?} outcome={:?} attempts={}",
+                download.target(),
+                download.outcome(),
+                download.attempts()
+            ),
+            Metric::ExtensionArchive(outcome) => println!("extension_archive {outcome:?}"),
+            Metric::ExtensionFile(outcome) => println!("extension_file {outcome:?}"),
+            _ => {}
+        }
+    }
+}
+
+let _guard = install_metrics_recorder(Arc::new(Forwarding));
+```
+
+The outcome is an enum rather than a string, so the label set is bounded by
+construction: a password or a path cannot reach a metric through it. The seven
+values are `Reused`, `ExplicitPassword` and `NoCluster` for the success
+branches, and `ProbeFailed`, `MissingFile`, `UnreadableFile` and `EmptyFile`
+for the failures. `ProbeFailed` and `UnreadableFile` stay distinct even though
+both return `ClusterPasswordUnreadable`. With no recorder installed, recording
+costs a branch and a return.
+
+A bootstrap that installs prebuilt extensions records five further counts: the
+hook's terminal outcome, each cache-entry state, each bounded download with its
+target and attempt count, each archive-validation outcome, and each file's
+written-or-reused outcome. The labels are closed enums for the same reason, so
+`ExtensionDownloadMetric` exposes `outcome()`, `target()` and `attempts()`
+rather than free-form fields. For an archive, the cache and download counts are
+captured under the per-digest cache lock and delivered after it is released, so
+they can arrive after the cache cleanup attempt and, if reached, the download
+and any size and digest checks. That ordering prevents a consumer's recorder
+from deadlocking if it re-enters acquisition for the same key. See
+[Prebuilt extensions](#prebuilt-extensions) and
+[`docs/extensions.md`](extensions.md#metrics) for the boundaries.
+
+### Orphan-watcher counts (Linux)
+
+On Linux a start also records `Metric::OrphanWatcher` with an
+`OrphanWatcherOutcomeMetric` for each decision about the watcher described
+under "Per-cluster data directories": `Disabled`
+(`PG_EMBED_ORPHAN_WATCHER=off`), `NotASlot`, `SlotUnknown`, `Spawned`,
+`SpawnFailed` (launching the watcher through `setsid` failed, for example
+because `setsid` is missing), `Released`, recorded when a cluster that is
+stopped normally, or whose start fails, kills and reaps its watcher, and
+`ReleaseFailed`, recorded instead when that fails and the watcher may still be
+waiting. Only the library's side is counted: the watcher is a detached process
+that outlives the owner and reports nothing. The enum is `#[non_exhaustive]`,
+so existing recorders keep compiling; see the
+[v0.7.0 migration guide](v0-7-0-migration-guide.md).
+
+## Troubleshooting
+
+Start from the symptom. Each row points at the section that explains the cause;
+[Known issues and mitigations](#known-issues-and-mitigations)
+below collects the cases that have no better home.
+
+| Symptom                                                         | Where to look                                                                                        |
+| --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| A panic or error beginning `SKIP-TEST-CLUSTER`                  | [If the first run fails](#if-the-first-run-fails), [Test backend selection](#test-backend-selection) |
+| `RuntimeIncompatible`, or a missing shared library              | [Supported host images and runtime packages](#supported-host-images-and-runtime-packages)            |
+| Failures only when the process is `root`                        | [Integrating with root-only test agents](#integrating-with-root-only-test-agents)                    |
+| `password authentication failed`, or `ClusterPasswordMissing`   | [Reusing an existing cluster](#reusing-an-existing-cluster)                                          |
+| `Cannot start a runtime from within a runtime`                  | [Async API for `#[tokio::test]` contexts](#async-api-for-tokiotest-contexts)                         |
+| A configuration file error naming `PG_CONFIG_PATH` or `extends` | [Configuration files](#configuration-files), [v0.9.0 migration guide](v0-9-0-migration-guide.md)     |
+| Every test in a binary reports the same bootstrap failure       | [Transient bootstrap failures in CI](#transient-bootstrap-failures-in-ci)                            |
+| `drop_database` fails, or databases pile up in a shared cluster | [Database cleanup strategies](#database-cleanup-strategies)                                          |
+| A server left running after a test process was killed           | [Per-cluster data directories](#per-cluster-data-directories)                                        |
+| Named time zones fail                                           | [Binary cache troubleshooting](cache.md#cache-entries-and-stale-time-zone-data)                      |
+
+_Table 12: Symptoms and the sections that explain them._
+
+When the cause is still unclear, set `RUST_LOG=pg_embed::observability=debug`
+and read the lifecycle events described under [Observability](#observability).
+Secrets are redacted, so the output is safe to paste into an issue.
 
 ## Known issues and mitigations
 
@@ -1701,14 +1951,10 @@ the warm step.
   target, when no `PG_*` variable and no configuration file supplies any field.
   A configuration file that exists but cannot be read (malformed text, an
   explicit `null`) is still an error rather than being treated as absent.
-- **Legacy `with_temp_euid` helper**: The helper now returns an error because
-  the library no longer mutates the process UID mid-test. Configure
+- **Legacy `with_temp_euid` helper**: The deprecated helper, exported only
+  with the `privileged-tests` feature, always returns an error because the
+  library no longer mutates the process UID mid-test. Configure
   `PG_EMBEDDED_WORKER` instead so the subprocess performs the privilege drop.
-
-## Further reading
-
-- `README.md` – overview, configuration reference, and troubleshooting tips.
-- `docs/developers-guide.md` – contributor notes and internal testing context.
 
 ## Building from source
 
@@ -1726,6 +1972,8 @@ point Cargo at clang for the build, for example with
 keeps the platform linker. To build with the platform linker directly, assign
 an empty `RUSTFLAGS`:
 
+<!-- tested-example: guide-platform-linker-build -->
+
 ```bash
 RUSTFLAGS="" cargo build --release
 ```
@@ -1734,5 +1982,18 @@ The decision is recorded in [ADR 006](adrs/adr-0006-rust-build-standard.md).
 The contract tests that guard these defaults run `make -n`, so a direct
 `cargo test` needs GNU make on the `PATH`. The tests fail when `make` is
 missing instead of skipping, so a missing tool cannot read as a pass.
+
+## Further reading
+
+- [README](../README.md): the overview and the shortest path to a first test.
+- [v0.9.0 migration guide](v0-9-0-migration-guide.md): what to change when
+  moving from 0.8.0.
+- [Prebuilt extensions](extensions.md): the manifest schema, archive rules,
+  and failure modes.
+- [Binary cache](cache.md): where downloaded PostgreSQL binaries are kept and
+  how to clear them.
+- [Developers' guide](developers-guide.md): contributor notes and internal
+  testing context.
+- [Roadmap](roadmap.md): planned features and progress.
 
 [libpq-connect]: https://www.postgresql.org/docs/current/libpq-connect.html
