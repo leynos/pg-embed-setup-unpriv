@@ -6,7 +6,7 @@ Feature: TestCluster lifecycle
     Given a cluster sandbox for tests
     When a TestCluster is created
     Then the cluster reports sandbox-aligned settings
-    And the environment remains applied whilst the cluster runs
+    And the process environment is unchanged whilst the cluster runs
     And the cluster stops automatically on drop
 
   Scenario: Failing without a time zone database

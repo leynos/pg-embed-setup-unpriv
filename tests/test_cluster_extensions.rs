@@ -63,7 +63,9 @@ fn start_cluster(
     // no business reaching an embedded cluster under test.
     let mut vars = sandbox.env_without_timezone();
     vars.extend(extra);
-    match sandbox.with_env(vars, TestCluster::new) {
+    match sandbox.with_env(vars, |env| {
+        TestCluster::new_with_env(std::sync::Arc::new(env))
+    }) {
         Ok(cluster) => Ok(Some(cluster)),
         Err(err) => {
             let message = err.to_string();
@@ -292,8 +294,9 @@ fn hook_installs_a_loadable_extension_async(
         .build()?;
     let mut vars = sandbox.env_without_timezone();
     vars.extend(assets.extra_env);
-    let outcome = sandbox.with_env(vars, || {
-        runtime.block_on(async { TestCluster::start_async().await })
+    let outcome = sandbox.with_env(vars, |env| {
+        runtime
+            .block_on(async { TestCluster::start_async_with_env(std::sync::Arc::new(env)).await })
     });
     let cluster = match outcome {
         Ok(cluster) => cluster,

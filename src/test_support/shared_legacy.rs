@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use super::{
     bootstrap_retry::{RetryPolicy, retry_transient},
-    fixtures::ensure_worker_env,
+    environment::injected_env,
     shared_singleton::{
         cached_shared_handle_error,
         log_shared_cluster_error,
@@ -30,8 +30,9 @@ type SharedClusterState = SharedInitState<SharedClusterPtr, Arc<BootstrapError>>
 
 /// Wrapper around raw pointer to `TestCluster` that implements `Send + Sync`.
 ///
-/// Required because `TestCluster` is `!Send` (contains `ScopedEnv` with
-/// `PhantomData<Rc<()>>`). The pointer is safe to share across threads because:
+/// Required because `TestCluster` is `!Send`: its `ClusterGuard` carries a
+/// `PhantomData<Rc<()>>` contract marker. The pointer is safe to share across
+/// threads because:
 /// 1. The cluster is only initialized once and never moved.
 /// 2. All access goes through immutable references.
 /// 3. The cluster's public API is thread-safe (database operations use independent connections).
@@ -108,18 +109,16 @@ pub fn shared_cluster() -> BootstrapResult<&'static TestCluster> {
 }
 
 fn initialize_shared_cluster() -> Result<SharedClusterPtr, (Arc<BootstrapError>, BootstrapError)> {
-    let worker_guard = ensure_worker_env();
     match retry_transient(
         RetryPolicy::SHARED_CLUSTER,
-        TestCluster::new,
+        || TestCluster::new_with_env(Arc::new(injected_env())),
         std::thread::sleep,
     ) {
         Ok(new_cluster) => {
             log_shared_cluster_event("shared cluster initialized");
-            leak_shared_cluster_after_shutdown_hook(
-                new_cluster.with_worker_guard(worker_guard),
-                |cluster| cluster.handle.register_shutdown_on_exit(),
-            )
+            leak_shared_cluster_after_shutdown_hook(new_cluster, |cluster| {
+                cluster.handle.register_shutdown_on_exit()
+            })
             .map(SharedClusterPtr)
         }
         Err(err) => {

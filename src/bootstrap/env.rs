@@ -1,18 +1,12 @@
 //! Parses environment variables used by the bootstrapper and surfaces the
 //! resulting configuration for the filesystem preparers.
-#[cfg(unix)]
-use std::ffi::OsString;
-use std::{
-    env::{self, VarError},
-    io::ErrorKind,
-    path::PathBuf,
-    time::Duration,
-};
+use std::{env, ffi::OsString, io::ErrorKind, path::PathBuf, time::Duration};
 
 use camino::{Utf8Path, Utf8PathBuf};
 #[cfg(unix)]
 use cap_std::fs::PermissionsExt;
 use color_eyre::eyre::Report;
+use ortho_config::EnvSource;
 
 pub use crate::bootstrap::env_types::TestBootstrapEnvironment;
 pub(super) use crate::bootstrap::env_types::XdgDirs;
@@ -24,20 +18,24 @@ use crate::{
     error::{BootstrapError, BootstrapErrorKind, BootstrapResult},
     fs::ambient_dir_and_path,
 };
-#[cfg(unix)]
+#[cfg(windows)]
+const WORKER_BINARY_NAME: &str = "pg_worker.exe";
+#[cfg(not(windows))]
 const WORKER_BINARY_NAME: &str = "pg_worker";
 pub(super) const DEFAULT_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_SHUTDOWN_TIMEOUT_SECS: u64 = 600;
 const SHUTDOWN_TIMEOUT_ENV: &str = "PG_SHUTDOWN_TIMEOUT_SECS";
 
-#[cfg(unix)]
-pub(super) fn discover_worker_from_path() -> BootstrapResult<Option<Utf8PathBuf>> {
-    discover_worker_from_path_value(env::var_os("PATH"))
+/// Discovers `pg_worker` on `PATH` as reported by `env`.
+///
+/// Hard-fails on non-UTF-8 PATH entries, skips empty/"." entries, and returns
+/// the first executable match for the platform's worker binary name.
+pub(super) fn discover_worker_from_path_with_env(
+    env: &dyn EnvSource,
+) -> BootstrapResult<Option<Utf8PathBuf>> {
+    discover_worker_from_path_value(env.get("PATH"))
 }
 
-/// Hard-fails on non-UTF-8 PATH entries, skips empty/"." entries, and returns
-/// the first executable match for `WORKER_BINARY_NAME`.
-#[cfg(unix)]
 fn discover_worker_from_path_value(
     path_var: Option<OsString>,
 ) -> BootstrapResult<Option<Utf8PathBuf>> {
@@ -67,13 +65,19 @@ fn discover_worker_from_path_value(
     Ok(None)
 }
 
-#[cfg(unix)]
 fn is_executable(path: &Utf8Path) -> bool {
-    path.metadata().is_ok_and(|m| {
-        // std metadata uses std permissions; keep this trait import for mode().
-        use std::os::unix::fs::PermissionsExt;
-        m.permissions().mode() & 0o111 != 0
-    })
+    #[cfg(unix)]
+    {
+        path.metadata().is_ok_and(|m| {
+            // std metadata uses std permissions; keep this trait import for mode().
+            use std::os::unix::fs::PermissionsExt;
+            m.permissions().mode() & 0o111 != 0
+        })
+    }
+    #[cfg(not(unix))]
+    {
+        path.is_file()
+    }
 }
 
 /// Common Unix paths where time zone databases may be installed.
@@ -114,14 +118,17 @@ pub fn find_timezone_dir() -> Option<&'static Utf8Path> {
         None
     }
 }
-pub(super) fn shutdown_timeout_from_env() -> BootstrapResult<Duration> {
-    match env::var(SHUTDOWN_TIMEOUT_ENV) {
-        Ok(raw) => parse_shutdown_timeout(raw.trim()),
-        Err(VarError::NotPresent) => Ok(DEFAULT_SHUTDOWN_TIMEOUT),
-        Err(VarError::NotUnicode(value)) => Err(BootstrapError::from(color_eyre::eyre::eyre!(
-            "{SHUTDOWN_TIMEOUT_ENV} must contain a valid UTF-8 value (received {:?})",
-            value
-        ))),
+/// Reads `PG_SHUTDOWN_TIMEOUT_SECS` from `env`, applying the documented bounds.
+pub(super) fn shutdown_timeout_from_env_with(env: &dyn EnvSource) -> BootstrapResult<Duration> {
+    match env.get(SHUTDOWN_TIMEOUT_ENV) {
+        Some(raw) => match raw.into_string() {
+            Ok(raw) => parse_shutdown_timeout(raw.trim()),
+            Err(value) => Err(BootstrapError::from(color_eyre::eyre::eyre!(
+                "{SHUTDOWN_TIMEOUT_ENV} must contain a valid UTF-8 value (received {:?})",
+                value
+            ))),
+        },
+        None => Ok(DEFAULT_SHUTDOWN_TIMEOUT),
     }
 }
 
@@ -187,7 +194,6 @@ const WORKER_ENV_SOURCE: &str = "PG_EMBEDDED_WORKER";
 /// Label for a worker path supplied through configuration.
 pub(super) const EXPLICIT_WORKER_SOURCE: &str = "the explicit worker binary";
 /// Label for a worker path found by searching `PATH`.
-#[cfg(unix)]
 const DISCOVERED_WORKER_SOURCE: &str = "the worker binary discovered on PATH";
 
 /// Resolves the worker binary from `PG_EMBEDDED_WORKER`.
@@ -195,18 +201,26 @@ const DISCOVERED_WORKER_SOURCE: &str = "the worker binary discovered on PATH";
 /// The variable is read only for privileged execution, so a non-UTF-8 value
 /// stays invisible to unprivileged runs. Validation and `PATH` discovery are
 /// shared with [`resolve_explicit_worker`] to keep both paths in step.
-pub(super) fn worker_binary_from_env(
+/// Resolves the worker binary from `PG_EMBEDDED_WORKER` in `env`.
+///
+/// Every lifecycle path launches the worker, so the variable is read for both
+/// privileged and unprivileged execution. An unsupported root target still
+/// refuses before a path is validated. Validation and `PATH` discovery are
+/// shared with [`resolve_explicit_worker`] to keep both paths in step.
+pub(super) fn worker_binary_from_env_with(
     privileges: ExecutionPrivileges,
+    env: &dyn EnvSource,
 ) -> BootstrapResult<Option<Utf8PathBuf>> {
-    if privileges != ExecutionPrivileges::Root || !root_privilege_drop_supported() {
+    if privileges == ExecutionPrivileges::Root && !root_privilege_drop_supported() {
         return Ok(None);
     }
 
-    let supplied = env::var_os(WORKER_ENV_SOURCE)
-        .map(|raw| utf8_worker_override(&raw))
+    let supplied = env
+        .get(WORKER_ENV_SOURCE)
+        .map(|raw| utf8_worker_override(raw.as_os_str()))
         .transpose()?;
 
-    resolve_explicit_worker(privileges, supplied, WORKER_ENV_SOURCE)
+    resolve_explicit_worker_with(privileges, supplied, WORKER_ENV_SOURCE, env)
 }
 
 /// Converts the `PG_EMBEDDED_WORKER` override into a UTF-8 worker path.
@@ -229,12 +243,22 @@ fn utf8_worker_override(raw: &std::ffi::OsStr) -> BootstrapResult<Utf8PathBuf> {
 /// discovery. Validation errors name `supplied_source` so the caller is not
 /// pointed at an environment variable the explicit path never reads.
 /// Unprivileged execution ignores the option entirely.
-pub(super) fn resolve_explicit_worker(
+/// Resolves an explicit worker path or discovers one on `env`'s `PATH`.
+///
+/// Mirrors [`worker_binary_from_env_with`] without reading
+/// `PG_EMBEDDED_WORKER`: a supplied path is validated, and an absent one falls
+/// back to `PATH` discovery. Validation errors name `supplied_source` so the
+/// caller is not pointed at an environment variable the explicit path never
+/// reads. Every lifecycle path launches the worker, so the option applies to
+/// privileged and unprivileged execution alike; an unsupported root target
+/// still refuses before a path is validated.
+pub(super) fn resolve_explicit_worker_with(
     privileges: ExecutionPrivileges,
     worker: Option<Utf8PathBuf>,
     supplied_source: &str,
+    env: &dyn EnvSource,
 ) -> BootstrapResult<Option<Utf8PathBuf>> {
-    if privileges != ExecutionPrivileges::Root || !root_privilege_drop_supported() {
+    if privileges == ExecutionPrivileges::Root && !root_privilege_drop_supported() {
         return Ok(None);
     }
 
@@ -243,12 +267,9 @@ pub(super) fn resolve_explicit_worker(
         return Ok(Some(path));
     }
 
-    #[cfg(unix)]
-    {
-        if let Some(discovered) = discover_worker_from_path()? {
-            validate_worker_path(&discovered, DISCOVERED_WORKER_SOURCE)?;
-            return Ok(Some(discovered));
-        }
+    if let Some(discovered) = discover_worker_from_path_with_env(env)? {
+        validate_worker_path(&discovered, DISCOVERED_WORKER_SOURCE)?;
+        return Ok(Some(discovered));
     }
 
     Ok(None)
@@ -313,10 +334,14 @@ fn error_chain_has_not_found(err: &Report) -> bool {
         .any(|source| source.kind() == ErrorKind::NotFound)
 }
 
-pub(super) fn prepare_timezone_env() -> BootstrapResult<TimezoneEnv> {
+/// Prepares the time zone database directory and zone from `env`.
+///
+/// `TZDIR` must name an existing directory when set; `TZ` defaults to `UTC`
+/// when absent or blank, and must be valid UTF-8 when present.
+pub(super) fn prepare_timezone_env_with(env: &dyn EnvSource) -> BootstrapResult<TimezoneEnv> {
     const DEFAULT_TIMEZONE: &str = "UTC";
 
-    let tz_dir = if let Some(dir) = env::var_os("TZDIR") {
+    let tz_dir = if let Some(dir) = env.get("TZDIR") {
         let path = Utf8PathBuf::from_path_buf(PathBuf::from(dir)).map_err(
             |_| -> crate::error::BootstrapError {
                 color_eyre::eyre::eyre!("TZDIR must be valid UTF-8").into()
@@ -334,12 +359,15 @@ pub(super) fn prepare_timezone_env() -> BootstrapResult<TimezoneEnv> {
         discover_timezone_dir()?
     };
 
-    let timezone = match env::var("TZ") {
-        Ok(value) if !value.trim().is_empty() => value,
-        Ok(_) | Err(std::env::VarError::NotPresent) => DEFAULT_TIMEZONE.to_owned(),
-        Err(std::env::VarError::NotUnicode(_)) => {
-            return Err(color_eyre::eyre::eyre!("TZ must be valid UTF-8").into());
-        }
+    let timezone = match env.get("TZ") {
+        Some(value) => match value.into_string() {
+            Ok(value) if !value.trim().is_empty() => value,
+            Ok(_) => DEFAULT_TIMEZONE.to_owned(),
+            Err(_) => {
+                return Err(color_eyre::eyre::eyre!("TZ must be valid UTF-8").into());
+            }
+        },
+        None => DEFAULT_TIMEZONE.to_owned(),
     };
 
     Ok(TimezoneEnv {

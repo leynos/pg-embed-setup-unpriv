@@ -80,12 +80,10 @@ mod sanitized_settings {
 
 mod behaviour_tests {
     //! Behavioural tests for bootstrap preparation.
-    use std::ffi::OsString;
-
+    use ortho_config::MapEnv;
     use tempfile::tempdir;
 
     use super::*;
-    use crate::test_support::scoped_env;
 
     #[test]
     fn bootstrap_unprivileged_sets_up_directories() {
@@ -103,15 +101,11 @@ mod behaviour_tests {
         };
         let settings = cfg.to_settings().expect("settings");
 
-        let _guard = scoped_env(vec![
-            (
-                OsString::from("TZDIR"),
-                Some(OsString::from(runtime_dir.as_str())),
-            ),
-            (OsString::from("TZ"), Some(OsString::from("UTC"))),
-        ]);
-        let prepared =
-            bootstrap_unprivileged(settings, &cfg, DataLayout::PerCluster).expect("bootstrap");
+        let env = MapEnv::new()
+            .with_var("TZDIR", runtime_dir.as_str())
+            .with_var("TZ", "UTC");
+        let prepared = bootstrap_unprivileged(settings, &cfg, DataLayout::PerCluster, &env)
+            .expect("bootstrap");
 
         assert_eq!(prepared.environment.home, runtime_dir);
         assert!(prepared.environment.xdg_cache_home.exists());
@@ -147,15 +141,11 @@ mod behaviour_tests {
             ..PgEnvCfg::default()
         };
         let settings = cfg.to_settings().expect("settings");
-        let _guard = scoped_env(vec![
-            (
-                OsString::from("TZDIR"),
-                Some(OsString::from(root_dir.as_str())),
-            ),
-            (OsString::from("TZ"), Some(OsString::from("UTC"))),
-        ]);
+        let env = MapEnv::new()
+            .with_var("TZDIR", root_dir.as_str())
+            .with_var("TZ", "UTC");
 
-        let prepared = bootstrap_unprivileged(settings, &cfg, layout).expect("bootstrap");
+        let prepared = bootstrap_unprivileged(settings, &cfg, layout, &env).expect("bootstrap");
 
         let data_parent = root_dir.join("data");
         let observed = prepared.settings.data_dir.as_path();
@@ -197,15 +187,11 @@ mod behaviour_tests {
             ..PgEnvCfg::default()
         };
         let settings = cfg.to_settings().expect("settings");
-        let _guard = scoped_env(vec![
-            (
-                OsString::from("TZDIR"),
-                Some(OsString::from(runtime_dir.as_str())),
-            ),
-            (OsString::from("TZ"), Some(OsString::from("UTC"))),
-        ]);
-        let prepared =
-            bootstrap_unprivileged(settings, &cfg, DataLayout::PerCluster).expect("bootstrap");
+        let env = MapEnv::new()
+            .with_var("TZDIR", runtime_dir.as_str())
+            .with_var("TZ", "UTC");
+        let prepared = bootstrap_unprivileged(settings, &cfg, DataLayout::PerCluster, &env)
+            .expect("bootstrap");
         assert_eq!(prepared.settings.password, expected);
     }
 }

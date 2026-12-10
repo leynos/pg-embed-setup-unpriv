@@ -129,21 +129,23 @@ fn shutdown_hook_lifecycle_child_entry() -> Result<()> {
         return Ok(());
     };
 
-    let (handle, guard) = match pg_embedded_setup_unpriv::TestCluster::new_split() {
-        Ok(pair) => pair,
-        Err(err) => {
-            let message = err.to_string();
-            let debug = format!("{err:?}");
-            if should_skip(&message, &debug) {
-                // Signal soft skip to the parent process by writing "SKIP"
-                // and exiting cleanly, so the parent does not treat this as
-                // a hard failure.
-                let _unused = fs::write(&pid_file_path, "SKIP");
-                std::process::exit(0);
+    let env = pg_embedded_setup_unpriv::test_support::injected_env();
+    let (handle, guard) =
+        match pg_embedded_setup_unpriv::TestCluster::new_split_with_env(std::sync::Arc::new(env)) {
+            Ok(pair) => pair,
+            Err(err) => {
+                let message = err.to_string();
+                let debug = format!("{err:?}");
+                if should_skip(&message, &debug) {
+                    // Signal soft skip to the parent process by writing "SKIP"
+                    // and exiting cleanly, so the parent does not treat this as
+                    // a hard failure.
+                    let _unused = fs::write(&pid_file_path, "SKIP");
+                    std::process::exit(0);
+                }
+                return Err(err).context("create cluster in child");
             }
-            return Err(err).context("create cluster in child");
-        }
-    };
+        };
 
     handle
         .register_shutdown_on_exit()

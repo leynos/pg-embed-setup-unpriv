@@ -184,7 +184,9 @@ fn given_running_cluster(world: &ConnectionWorldFixture) -> Result<()> {
 
     let result = {
         let world_ref = world_cell.borrow();
-        world_ref.sandbox.with_env(vars, TestCluster::new)
+        world_ref.sandbox.with_env(vars, |env| {
+            TestCluster::new_with_env(std::sync::Arc::new(env))
+        })
     };
 
     match result {

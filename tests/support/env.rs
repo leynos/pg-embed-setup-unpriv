@@ -1,16 +1,18 @@
 //! Environment helpers for integration tests.
+//!
+//! Tests never change the process environment. These helpers build an injected
+//! [`MapEnv`] from the process values plus the scenario's overrides; the
+//! library reads configuration and launch inputs from that source.
 
 use std::ffi::{OsStr, OsString};
 
-use pg_embedded_setup_unpriv::{ScopedEnv, test_support};
+use ortho_config::MapEnv;
+use pg_embedded_setup_unpriv::test_support;
 
-/// Collection type for guarded environment variables.
+/// Collection type for environment overrides.
 pub type ScopedEnvVars = Vec<(OsString, Option<OsString>)>;
 
-/// Guard that keeps the supplied environment variables active until dropped.
-pub type ScopedEnvGuard = ScopedEnv;
-
-/// Builds guarded environment variables from any iterable of key/value pairs.
+/// Builds environment overrides from any iterable of key/value pairs.
 pub fn build_env<I, K, V>(vars: I) -> ScopedEnvVars
 where
     I: IntoIterator<Item = (K, V)>,
@@ -36,25 +38,38 @@ where
     env
 }
 
-/// Applies `vars` and returns a guard that keeps them active until dropped.
+/// Builds an injected environment from the process values plus `overrides`.
 ///
-/// The guard relies on the library's re-entrant [`ScopedEnv`] implementation, so
-/// nested scopes on the same thread share the mutex whilst recording the outer
-/// state. Scopes on different threads still serialize to avoid interleaving
-/// process-level environment mutations.
-pub fn apply_env(vars: ScopedEnvVars) -> ScopedEnvGuard { test_support::scoped_env(vars) }
+/// The process environment is read, never written. An override with a `None`
+/// value removes the variable from the injected source. Unless an override
+/// names `PG_EMBEDDED_WORKER`, the worker resolved for this test binary is
+/// installed so a cluster lifecycle can launch it.
+pub fn injected_env(vars: impl IntoIterator<Item = (OsString, Option<OsString>)>) -> MapEnv {
+    let mut env = process_env();
+    let mut worker_named = false;
+    for (key, value) in vars {
+        let Ok(key) = key.into_string() else {
+            continue;
+        };
+        worker_named |= key == "PG_EMBEDDED_WORKER";
+        match value {
+            Some(value) => env.insert(key, value),
+            None => env.remove(&key),
+        }
+    }
+    if !worker_named && let Some(worker) = test_support::worker_binary_for_tests() {
+        env.insert("PG_EMBEDDED_WORKER", worker);
+    }
+    env
+}
 
-/// Runs `body` with the provided environment variables temporarily set.
-///
-/// The guard restores any pre-existing values when `body` returns, ensuring tests do
-/// not leak environment configuration across scenarios. A global mutex serializes
-/// access so concurrent tests cannot interleave environment mutations. Calls on the
-/// same thread are re-entrant, enabling helpers to compose without risking
-/// deadlocks.
-pub fn with_scoped_env<R>(
-    vars: impl IntoIterator<Item = (OsString, Option<OsString>)>,
-    body: impl FnOnce() -> R,
-) -> R {
-    let _guard = apply_env(vars.into_iter().collect());
-    body()
+/// Copies the current process environment into a closed source.
+fn process_env() -> MapEnv {
+    let mut env = MapEnv::new();
+    for (key, value) in std::env::vars_os() {
+        if let Ok(key) = key.into_string() {
+            env.insert(key, value);
+        }
+    }
+    env
 }

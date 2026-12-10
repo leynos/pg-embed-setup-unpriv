@@ -9,28 +9,24 @@
 //! verification.
 #![cfg(unix)]
 
-use std::ffi::OsString;
-
+use ortho_config::MapEnv;
 use pg_embedded_setup_unpriv::{
     BootstrapError,
     BootstrapErrorKind,
     ClusterHandle,
-    ScopedEnv,
-    test_support::{scoped_env, shared_cluster_handle},
+    test_support::{injected_env_with, shared_cluster_handle_in},
 };
 use tracing::warn;
 
-/// Sets up the environment to force bootstrap failure.
-fn setup_failing_environment() -> ScopedEnv {
-    scoped_env(vec![
+/// Builds an injected environment that forces bootstrap failure.
+fn failing_environment() -> MapEnv {
+    injected_env_with([
         (
-            OsString::from("TZDIR"),
-            Some(OsString::from(
-                "/nonexistent/timezone/directory/that/does/not/exist",
-            )),
+            "TZDIR",
+            Some("/nonexistent/timezone/directory/that/does/not/exist"),
         ),
         // Clear TZ to ensure the bootstrap tries to read from TZDIR.
-        (OsString::from("TZ"), None),
+        ("TZ", None),
     ])
 }
 
@@ -79,25 +75,24 @@ fn verify_cached_error_message(error: &BootstrapError) {
 #[test]
 fn caches_failed_initialization() {
     // Force bootstrap failure by pointing TZDIR to a non-existent directory.
-    let _env_guard = setup_failing_environment();
-
-    let err1 = shared_cluster_handle();
+    let err1 = shared_cluster_handle_in(failing_environment());
     let Some(first_error) = extract_error(err1, "first call") else {
         return;
     };
     let first_kind = first_error.kind();
 
     // Second call should return cached error
-    let err2 = shared_cluster_handle();
+    let err2 = shared_cluster_handle_in(failing_environment());
     let second_error = err2.expect_err(
-        "second call to shared_cluster_handle succeeded after first call failed; caching is broken",
+        "second call to shared_cluster_handle_in succeeded after first call failed; caching is \
+         broken",
     );
 
     verify_error_kind_preserved(first_kind, second_error.kind());
     verify_cached_error_message(&second_error);
 
     // Third call for good measure
-    let err3 = shared_cluster_handle();
+    let err3 = shared_cluster_handle_in(failing_environment());
     let third_error = err3.expect_err("third call succeeded unexpectedly");
 
     verify_error_kind_preserved(second_error.kind(), third_error.kind());

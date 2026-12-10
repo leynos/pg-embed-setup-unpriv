@@ -4,6 +4,7 @@ use std::ffi::OsString;
 
 use camino::{Utf8Path, Utf8PathBuf};
 use color_eyre::eyre::{Context, Result, eyre};
+use ortho_config::MapEnv;
 use pg_embedded_setup_unpriv::{
     ExecutionPrivileges,
     detect_execution_privileges,
@@ -12,7 +13,7 @@ use pg_embedded_setup_unpriv::{
 
 use super::{
     cap_fs::{remove_tree, set_permissions},
-    env::{ScopedEnvVars, build_env, with_scoped_env},
+    env::{ScopedEnvVars, build_env, injected_env},
 };
 
 /// Provides a capability-backed directory tree for behavioural `PostgreSQL`
@@ -208,24 +209,31 @@ impl TestSandbox {
         vars
     }
 
-    /// Runs `body` with the supplied environment scoped to the sandbox.
+    /// Runs `body` with an injected environment scoped to the sandbox.
+    ///
+    /// The process environment is neither changed nor consulted beyond the
+    /// values copied into the source.
     ///
     /// # Examples
     ///
     /// ```rust
     /// # use color_eyre::Result;
+    /// # use ortho_config::EnvSource;
     /// # use tests::support::sandbox::TestSandbox;
     /// # fn docs() -> Result<()> {
     /// let sandbox = TestSandbox::new("example-with-env")?;
     /// let vars = sandbox.base_env();
-    /// let captured = sandbox.with_env(vars, || std::env::var("PG_SUPERUSER"));
-    /// assert!(matches!(captured.as_deref(), Ok("postgres")));
+    /// let captured = sandbox.with_env(vars, |env| env.get("PG_SUPERUSER"));
+    /// assert!(matches!(
+    ///     captured.as_deref().and_then(|value| value.to_str()),
+    ///     Some("postgres")
+    /// ));
     /// sandbox.reset()?;
     /// # Ok(())
     /// # }
     /// # docs().expect("with_env example should succeed");
     /// ```
-    pub fn with_env<R>(&self, vars: ScopedEnvVars, body: impl FnOnce() -> R) -> R {
+    pub fn with_env<R>(&self, vars: ScopedEnvVars, body: impl FnOnce(MapEnv) -> R) -> R {
         debug_assert!(
             vars.iter().any(|(key, value)| {
                 if key != "PG_RUNTIME_DIR" {
@@ -246,7 +254,7 @@ impl TestSandbox {
             "sandbox environment missing PG_RUNTIME_DIR for {}",
             self.install_dir
         );
-        with_scoped_env(vars, body)
+        body(injected_env(vars))
     }
 
     /// Deletes sandbox directories and re-applies restrictive permissions so

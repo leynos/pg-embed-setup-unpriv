@@ -7,6 +7,9 @@
 //! `TestCluster` calls are observable without leaking state across suites.
 
 pub(crate) mod bootstrap_retry;
+#[cfg(any(test, feature = "cluster-unit-tests", feature = "dev-worker"))]
+mod child;
+mod environment;
 mod errors;
 mod filesystem;
 mod fixtures;
@@ -19,7 +22,6 @@ mod logging;
 mod panic;
 #[cfg(any(doc, test, feature = "cluster-unit-tests", feature = "dev-worker"))]
 mod partial_data_dir;
-mod scoped_env;
 mod shared_config;
 mod shared_legacy;
 mod shared_singleton;
@@ -31,6 +33,9 @@ mod worker_env;
 #[cfg(doc)]
 mod fixtures_docs;
 
+#[cfg(any(test, feature = "cluster-unit-tests", feature = "dev-worker"))]
+pub use child::in_child_process;
+pub use environment::{injected_env, injected_env_with};
 #[cfg(any(doc, test, feature = "cluster-unit-tests", feature = "dev-worker"))]
 pub use errors::{bootstrap_error, privilege_error};
 pub use filesystem::ambient_dir_and_path;
@@ -39,7 +44,6 @@ pub use filesystem::{CapabilityTempDir, ensure_dir_exists, metadata, set_permiss
 pub use fixtures::{
     dummy_environment,
     dummy_settings,
-    ensure_worker_env,
     shared_cluster,
     shared_cluster_handle,
     shared_cluster_handle_with,
@@ -71,7 +75,7 @@ pub use logging::{
 pub use panic::panic_payload_to_string;
 #[cfg(any(doc, test, feature = "cluster-unit-tests", feature = "dev-worker"))]
 pub use partial_data_dir::create_partial_data_dir;
-pub use scoped_env::scoped_env;
+pub use shared_singleton::{shared_cluster_handle_in, shared_cluster_handle_with_config_in};
 pub use worker_env::worker_binary_for_tests;
 
 #[cfg(all(

@@ -90,8 +90,11 @@ fn run_child(child: &str, corrupt_cache: bool) -> std::io::Result<String> {
     if corrupt_cache {
         plant_corrupt_entry(scratch.path())?;
     }
+    let worker = test_support::worker_binary_for_tests()
+        .expect("the retry suite needs the worker built for this test binary");
     let output = Command::new(std::env::current_exe()?)
         .env("PG_VERSION_REQ", format!("={CACHED_VERSION}"))
+        .env("PG_EMBEDDED_WORKER", worker)
         .args([
             "--exact",
             child,
@@ -114,19 +117,20 @@ fn run_child(child: &str, corrupt_cache: bool) -> std::io::Result<String> {
         .env_remove("no_proxy")
         .env_remove("PG_EXTENSIONS")
         .env_remove("PG_TEST_BACKEND")
-        .env_remove("PG_EMBEDDED_WORKER")
         .output()?;
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-/// Returns whether the suite runs as root, where bootstraps go through the
-/// worker subprocess, report failures as text, and are never retried.
+/// Returns whether the suite runs as root.
+///
+/// The retry wrappers are unprivileged-only: a root worker demotes to
+/// `nobody`, which cannot traverse the scratch directory this suite gives it.
 fn running_as_root() -> bool { nix::unistd::geteuid().is_root() }
 
-/// Runs a child and returns its stdout, or None when this process is itself
-/// a child or runs as root.
+/// Runs a child and returns its stdout, or None when this process is itself a
+/// child, runs as root, or has no worker available.
 fn child_stdout(child: &str, corrupt_cache: bool) -> std::io::Result<Option<String>> {
-    if is_child() || running_as_root() {
+    if is_child() || running_as_root() || test_support::worker_binary_for_tests().is_none() {
         return Ok(None);
     }
     run_child(child, corrupt_cache).map(Some)

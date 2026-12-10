@@ -129,8 +129,8 @@ fn when_cluster_boots(world: &WorldFixture) -> Result<()> {
         capture_info_logs_with_spans(|| {
             world_ref
                 .sandbox
-                .with_env(env_vars, || -> BootstrapResult<()> {
-                    let cluster = TestCluster::new()?;
+                .with_env(env_vars, |env| -> BootstrapResult<()> {
+                    let cluster = TestCluster::new_with_env(std::sync::Arc::new(env))?;
                     drop(cluster);
                     Ok(())
                 })
@@ -160,18 +160,20 @@ fn when_cluster_bootstrap_fails(world: &WorldFixture) -> Result<()> {
         }
 
         capture_info_logs_with_spans(|| {
-            world_ref.sandbox.with_env(vars, || -> BootstrapResult<()> {
-                let cluster = TestCluster::new()?;
-                drop(cluster);
-                Ok(())
-            })
+            world_ref
+                .sandbox
+                .with_env(vars, |env| -> BootstrapResult<()> {
+                    let cluster = TestCluster::new_with_env(std::sync::Arc::new(env))?;
+                    drop(cluster);
+                    Ok(())
+                })
         })
     };
     world_cell.borrow_mut().record_outcome(logs, result);
     Ok(())
 }
 
-#[then("logs include lifecycle, directory, and environment events")]
+#[then("logs include lifecycle and directory events")]
 fn then_logs_cover_lifecycle(world: &WorldFixture) -> Result<()> {
     let world_ref = borrow_world(world)?.borrow();
     if world_ref.skip_reason.is_some() {
@@ -180,9 +182,6 @@ fn then_logs_cover_lifecycle(world: &WorldFixture) -> Result<()> {
     if let Some(err) = &world_ref.error {
         return Err(eyre!("cluster bootstrap failed unexpectedly: {err}"));
     }
-
-    assert_env_application_logged(&world_ref.logs)?;
-    assert_env_summary_logged(&world_ref.logs)?;
 
     assert_directory_mutation_logged(&world_ref.logs, world_ref.sandbox.install_dir())?;
 
@@ -244,25 +243,6 @@ fn matches_lifecycle_operation(line: &str, operation: WorkerOperation) -> bool {
         && line.contains("stopping embedded postgres cluster");
 
     matches_span || matches_stop_log
-}
-
-fn assert_env_application_logged(logs: &[String]) -> Result<()> {
-    ensure!(
-        logs.iter()
-            .any(|line| line.contains("applied scoped environment variables")),
-        "expected environment application log, got {:?}",
-        logs
-    );
-    Ok(())
-}
-
-fn assert_env_summary_logged(logs: &[String]) -> Result<()> {
-    ensure!(
-        logs.iter().any(|line| line.contains("HOME=set")),
-        "expected environment summary, got {:?}",
-        logs
-    );
-    Ok(())
 }
 
 fn assert_directory_mutation_logged(logs: &[String], install_dir: &Utf8Path) -> Result<()> {

@@ -42,8 +42,8 @@ const _: () = {
 // Compile-time assertion that ClusterGuard is !Send
 // ============================================================================
 
-// Note: ClusterGuard being !Send is enforced by containing ScopedEnv which has
-// PhantomData<Rc<()>>. The following test documents this constraint - if
+// Note: ClusterGuard being !Send is enforced by its `PhantomData<Rc<()>>`
+// contract marker. The following test documents this constraint - if
 // ClusterGuard becomes Send, this comment should be updated or removed.
 //
 // To verify !Send manually, uncomment this block - it should fail to compile:
@@ -150,9 +150,9 @@ fn cluster_handle_can_be_shared_via_arc(dummy_handle: ClusterHandle) {
 /// to verify it at runtime (which isn't possible without `compile_fail`).
 #[test]
 fn cluster_guard_is_not_send_documented() {
-    // ClusterGuard contains ScopedEnv which has PhantomData<Rc<()>>,
-    // making it !Send. This is intentional - environment guards must be
-    // dropped on the thread that created them.
+    // ClusterGuard carries PhantomData<Rc<()>>, making it !Send. This is
+    // intentional: the guard is tied to the runtime and span of the thread
+    // that created the cluster.
     //
     // The following would fail to compile:
     // ```

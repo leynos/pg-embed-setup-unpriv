@@ -2,7 +2,7 @@
 
 use std::{ffi::OsString, fs};
 
-use pg_embedded_setup_unpriv::test_support::scoped_env;
+use pg_embedded_setup_unpriv::test_support::in_child_process;
 use rstest::rstest;
 use tempfile::tempdir;
 
@@ -112,28 +112,35 @@ fn is_dir_empty_reports_contents() -> R {
 }
 
 #[test]
-fn apply_worker_environment_sets_and_removes_variables() -> R {
-    let set_key = "PG_WORKER_TEST_SET_VAR";
-    let unset_key = "PG_WORKER_TEST_UNSET_VAR";
-    // The shared guard seeds `unset_key`, restores both variables on drop, and
-    // serializes env access, avoiding unguarded process-env mutation.
-    let _env_guard = scoped_env(vec![
-        (OsString::from(set_key), None),
-        (
-            OsString::from(unset_key),
-            Some(OsString::from("pre-existing")),
-        ),
-    ]);
-    let environment = vec![
-        (set_key.to_owned(), Some(PlainSecret::from("applied"))),
-        (unset_key.to_owned(), None),
-    ];
-    apply_worker_environment(&environment);
-    ensure(
-        std::env::var(set_key).as_deref() == Ok("applied"),
-        "set var not applied",
-    )?;
-    ensure(std::env::var(unset_key).is_err(), "unset var not removed")
+fn apply_worker_environment_sets_and_removes_variables() {
+    // The worker applies its payload to the real process environment. Run the
+    // body in a child so the parent test process is untouched.
+    if let Some(result) = in_child_process(|| -> R {
+        let set_key = "PG_WORKER_TEST_SET_VAR";
+        let unset_key = "PG_WORKER_TEST_UNSET_VAR";
+        // Seed the variable the payload must remove. This child owns its
+        // environment, so a direct write is safe here.
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the child process exists only to exercise the worker's own environment \
+                      writer"
+        )]
+        unsafe {
+            std::env::set_var(unset_key, "pre-existing");
+        }
+        let environment = vec![
+            (set_key.to_owned(), Some(PlainSecret::from("applied"))),
+            (unset_key.to_owned(), None),
+        ];
+        apply_worker_environment(&environment);
+        ensure(
+            std::env::var(set_key).as_deref() == Ok("applied"),
+            "set var not applied",
+        )?;
+        ensure(std::env::var(unset_key).is_err(), "unset var not removed")
+    }) {
+        result.expect("the child body should succeed");
+    }
 }
 
 #[test]
@@ -228,29 +235,33 @@ fn load_payload_rejects_invalid_json() -> R {
 }
 
 #[test]
-fn run_worker_cleanup_removes_data_dir_and_applies_environment() -> R {
-    let temp = tempdir()?;
-    let root = utf8(temp.path())?;
-    let data = root.join("data");
-    fs::create_dir_all(data.join("base"))?;
-    let env_key = "PG_WORKER_CLEANUP_ENV";
-    // Restore the worker-applied variable on drop and serialize env access.
-    let _env_guard = scoped_env(vec![(OsString::from(env_key), None)]);
-    let settings = settings_with(&root.join("install"), &root.join("install/.pgpass"), &data);
-    let cfg = write_config(
-        &root,
-        &settings,
-        vec![(env_key.to_owned(), Some("on".to_owned()))],
-    )?;
+fn run_worker_cleanup_removes_data_dir_and_applies_environment() {
+    // `run_worker` writes the payload environment into the real process, so
+    // the assertions run in a child process.
+    if let Some(result) = in_child_process(|| -> R {
+        let temp = tempdir()?;
+        let root = utf8(temp.path())?;
+        let data = root.join("data");
+        fs::create_dir_all(data.join("base"))?;
+        let env_key = "PG_WORKER_CLEANUP_ENV";
+        let settings = settings_with(&root.join("install"), &root.join("install/.pgpass"), &data);
+        let cfg = write_config(
+            &root,
+            &settings,
+            vec![(env_key.to_owned(), Some("on".to_owned()))],
+        )?;
 
-    let args = ["pg_worker", "cleanup", cfg.as_str()].map(OsString::from);
-    run_worker(args.into_iter()).map_err(|e| e.to_string())?;
+        let args = ["pg_worker", "cleanup", cfg.as_str()].map(OsString::from);
+        run_worker(args.into_iter()).map_err(|e| e.to_string())?;
 
-    ensure(!data.exists(), "cleanup should remove the data dir")?;
-    ensure(
-        std::env::var(env_key).as_deref() == Ok("on"),
-        "worker environment should be applied",
-    )
+        ensure(!data.exists(), "cleanup should remove the data dir")?;
+        ensure(
+            std::env::var(env_key).as_deref() == Ok("on"),
+            "worker environment should be applied",
+        )
+    }) {
+        result.expect("the child body should succeed");
+    }
 }
 
 #[test]

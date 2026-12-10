@@ -53,6 +53,7 @@ mod cache_integration;
 mod cleanup;
 mod connection;
 mod delegation;
+mod env_api;
 mod extension_hook;
 mod guard;
 mod handle;
@@ -83,6 +84,14 @@ pub use self::shutdown_hook::{
 mod lifecycle_loom_tests;
 mod startup;
 mod temporary_database;
+#[cfg_attr(
+    not(any(test, feature = "cluster-unit-tests", feature = "dev-worker")),
+    expect(
+        dead_code,
+        reason = "the in-process invoker API is exercised by tests; production lifecycle calls \
+                  use invoke_worker"
+    )
+)]
 mod worker_invoker;
 mod worker_operation;
 
@@ -112,7 +121,6 @@ use crate::{
     TestBootstrapSettings,
     bootstrap_for_tests,
     bootstrap_for_tests_with,
-    env::ScopedEnv,
     error::BootstrapResult,
     observability::LOG_TARGET,
 };
@@ -125,10 +133,11 @@ use crate::{
 ///
 /// # Send-Safe Patterns
 ///
-/// `TestCluster` is `!Send` because it contains environment guards that must
-/// be dropped on the creating thread. For patterns requiring `Send` (such as
-/// `OnceLock` or rstest timeouts), use [`new_split()`](Self::new_split) to
-/// obtain a `Send`-safe [`ClusterHandle`]:
+/// `TestCluster` is `!Send` because its [`ClusterGuard`] is `!Send` by
+/// contract and must be dropped on the creating thread. For patterns requiring
+/// `Send` (such as `OnceLock` or rstest timeouts), use
+/// [`new_split()`](Self::new_split) to obtain a `Send`-safe
+/// [`ClusterHandle`]:
 ///
 /// ```no_run
 /// use std::sync::OnceLock;
@@ -152,7 +161,7 @@ use crate::{
 pub struct TestCluster {
     /// Send-safe handle providing cluster access.
     pub(crate) handle: ClusterHandle,
-    /// Lifecycle guard managing shutdown and environment restoration.
+    /// Lifecycle guard managing worker shutdown.
     pub(crate) guard: ClusterGuard,
 }
 
@@ -211,7 +220,7 @@ impl TestCluster {
     ///
     /// A tuple of:
     /// - [`ClusterHandle`]: `Send + Sync` handle for accessing the cluster
-    /// - [`ClusterGuard`]: `!Send` guard managing shutdown and environment
+    /// - [`ClusterGuard`]: `!Send` guard managing shutdown
     ///
     /// # Errors
     ///
@@ -284,50 +293,30 @@ impl TestCluster {
     /// Starts a cluster from already-resolved bootstrap settings.
     ///
     /// Keeping the post-bootstrap body in one place ensures the ambient and
-    /// explicit constructors share cache resolution, environment application,
+    /// explicit constructors share cache resolution, worker environment handoff,
     /// startup error handling and guard ownership.
     fn new_split_from_bootstrap(
         initial_bootstrap: TestBootstrapSettings,
     ) -> BootstrapResult<(ClusterHandle, ClusterGuard)> {
         let span = info_span!(target: LOG_TARGET, "test_cluster");
-        // Resolve cache directory BEFORE applying test environment.
-        // Otherwise, the test sandbox's XDG_CACHE_HOME would be used.
-        let (runtime, env_vars, env_guard, outcome) = {
+        let (runtime, env_vars, outcome) = {
             let _entered = span.enter();
             let cache_config = cache_config_from_bootstrap(&initial_bootstrap);
             let runtime = build_runtime()?;
             let env_vars = initial_bootstrap.environment.to_env();
-            let env_guard = ScopedEnv::apply(&env_vars);
             let outcome = start_postgres(&runtime, initial_bootstrap, &env_vars, &cache_config)?;
-            (runtime, env_vars, env_guard, outcome)
+            (runtime, env_vars, outcome)
         };
 
         let handle = ClusterHandle::new(outcome.bootstrap.clone());
-        let guard = ClusterGuard {
-            runtime: ClusterRuntime::Sync(runtime),
-            postgres: outcome.postgres,
-            bootstrap: outcome.bootstrap,
-            is_managed_via_worker: outcome.is_managed_via_worker,
+        let guard = ClusterGuard::new_sync(
+            ClusterRuntime::Sync(runtime),
+            outcome.bootstrap,
             env_vars,
-            worker_guard: None,
-            _env_guard: env_guard,
-            _cluster_span: span,
-        };
+            span,
+        );
 
         Ok((handle, guard))
-    }
-
-    /// Extends the cluster lifetime to cover additional scoped environment guards.
-    ///
-    /// Primarily used by fixtures that need to ensure `PG_EMBEDDED_WORKER` remains set for the
-    /// duration of the cluster lifetime.
-    #[doc(hidden)]
-    #[must_use]
-    pub fn with_worker_guard(self, worker_guard: Option<ScopedEnv>) -> Self {
-        Self {
-            handle: self.handle,
-            guard: self.guard.with_worker_guard(worker_guard),
-        }
     }
 }
 

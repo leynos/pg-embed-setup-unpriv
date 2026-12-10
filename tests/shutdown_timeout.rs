@@ -4,7 +4,7 @@
 use std::{ffi::OsString, time::Duration};
 
 use color_eyre::eyre::{Result, ensure, eyre};
-use pg_embedded_setup_unpriv::bootstrap_for_tests;
+use pg_embedded_setup_unpriv::bootstrap_for_tests_with_env;
 
 #[path = "support/cap_fs_bootstrap.rs"]
 mod cap_fs;
@@ -19,7 +19,9 @@ use sandbox::TestSandbox;
 fn shutdown_timeout_defaults_to_15s() -> Result<()> {
     let sandbox = TestSandbox::new("shutdown-timeout-default")?;
     let env = sandbox.env_without_timezone();
-    let outcome = sandbox.with_env(env, bootstrap_for_tests);
+    let outcome = sandbox.with_env(env, |env| {
+        bootstrap_for_tests_with_env(std::sync::Arc::new(env))
+    });
     let settings = outcome?;
     ensure!(
         settings.shutdown_timeout == Duration::from_secs(15),
@@ -37,7 +39,9 @@ fn shutdown_timeout_honours_override() -> Result<()> {
         OsString::from("PG_SHUTDOWN_TIMEOUT_SECS"),
         Some(OsString::from("42")),
     ));
-    let outcome = sandbox.with_env(env_vars, bootstrap_for_tests);
+    let outcome = sandbox.with_env(env_vars, |env| {
+        bootstrap_for_tests_with_env(std::sync::Arc::new(env))
+    });
     let settings = outcome?;
     ensure!(
         settings.shutdown_timeout == Duration::from_secs(42),
@@ -55,7 +59,9 @@ fn shutdown_timeout_rejects_non_numeric_values() -> Result<()> {
         OsString::from("PG_SHUTDOWN_TIMEOUT_SECS"),
         Some(OsString::from("forty-two")),
     ));
-    let outcome = sandbox.with_env(env_vars, bootstrap_for_tests);
+    let outcome = sandbox.with_env(env_vars, |env| {
+        bootstrap_for_tests_with_env(std::sync::Arc::new(env))
+    });
     let Err(err) = outcome else {
         return Err(eyre!("expected invalid timeout value to fail"));
     };
@@ -76,7 +82,9 @@ fn shutdown_timeout_rejects_excessive_values() -> Result<()> {
         OsString::from("PG_SHUTDOWN_TIMEOUT_SECS"),
         Some(OsString::from("601")),
     ));
-    let outcome = sandbox.with_env(env_vars, bootstrap_for_tests);
+    let outcome = sandbox.with_env(env_vars, |env| {
+        bootstrap_for_tests_with_env(std::sync::Arc::new(env))
+    });
     let Err(err) = outcome else {
         return Err(eyre!("expected excessive timeout to fail"));
     };
@@ -96,7 +104,9 @@ fn shutdown_timeout_rejects_zero() -> Result<()> {
         OsString::from("PG_SHUTDOWN_TIMEOUT_SECS"),
         Some(OsString::from("0")),
     ));
-    let outcome = sandbox.with_env(env_vars, bootstrap_for_tests);
+    let outcome = sandbox.with_env(env_vars, |env| {
+        bootstrap_for_tests_with_env(std::sync::Arc::new(env))
+    });
     let Err(err) = outcome else {
         return Err(eyre!("expected zero timeout to fail"));
     };

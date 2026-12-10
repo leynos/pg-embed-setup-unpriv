@@ -18,7 +18,7 @@ use camino::Utf8PathBuf;
 use color_eyre::eyre::{Context, Result, ensure, eyre};
 use nix::unistd::{Gid, Uid, User, chown, geteuid};
 use pg_embedded_setup_unpriv::{
-    bootstrap_for_tests,
+    bootstrap_for_tests_with_env,
     test_support::worker_binary_for_tests,
     worker_process_test_api::{WorkerOperation, WorkerRequest, WorkerRequestArgs},
 };
@@ -87,7 +87,9 @@ fn partial_data_dir_recovery_then_fresh_init(local_serial_guard: ScenarioLocalGu
 
     // Bootstrap the environment to get valid PostgreSQL settings
     let env_vars = sandbox.env_without_timezone();
-    let bootstrap_result = sandbox.with_env(env_vars.clone(), bootstrap_for_tests);
+    let bootstrap_result = sandbox.with_env(env_vars.clone(), |env| {
+        bootstrap_for_tests_with_env(std::sync::Arc::new(env))
+    });
 
     let bootstrap = match bootstrap_result {
         Ok(b) => b,
@@ -124,7 +126,7 @@ fn partial_data_dir_recovery_then_fresh_init(local_serial_guard: ScenarioLocalGu
     // 1. Detect the partial data dir as invalid (missing marker)
     // 2. Remove it via recovery
     // 3. Run initdb to create a fresh data dir
-    let env_pairs: Vec<(String, Option<String>)> = Vec::new();
+    let env_pairs = bootstrap.environment.to_env();
     let args = WorkerRequestArgs {
         worker: worker.as_path(),
         settings: &bootstrap.settings,
@@ -134,10 +136,8 @@ fn partial_data_dir_recovery_then_fresh_init(local_serial_guard: ScenarioLocalGu
     };
     let request = WorkerRequest::new(args);
 
-    sandbox.with_env(env_vars, || {
-        pg_embedded_setup_unpriv::worker_process_test_api::run(&request)
-            .map_err(|e| eyre!("worker setup failed: {e}"))
-    })?;
+    pg_embedded_setup_unpriv::worker_process_test_api::run(&request)
+        .map_err(|e| eyre!("worker setup failed: {e}"))?;
 
     // Verify fresh initialization succeeded: both files should now exist
     ensure!(

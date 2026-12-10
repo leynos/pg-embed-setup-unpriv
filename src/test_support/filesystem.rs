@@ -13,6 +13,8 @@ use cap_std::{ambient_authority, fs::Metadata};
 use color_eyre::eyre::Result;
 #[cfg(any(doc, test, feature = "cluster-unit-tests", feature = "dev-worker"))]
 use color_eyre::eyre::{Context, Report};
+#[cfg(any(doc, test, feature = "cluster-unit-tests", feature = "dev-worker"))]
+use ortho_config::{EnvSource, ProcessEnv};
 
 use crate::fs;
 #[cfg(any(doc, test, feature = "cluster-unit-tests", feature = "dev-worker"))]
@@ -105,7 +107,7 @@ fn env_temp_base(privileges: ExecutionPrivileges) -> Result<Option<Utf8PathBuf>>
     };
 
     for var in vars {
-        if let Some(path) = resolve_env_path(var)? {
+        if let Some(path) = resolve_env_path(&ProcessEnv, var)? {
             return Ok(Some(path));
         }
     }
@@ -113,8 +115,8 @@ fn env_temp_base(privileges: ExecutionPrivileges) -> Result<Option<Utf8PathBuf>>
 }
 
 #[cfg(any(doc, test, feature = "cluster-unit-tests", feature = "dev-worker"))]
-fn resolve_env_path(var: &str) -> Result<Option<Utf8PathBuf>> {
-    std::env::var_os(var)
+fn resolve_env_path(env: &dyn EnvSource, var: &str) -> Result<Option<Utf8PathBuf>> {
+    env.get(var)
         .map(|path| {
             Utf8PathBuf::try_from(std::path::PathBuf::from(path))
                 .map_err(|_| Report::msg(format!("{var} is not valid UTF-8")))
@@ -265,22 +267,16 @@ mod tests {
 
     #[test]
     fn resolve_env_path_reads_present_and_absent_variables() {
-        let _guard = crate::env::ScopedEnv::apply(&[
-            (
-                String::from("PG_EMBEDDED_TEST_TMPDIR"),
-                Some(String::from("/tmp/cov-env-path")),
-            ),
-            // Explicitly clear the absent key for the scope so the None branch
-            // holds even if the ambient environment happens to define it.
-            (String::from("PG_EMBEDDED_TEST_DEFINITELY_UNSET"), None),
-        ]);
-        let resolved = resolve_env_path("PG_EMBEDDED_TEST_TMPDIR")
+        use ortho_config::MapEnv;
+        let env = MapEnv::new().with_var("PG_EMBEDDED_TEST_TMPDIR", "/tmp/cov-env-path");
+
+        let resolved = resolve_env_path(&env, "PG_EMBEDDED_TEST_TMPDIR")
             .expect("resolve present var")
             .expect("present var yields a path");
         assert_eq!(resolved.as_str(), "/tmp/cov-env-path");
 
         assert!(
-            resolve_env_path("PG_EMBEDDED_TEST_DEFINITELY_UNSET")
+            resolve_env_path(&env, "PG_EMBEDDED_TEST_DEFINITELY_UNSET")
                 .expect("resolve absent var")
                 .is_none(),
             "absent var should resolve to None"

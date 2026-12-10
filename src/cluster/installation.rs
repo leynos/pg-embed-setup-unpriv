@@ -8,12 +8,7 @@ use std::{path::Path, time::Duration};
 use color_eyre::eyre::eyre;
 use postgresql_embedded::{Settings, Version, VersionReq};
 
-use crate::{
-    ExecutionPrivileges,
-    TestBootstrapSettings,
-    error::BootstrapResult,
-    observability::LOG_TARGET,
-};
+use crate::{TestBootstrapSettings, error::BootstrapResult, observability::LOG_TARGET};
 
 /// Number of attempts to read the postmaster port.
 pub(super) const POSTMASTER_PORT_ATTEMPTS: usize = 10;
@@ -21,12 +16,13 @@ pub(super) const POSTMASTER_PORT_ATTEMPTS: usize = 10;
 /// Delay between postmaster port read attempts.
 pub(super) const POSTMASTER_PORT_DELAY: Duration = Duration::from_millis(100);
 
-/// Refreshes the installation directory after worker setup for root runs.
+/// Refreshes the installation directory after worker setup.
 ///
 /// The worker helper may install `PostgreSQL` under a subdirectory, so we
-/// re-resolve the installation directory before starting the server.
+/// re-resolve the installation directory before starting the server. This
+/// applies whenever the worker runs the lifecycle, whatever its privileges.
 pub(super) fn refresh_worker_installation_dir(bootstrap: &mut TestBootstrapSettings) {
-    if bootstrap.privileges != ExecutionPrivileges::Root {
+    if bootstrap.execution_mode != crate::ExecutionMode::Subprocess {
         return;
     }
 
@@ -38,7 +34,7 @@ pub(super) fn refresh_worker_installation_dir(bootstrap: &mut TestBootstrapSetti
 /// Internal macro to implement `refresh_worker_port` logic.
 macro_rules! refresh_worker_port_impl {
     ($bootstrap:expr, $retry_call:expr) => {{
-        if $bootstrap.privileges != ExecutionPrivileges::Root {
+        if $bootstrap.execution_mode != crate::ExecutionMode::Subprocess {
             return Ok(());
         }
 
@@ -263,7 +259,7 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
-    use crate::test_support::dummy_settings;
+    use crate::{ExecutionPrivileges, test_support::dummy_settings};
 
     #[test]
     fn refresh_worker_port_reads_postmaster_pid() {
@@ -314,15 +310,15 @@ mod tests {
     }
 
     #[test]
-    fn refresh_worker_port_is_noop_for_unprivileged() {
+    fn refresh_worker_port_is_noop_for_in_process_mode() {
         let mut bootstrap = dummy_settings(ExecutionPrivileges::Unprivileged);
         bootstrap.settings.port = 4321;
-        refresh_worker_port(&mut bootstrap).expect("unprivileged refresh is a no-op");
+        refresh_worker_port(&mut bootstrap).expect("in-process refresh is a no-op");
         assert_eq!(bootstrap.settings.port, 4321, "port must be left unchanged");
     }
 
     #[test]
-    fn refresh_installation_dir_is_noop_for_unprivileged() {
+    fn refresh_installation_dir_is_noop_for_in_process_mode() {
         let mut bootstrap = dummy_settings(ExecutionPrivileges::Unprivileged);
         let original = bootstrap.settings.installation_dir.clone();
         refresh_worker_installation_dir(&mut bootstrap);

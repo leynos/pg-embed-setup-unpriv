@@ -1,15 +1,18 @@
 //! Tests for `PG_EXTENSIONS*` parsing and cache directory resolution.
 
-use std::ffi::OsString;
-
 use camino::Utf8PathBuf;
+use ortho_config::MapEnv;
 use rstest::rstest;
 
 use crate::{
     PgEnvCfg,
     error::BootstrapErrorKind,
-    extensions::{ExtensionName, ExtensionRequest, ManifestSource, resolve_extension_cache_dir},
-    test_support::scoped_env,
+    extensions::{
+        ExtensionName,
+        ExtensionRequest,
+        ManifestSource,
+        resolve_extension_cache_dir_with_env,
+    },
 };
 
 const DIGEST: &str = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
@@ -193,12 +196,15 @@ fn resolve_cache_dir_precedence(
     #[case] xdg: Option<&str>,
     #[case] expected: &str,
 ) {
-    let _guard = scoped_env([
-        (
-            OsString::from("PG_EXTENSIONS_CACHE_DIR"),
-            env.map(OsString::from),
-        ),
-        (OsString::from("XDG_CACHE_HOME"), xdg.map(OsString::from)),
-    ]);
-    assert_eq!(resolve_extension_cache_dir(), Utf8PathBuf::from(expected));
+    let mut source = MapEnv::new();
+    if let Some(value) = env {
+        source.insert("PG_EXTENSIONS_CACHE_DIR", value);
+    }
+    if let Some(value) = xdg {
+        source.insert("XDG_CACHE_HOME", value);
+    }
+    assert_eq!(
+        resolve_extension_cache_dir_with_env(&source),
+        Utf8PathBuf::from(expected)
+    );
 }

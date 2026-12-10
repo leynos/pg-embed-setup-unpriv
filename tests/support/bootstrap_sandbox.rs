@@ -1,22 +1,24 @@
 //! Sandbox environment for bootstrap privilege tests.
 
-use std::{cell::RefCell, ffi::OsString, io::ErrorKind};
+use std::{cell::RefCell, ffi::OsString, io::ErrorKind, sync::Arc};
 
 use camino::{Utf8Path, Utf8PathBuf};
 use cap_std::fs::MetadataExt;
 use color_eyre::eyre::{Context, Result, ensure, eyre};
 use nix::unistd::Uid;
+use ortho_config::MapEnv;
 #[cfg(feature = "privileged-tests")]
 use pg_embedded_setup_unpriv::nobody_uid;
 use pg_embedded_setup_unpriv::{
     ExecutionPrivileges,
+    run_with_env,
     test_support::{CapabilityTempDir, metadata},
 };
 use rstest::fixture;
 
 use super::{
     cap_fs_bootstrap::{remove_tree, set_permissions},
-    env::{build_env, with_scoped_env},
+    env::{build_env, injected_env},
     skip::skip_message,
 };
 
@@ -66,18 +68,18 @@ impl BootstrapSandbox {
         ])
     }
 
-    /// Runs a closure with the sandbox environment variables set.
+    /// Runs a closure with the sandbox environment injected.
     pub fn with_env<F, R>(&self, body: F) -> R
     where
-        F: FnOnce() -> R,
+        F: FnOnce(MapEnv) -> R,
     {
-        with_scoped_env(self.base_env(), body)
+        body(injected_env(self.base_env()))
     }
 
     /// Runs a closure with sandbox environment but without `PG_EMBEDDED_WORKER`.
     pub fn with_env_without_worker<F, R>(&self, body: F) -> R
     where
-        F: FnOnce() -> R,
+        F: FnOnce(MapEnv) -> R,
     {
         let worker_key = OsString::from("PG_EMBEDDED_WORKER");
         let mut vars: Vec<_> = self
@@ -86,17 +88,17 @@ impl BootstrapSandbox {
             .filter(|(key, _)| *key != worker_key)
             .collect();
         vars.push((worker_key, None));
-        with_scoped_env(vars, body)
+        body(injected_env(vars))
     }
 
     /// Runs the bootstrap process with the sandbox environment.
     pub fn run_bootstrap(&self) -> pg_embedded_setup_unpriv::Result<()> {
-        self.with_env(pg_embedded_setup_unpriv::run)
+        self.with_env(|env| run_with_env(Arc::new(env)))
     }
 
     /// Runs the bootstrap process without a worker binary configured.
     pub fn run_bootstrap_without_worker(&self) -> pg_embedded_setup_unpriv::Result<()> {
-        self.with_env_without_worker(pg_embedded_setup_unpriv::run)
+        self.with_env_without_worker(|env| run_with_env(Arc::new(env)))
     }
 
     /// Resets the sandbox to a clean state.

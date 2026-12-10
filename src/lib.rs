@@ -10,7 +10,6 @@ pub mod cache;
 mod cleanup_helpers;
 mod cluster;
 mod durability;
-mod env;
 mod error;
 pub mod extensions;
 mod fs;
@@ -146,7 +145,7 @@ pub mod worker_process_test_api {
     }
 }
 
-use std::{ffi::OsString, sync::Arc};
+use std::{ffi::OsString, path::PathBuf, sync::Arc};
 
 pub use bootstrap::{
     CleanupMode,
@@ -158,11 +157,14 @@ pub use bootstrap::{
     TestBootstrapSettings,
     bootstrap_for_tests,
     bootstrap_for_tests_with,
+    bootstrap_for_tests_with_config_and_env,
+    bootstrap_for_tests_with_env,
     default_paths_under,
     detect_execution_privileges,
     find_timezone_dir,
     reuse_existing_password,
     run,
+    run_with_env,
     stored_cluster_password,
 };
 use camino::Utf8PathBuf;
@@ -193,6 +195,9 @@ pub use error::{
     PrivilegeResult,
     Result,
 };
+/// Re-exported so callers can name the environment-source types their
+/// injected entry points require without a separate version requirement.
+pub use ortho_config;
 use ortho_config::{
     EnvSource,
     OrthoConfig,
@@ -243,8 +248,6 @@ pub use runtime_check::{
 };
 use serde::{Deserialize, Serialize};
 
-#[doc(hidden)]
-pub use crate::env::ScopedEnv;
 use crate::error::{ConfigError, ConfigResult};
 /// Resolves a path to an ambient directory handle paired with the relative path component.
 ///
@@ -302,6 +305,24 @@ fn composed_no_source(composition: LayerComposition) -> bool {
 /// Whether a layer value is `null` or an object with no fields.
 fn is_blank(value: &serde_json::Value) -> bool {
     value.is_null() || value.as_object().is_some_and(serde_json::Map::is_empty)
+}
+
+/// Builds `postgresql_embedded` defaults with the home directory from `env`.
+///
+/// `Settings::default()` consults the process home directory. An injected
+/// source must not pick that up, so the default installation directory is
+/// rebuilt from the source's `HOME` or `USERPROFILE`; other defaults, including
+/// the temporary data directory, are unchanged.
+fn default_settings_for(env: &dyn EnvSource) -> Settings {
+    let mut settings = Settings::default();
+    let home = env
+        .get("HOME")
+        .or_else(|| env.get("USERPROFILE"))
+        .map(PathBuf::from)
+        .or_else(|| env.home_fallback())
+        .unwrap_or_else(std::env::temp_dir);
+    settings.installation_dir = home.join(".theseus").join("postgresql");
+    settings
 }
 
 /// Captures `PostgreSQL` settings supplied via environment variables.
@@ -464,7 +485,31 @@ impl PgEnvCfg {
     /// # Errors
     /// Returns an error when the semantic version requirement cannot be parsed,
     /// or when `PG_MAX_CONNECTIONS` is below [`MIN_MAX_CONNECTIONS`].
-    pub fn to_settings(&self) -> Result<Settings> { self.to_settings_with_context(false) }
+    pub fn to_settings(&self) -> Result<Settings> { self.to_settings_with_env(&ProcessEnv) }
+
+    /// Converts the configuration into `Settings` using an injected environment.
+    ///
+    /// The environment supplies `PG_EMBED_DURABLE` and the home directory used
+    /// for `postgresql_embedded`'s default installation path. Behaviour
+    /// otherwise matches [`to_settings`](Self::to_settings).
+    ///
+    /// # Examples
+    /// ```no_run
+    /// use ortho_config::MapEnv;
+    /// use pg_embedded_setup_unpriv::PgEnvCfg;
+    ///
+    /// let cfg = PgEnvCfg::default();
+    /// let env = MapEnv::new().with_var("PG_EMBED_DURABLE", "1");
+    /// let settings = cfg.to_settings_with_env(&env)?;
+    /// # Ok::<(), pg_embedded_setup_unpriv::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    /// Returns an error when the semantic version requirement cannot be parsed,
+    /// or when `PG_MAX_CONNECTIONS` is below [`MIN_MAX_CONNECTIONS`].
+    pub fn to_settings_with_env(&self, env: &dyn EnvSource) -> Result<Settings> {
+        self.to_settings_with_context_and_env(false, env)
+    }
 
     /// Converts the configuration into `Settings`, applying test-only worker limits.
     ///
@@ -482,7 +527,33 @@ impl PgEnvCfg {
     /// # Errors
     /// Returns an error when the semantic version requirement cannot be parsed,
     /// or when `PG_MAX_CONNECTIONS` is below [`MIN_MAX_CONNECTIONS`].
-    pub fn to_settings_for_tests(&self) -> Result<Settings> { self.to_settings_with_context(true) }
+    pub fn to_settings_for_tests(&self) -> Result<Settings> {
+        self.to_settings_for_tests_with_env(&ProcessEnv)
+    }
+
+    /// Converts the configuration into test `Settings` using an injected environment.
+    ///
+    /// The environment supplies `PG_EMBED_DURABLE` and the home directory used
+    /// for `postgresql_embedded`'s default installation path. Behaviour
+    /// otherwise matches [`to_settings_for_tests`](Self::to_settings_for_tests).
+    ///
+    /// # Examples
+    /// ```no_run
+    /// use ortho_config::MapEnv;
+    /// use pg_embedded_setup_unpriv::PgEnvCfg;
+    ///
+    /// let cfg = PgEnvCfg::default();
+    /// let env = MapEnv::new().with_var("PG_EMBED_DURABLE", "1");
+    /// let settings = cfg.to_settings_for_tests_with_env(&env)?;
+    /// # Ok::<(), pg_embedded_setup_unpriv::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    /// Returns an error when the semantic version requirement cannot be parsed,
+    /// or when `PG_MAX_CONNECTIONS` is below [`MIN_MAX_CONNECTIONS`].
+    pub fn to_settings_for_tests_with_env(&self, env: &dyn EnvSource) -> Result<Settings> {
+        self.to_settings_with_context_and_env(true, env)
+    }
 
     /// Converts the configuration into `Settings`, optionally applying test limits.
     ///
@@ -502,14 +573,23 @@ impl PgEnvCfg {
     /// Returns an error when the semantic version requirement cannot be parsed,
     /// or when `PG_MAX_CONNECTIONS` is below [`MIN_MAX_CONNECTIONS`].
     pub fn to_settings_with_context(&self, for_tests: bool) -> Result<Settings> {
+        self.to_settings_with_context_and_env(for_tests, &ProcessEnv)
+    }
+
+    /// Converts the configuration into `Settings`, reading named inputs from `env`.
+    fn to_settings_with_context_and_env(
+        &self,
+        for_tests: bool,
+        env: &dyn EnvSource,
+    ) -> Result<Settings> {
         // Disable the internal postgresql_embedded timeout. This crate wraps lifecycle
         // operations with tokio::time::timeout using setup_timeout/start_timeout from
-        // TestBootstrapSettings, providing consistent timeout behaviour for both
-        // privileged (subprocess) and unprivileged (in-process) execution paths.
+        // TestBootstrapSettings, providing consistent timeout behaviour for every
+        // execution path.
         // The default 5-second timeout is too short for initdb on slower systems.
         let mut s = Settings {
             timeout: None,
-            ..Settings::default()
+            ..default_settings_for(env)
         };
 
         self.apply_version(&mut s)?;
@@ -520,7 +600,7 @@ impl PgEnvCfg {
             Self::apply_worker_limits(&mut s);
             durability::apply_disposable_defaults(
                 &mut s,
-                durability::is_durable_requested(|key| std::env::var_os(key)),
+                durability::is_durable_requested(|key| env.get(key)),
             );
         }
         self.apply_max_connections(&mut s)?;

@@ -1,7 +1,6 @@
 //! Tests for setup-only startup orchestration.
 
 use std::{
-    ffi::OsString,
     fs,
     sync::{Arc, Mutex},
     time::Duration,
@@ -15,12 +14,7 @@ use serial_test::serial;
 use tempfile::tempdir;
 
 use super::*;
-use crate::test_support::{
-    dummy_settings,
-    install_run_root_operation_hook,
-    scoped_env,
-    test_runtime,
-};
+use crate::test_support::{dummy_settings, install_run_root_operation_hook, test_runtime};
 
 const TEST_POSTGRES_VERSION: &str = "17.4.0";
 
@@ -37,7 +31,6 @@ struct OperationsHookContext {
     operations: Arc<Mutex<Vec<String>>>,
     host_cache_home: Utf8PathBuf,
     _hook_guard: crate::test_support::HookGuard,
-    _env_guard: crate::env::ScopedEnv,
 }
 
 struct TempBasePaths {
@@ -116,19 +109,10 @@ fn operations_hook(
             .push(operation.as_str().to_owned());
         Ok(())
     })?;
-    let env_guard = scoped_env([
-        (OsString::from("PG_BINARY_CACHE_DIR"), None),
-        (
-            OsString::from("XDG_CACHE_HOME"),
-            Some(OsString::from(root_setup_paths.host_cache_home.as_str())),
-        ),
-    ]);
-
     Ok(OperationsHookContext {
         operations,
         host_cache_home: root_setup_paths.host_cache_home.clone(),
         _hook_guard: hook_guard,
-        _env_guard: env_guard,
     })
 }
 
@@ -216,28 +200,22 @@ fn create_complete_cache_entry(cache_home: &Utf8PathBuf, version: &str) -> Resul
 
 #[rstest]
 #[serial(worker_hook)]
-fn setup_postgres_only_resolves_cache_before_scoped_env_and_runs_setup_only(
+fn setup_postgres_only_uses_materialized_cache_and_runs_setup_only(
     #[from(root_bootstrap)] root_bootstrap_res: Result<TestBootstrapSettings>,
     #[from(operations_hook)] operations_hook_res: Result<OperationsHookContext>,
 ) -> Result<()> {
-    let root_bootstrap = root_bootstrap_res?;
+    let mut root_bootstrap = root_bootstrap_res?;
     let operations_hook = operations_hook_res?;
-    let observed_xdg_cache_home = std::env::var("XDG_CACHE_HOME").ok();
-    ensure!(
-        observed_xdg_cache_home.as_deref() == Some(operations_hook.host_cache_home.as_str()),
-        "expected host XDG_CACHE_HOME to be set for cache resolution (observed: \
-         {observed_xdg_cache_home:?})",
-    );
-
     create_complete_cache_entry(&operations_hook.host_cache_home, TEST_POSTGRES_VERSION)?;
-    let resolved_cache_dir = cache_config_from_bootstrap(&root_bootstrap).cache_dir;
     let expected_cache_dir = operations_hook
         .host_cache_home
         .join("pg-embedded")
         .join("binaries");
+    root_bootstrap.binary_cache_dir = Some(expected_cache_dir.clone());
+    let resolved_cache_dir = cache_config_from_bootstrap(&root_bootstrap).cache_dir;
     ensure!(
         resolved_cache_dir == expected_cache_dir,
-        "cache config should resolve from host env before ScopedEnv (expected: \
+        "cache config should use the directory materialized during bootstrap (expected: \
          {expected_cache_dir}, observed: {resolved_cache_dir})",
     );
     let expected_install_dir = utf8_path(
@@ -335,7 +313,7 @@ fn setup_with_privileges_root_dispatches_setup_only(
 }
 
 #[rstest]
-fn setup_postgres_only_inside_runtime_returns_recoverable_error(
+fn setup_postgres_only_requires_a_worker_inside_a_runtime(
     #[from(runtime_error_paths)] runtime_error_paths_res: Result<RuntimeErrorPaths>,
 ) -> Result<()> {
     let runtime_error_paths = runtime_error_paths_res?;
@@ -347,13 +325,12 @@ fn setup_postgres_only_inside_runtime_returns_recoverable_error(
     let runtime = test_runtime()?;
     // The async wrapper exists only so runtime.block_on can execute the
     // synchronous setup_postgres_only inside an active Tokio runtime and verify
-    // nested runtime creation returns an error instead of panicking.
-    // A panic inside the runtime fails the test by itself, so no unwind probe
-    // is needed to prove the call returns an error instead.
+    // that the missing-worker diagnostic is returned instead of panicking.
     let setup_result = runtime.block_on(async { setup_postgres_only(bootstrap) });
+    let err = setup_result.expect_err("a worker is required for setup");
     ensure!(
-        setup_result.is_err(),
-        "expected a recoverable setup error for invalid installation path"
+        err.kind() == crate::error::BootstrapErrorKind::WorkerBinaryMissing,
+        "expected the typed missing-worker diagnostic, got: {err}"
     );
     Ok(())
 }

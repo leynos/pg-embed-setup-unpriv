@@ -4,7 +4,9 @@
 //! the synchronous and asynchronous paths alike, so a slow start can be
 //! attributed to a phase.
 
-use super::{BootstrapResult, LOG_TARGET, debug, worker_operation};
+use tracing::debug;
+
+use super::{BootstrapResult, LOG_TARGET, worker_operation};
 
 /// One lifecycle step: the installation with `initdb`, or the server start.
 #[derive(Clone, Copy)]

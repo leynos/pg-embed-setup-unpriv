@@ -1,25 +1,31 @@
 //! Tests for bootstrap orchestration and backend selection.
 
-use std::{
-    ffi::OsString,
-    sync::{Arc, Mutex},
-};
+use std::sync::{Arc, Mutex};
 
 use camino::Utf8PathBuf;
 use color_eyre::eyre::{Result, eyre};
+use ortho_config::MapEnv;
 use rstest::{fixture, rstest};
 use serial_test::serial;
 use tempfile::tempdir;
 
 use super::*;
-use crate::test_support::scoped_env;
 
-/// Converts string key-value pairs to `OsString` pairs for `scoped_env`.
-fn env_vars<const N: usize>(pairs: [(&str, Option<&str>); N]) -> Vec<(OsString, Option<OsString>)> {
-    pairs
-        .into_iter()
-        .map(|(k, v)| (OsString::from(k), v.map(OsString::from)))
-        .collect()
+/// Builds an injected source from explicit set/unset pairs.
+fn map_env<const N: usize>(pairs: [(&str, Option<&str>); N]) -> MapEnv {
+    let mut env = MapEnv::new();
+    for (key, value) in pairs {
+        match value {
+            Some(value) => env.insert(key, value),
+            None => env.remove(key),
+        }
+    }
+    env
+}
+
+/// Loads `PgEnvCfg` from an injected source.
+fn load_cfg(env: &MapEnv) -> PgEnvCfg {
+    PgEnvCfg::load_with_env(Arc::new(env.clone())).expect("load the injected configuration")
 }
 
 /// Converts a `PathBuf` into a `Utf8PathBuf`, reporting non-UTF-8 paths.
@@ -48,14 +54,15 @@ fn orchestrate_bootstrap_respects_env_overrides(run_test_paths: Result<Option<Ru
         return;
     };
 
-    let _guard = scoped_env(env_vars([
+    let env = map_env([
         ("PG_RUNTIME_DIR", Some(paths.runtime_path.as_str())),
         ("PG_DATA_DIR", Some(paths.data_path.as_str())),
         ("PG_SUPERUSER", Some("bootstrap_test")),
         ("PG_PASSWORD", Some("bootstrap_test_pw")),
         ("PG_EMBEDDED_WORKER", None),
-    ]));
-    let settings = orchestrate_bootstrap(BootstrapKind::Default, ConfigSource::Ambient)
+    ]);
+    let cfg = load_cfg(&env);
+    let settings = orchestrate_bootstrap(BootstrapKind::Default, cfg, ConfigSource::Ambient, &env)
         .expect("bootstrap to succeed");
 
     assert_paths!(&settings, &paths.runtime_path, &paths.data_path);
@@ -102,15 +109,16 @@ fn bootstrap_creates_expected_directories(run_test_paths: Result<Option<RunTestP
         return;
     };
 
-    let _guard = scoped_env(env_vars([
+    let env = map_env([
         ("PG_RUNTIME_DIR", Some(paths.runtime_path.as_str())),
         ("PG_DATA_DIR", Some(paths.data_path.as_str())),
         ("PG_SUPERUSER", Some("bootstrap_run")),
         ("PG_PASSWORD", Some("bootstrap_run_pw")),
         ("PG_EMBEDDED_WORKER", None),
-    ]));
+    ]);
+    let cfg = load_cfg(&env);
 
-    orchestrate_bootstrap(BootstrapKind::Default, ConfigSource::Ambient)
+    orchestrate_bootstrap(BootstrapKind::Default, cfg, ConfigSource::Ambient, &env)
         .expect("bootstrap should succeed");
 
     assert!(
@@ -140,15 +148,15 @@ fn run_delegates_to_setup_only_lifecycle(run_test_paths: Result<Option<RunTestPa
         Ok(())
     });
 
-    let _guard = scoped_env(env_vars([
+    let env = map_env([
         ("PG_RUNTIME_DIR", Some(paths.runtime_path.as_str())),
         ("PG_DATA_DIR", Some(paths.data_path.as_str())),
         ("PG_SUPERUSER", Some("bootstrap_run")),
         ("PG_PASSWORD", Some("bootstrap_run_pw")),
         ("PG_EMBEDDED_WORKER", None),
-    ]));
+    ]);
 
-    run().expect("run should delegate to setup-only lifecycle");
+    run_with_env(Arc::new(env)).expect("run should delegate to setup-only lifecycle");
 
     let captured_guard = captured.lock().expect("captured settings mutex poisoned");
     let observed = captured_guard
@@ -199,21 +207,22 @@ fn bootstrap_paths() -> Result<Option<BootstrapPaths>> {
     }))
 }
 
-/// Runs `orchestrate_bootstrap` with cache-related environment variables set.
-///
-/// Uses the mutex-protected `scoped_env` to avoid racing with other tests.
+/// Runs `orchestrate_bootstrap` with cache-related inputs in an injected source.
 fn orchestrate_with_cache_env(paths: &BootstrapPaths) -> Result<TestBootstrapSettings> {
-    let _guard = scoped_env(env_vars([
+    let env = map_env([
         ("PG_RUNTIME_DIR", Some(paths.runtime_path.as_str())),
         ("PG_DATA_DIR", Some(paths.data_path.as_str())),
         ("PG_BINARY_CACHE_DIR", Some(paths.cache_path.as_str())),
         ("PG_SUPERUSER", Some("cache_test")),
         ("PG_PASSWORD", Some("cache_test_pw")),
         ("PG_EMBEDDED_WORKER", None),
-    ]));
+    ]);
+    let cfg = load_cfg(&env);
     Ok(orchestrate_bootstrap(
         BootstrapKind::Default,
+        cfg,
         ConfigSource::Ambient,
+        &env,
     )?)
 }
 
@@ -258,8 +267,8 @@ fn validate_backend_selection_respects_pg_test_backend(
     #[case] backend: Option<&str>,
     #[case] should_succeed: bool,
 ) {
-    let _guard = scoped_env(env_vars([("PG_TEST_BACKEND", backend)]));
-    let result = validate_backend_selection();
+    let env = map_env([("PG_TEST_BACKEND", backend)]);
+    let result = validate_backend_selection(&env);
     assert_eq!(
         result.is_ok(),
         should_succeed,

@@ -11,13 +11,13 @@ use color_eyre::eyre::{Context, eyre};
 use super::{
     WorkerInvoker,
     create_lifecycle_span,
-    execute_root_operation,
+    execute_subprocess_operation,
     log_in_process_start,
     log_worker_dispatch,
     timeout_error,
 };
 use crate::{
-    ExecutionPrivileges,
+    ExecutionMode,
     TestBootstrapSettings,
     cluster::WorkerOperation,
     error::{BootstrapError, BootstrapResult},
@@ -80,11 +80,9 @@ impl<'a> AsyncInvoker<'a> {
     where
         Fut: Future<Output = Result<(), postgresql_embedded::Error>> + Send,
     {
-        match self.bootstrap.privileges {
-            ExecutionPrivileges::Unprivileged => {
-                self.run_unprivileged_async(operation, in_process_op).await
-            }
-            ExecutionPrivileges::Root => self.run_root_async(operation).await,
+        match self.bootstrap.execution_mode {
+            ExecutionMode::Subprocess => self.run_worker_async(operation).await,
+            ExecutionMode::InProcess => self.run_unprivileged_async(operation, in_process_op).await,
         }
     }
 
@@ -101,7 +99,7 @@ impl<'a> AsyncInvoker<'a> {
         invoke_unprivileged_async(in_process_op, operation.error_context(), timeout).await
     }
 
-    async fn run_root_async(&self, operation: WorkerOperation) -> BootstrapResult<()> {
+    async fn run_worker_async(&self, operation: WorkerOperation) -> BootstrapResult<()> {
         log_worker_dispatch(
             operation,
             self.bootstrap.worker_binary.as_ref().map(|p| p.as_str()),
@@ -111,7 +109,7 @@ impl<'a> AsyncInvoker<'a> {
         let bootstrap = (*self.bootstrap).clone();
         let env_vars = self.env_vars.to_vec();
         tokio::task::spawn_blocking(move || {
-            execute_root_operation(&bootstrap, &env_vars, operation)
+            execute_subprocess_operation(&bootstrap, &env_vars, operation)
         })
         .await
         .map_err(|err| BootstrapError::from(eyre!("worker task panicked: {err}")))?

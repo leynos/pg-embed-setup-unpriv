@@ -77,9 +77,9 @@ directories, starting the server, and cleaning up when the test ends.
 
 ## Features
 
-- **Automatic privilege detection**: Root executions delegate filesystem work
-  to a `pg_worker` subprocess running as `nobody`; unprivileged executions run
-  entirely in-process.
+- **Automatic privilege detection**: Every lifecycle runs in the `pg_worker`
+  subprocess. Root executions run it as `nobody`; unprivileged executions run
+  it as the current user, so the library never changes the process environment.
 - **rstest integration**: Ready-made fixtures (`test_cluster`,
   `shared_test_cluster`) for declarative test setup.
 - **Async support**: Use `TestCluster::start_async()` in `#[tokio::test]`
@@ -103,10 +103,11 @@ directories, starting the server, and cleaning up when the test ends.
 
 ## Running as root / pg_worker
 
-If your tests run as `root` (common in containers/CI) and you hit privilege
-errors, ensure the `pg_worker` helper is configured via `PG_EMBEDDED_WORKER`.
-See the Users' Guide section on root-only test agents for the required setup
-and environment variables.[^2]
+Every cluster lifecycle launches the `pg_worker` helper. Install it on `PATH`,
+set `PG_EMBEDDED_WORKER`, or pass its path with
+`TestBootstrapConfig::with_worker_binary`. As `root`, the worker additionally
+demotes itself to `nobody`. See the Users' Guide section on root-only test
+agents for the required setup and environment variables.[^2]
 
 [^1]: [Users' Guide: explicit
     configuration](docs/users-guide.md#explicit-configuration)

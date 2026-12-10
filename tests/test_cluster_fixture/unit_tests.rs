@@ -6,7 +6,6 @@ use rstest::rstest;
 
 use super::{
     TestSandbox,
-    env_reset::{EnvIsolationGuard, set_env_var},
     process_utils::{
         read_postmaster_pid,
         sandbox_root_path,
@@ -20,7 +19,6 @@ pub(super) fn run_unit_fixture_test<F>(name: &str, test: F) -> Result<()>
 where
     F: FnOnce(TestCluster) -> Result<()>,
 {
-    let _env_reset = EnvIsolationGuard::capture();
     let sandbox =
         TestSandbox::new(name).context("create rstest fixture sandbox for unit coverage")?;
     sandbox
@@ -80,34 +78,6 @@ pub(super) fn fixture_reuses_cluster_environment(_serial_guard: ScenarioSerialGu
     reason = "rstest binds fixtures even when ignored in the body"
 )]
 #[rstest]
-pub(super) fn fixture_environment_variable_isolation(
-    _serial_guard: ScenarioSerialGuard,
-) -> Result<()> {
-    const LEAK_VAR: &str = "RSTEST_CLUSTER_ENV_POLLUTION";
-    run_unit_fixture_test("rstest-fixture-env-pollution", |_test_cluster| {
-        unsafe { set_env_var(LEAK_VAR, "polluted_value") };
-        Ok(())
-    })?;
-    ensure!(
-        std::env::var(LEAK_VAR).is_err(),
-        "{leak} should not leak across fixture runs",
-        leak = LEAK_VAR,
-    );
-    run_unit_fixture_test("rstest-fixture-env-clean", |_test_cluster| {
-        ensure!(
-            std::env::var(LEAK_VAR).is_err(),
-            "{leak} should be absent when the fixture starts",
-            leak = LEAK_VAR,
-        );
-        Ok(())
-    })
-}
-
-#[expect(
-    clippy::used_underscore_binding,
-    reason = "rstest binds fixtures even when ignored in the body"
-)]
-#[rstest]
 pub(super) fn fixture_teardown_resource_cleanup(_serial_guard: ScenarioSerialGuard) -> Result<()> {
     let sandbox = TestSandbox::new("rstest-fixture-teardown")
         .context("create sandbox for teardown coverage")?;
@@ -147,33 +117,4 @@ fn failure_messages_match_the_fixtures_panic_messages() {
         super::world::startup_failure_message(&"boom"),
         "SKIP-TEST-CLUSTER: test_cluster fixture failed to start PostgreSQL: \"boom\"",
     );
-    assert_eq!(
-        super::world::MISSING_WORKER_MESSAGE,
-        "SKIP-TEST-CLUSTER: PG_EMBEDDED_WORKER is not set and pg_worker binary was not found",
-    );
-}
-
-/// The missing-worker condition is the one `ensure_worker_env` panics on, and
-/// the worker lookup, which stages the binary, only runs when it is needed.
-#[rstest]
-#[case::root_without_worker(true, false, false, true)]
-#[case::root_with_discoverable_worker(true, false, true, false)]
-#[case::root_with_configured_worker(true, true, false, false)]
-#[case::unprivileged(false, false, false, false)]
-fn worker_is_missing_only_for_a_root_run_that_finds_none(
-    #[case] is_root: bool,
-    #[case] worker_configured: bool,
-    #[case] worker_found: bool,
-    #[case] expected: bool,
-) {
-    let lookup_runs = is_root && !worker_configured;
-    let lookup_ran = std::cell::Cell::new(false);
-
-    let missing = super::world::worker_is_missing(is_root, worker_configured, || {
-        lookup_ran.set(true);
-        worker_found
-    });
-
-    assert_eq!(missing, expected, "missing-worker decision");
-    assert_eq!(lookup_ran.get(), lookup_runs, "lookup only when needed");
 }

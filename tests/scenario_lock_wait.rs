@@ -25,7 +25,6 @@ mod serial;
 
 use std::{
     env,
-    ffi::OsString,
     io::{BufRead, BufReader, Read},
     path::{Path, PathBuf},
     process::{Child, Command, ExitStatus, Stdio},
@@ -33,8 +32,6 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-
-use pg_embedded_setup_unpriv::{ScopedEnv, test_support::scoped_env};
 
 /// Printed before the child blocks, so the parent releases on a signal
 /// rather than on a guessed startup delay.
@@ -55,12 +52,11 @@ const LOCK_FILE: &str = "pg-embed-setup-unpriv.serial.lock";
 /// synchronization point is bounded by the same generous allowance.
 const SYNC_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Serializes the tests that set `CARGO_TARGET_DIR` for the parent.
+/// Serializes the tests that select an isolated target directory.
 ///
-/// `scoped_env` writes a process-wide variable. nextest gives each test
-/// its own process, but libtest runs them as threads of one, where the
-/// two tests would otherwise read each other's target directory and stop
-/// contending for the same lock.
+/// nextest gives each test its own process, but libtest runs them as
+/// threads of one; the mutex keeps their lock acquisitions from
+/// interleaving in a way that would confuse the duration assertions.
 static TARGET_DIR_MUTEX: Mutex<()> = Mutex::new(());
 
 /// Long enough for the child's wait to clear the one-second threshold
@@ -91,17 +87,12 @@ fn remove_owned_dir(path: &Path) {
     }
 }
 
-/// An isolated `CARGO_TARGET_DIR` that both the parent and its child use.
+/// An isolated target directory that both the parent and its child use.
 ///
-/// The guard holds the process-wide mutex for as long as it lives, because
-/// `scoped_env` writes a process-wide variable and libtest runs these tests
-/// as threads of one process. The directory is removed on drop, including
-/// when an assertion fails, so a failed run leaves nothing behind.
-///
-/// Field order is drop order: `_env` restores `CARGO_TARGET_DIR` before
-/// `_target_dir` unlocks, so the next test cannot observe the stale value.
+/// The child receives it through `CARGO_TARGET_DIR`; the parent passes it
+/// directly to `acquire_process_lock_at`. The directory is removed on drop,
+/// including when an assertion fails, so a failed run leaves nothing behind.
 struct IsolatedTargetDir {
-    _env: ScopedEnv,
     _target_dir: MutexGuard<'static, ()>,
     path: PathBuf,
 }
@@ -114,12 +105,7 @@ impl IsolatedTargetDir {
         let path = env::temp_dir().join(format!("{label}-{}", std::process::id()));
         remove_owned_dir(&path);
         std::fs::create_dir_all(&path).expect("create the isolated CARGO_TARGET_DIR");
-        let scoped = scoped_env(vec![(
-            OsString::from("CARGO_TARGET_DIR"),
-            Some(path.clone().into_os_string()),
-        )]);
         Self {
-            _env: scoped,
             _target_dir: target_dir,
             path,
         }
@@ -217,7 +203,7 @@ fn parse_waited(line: &str) -> Duration {
 /// own measurement across `acquire_process_lock`, which is what shows the
 /// child actually queued behind the parent's descriptor.
 fn child_run_against_held_lock(tmp_dir: &Path, hold: Duration) -> ChildRun {
-    let parent_lock = serial::acquire_process_lock();
+    let parent_lock = serial::acquire_process_lock_at(tmp_dir);
     let mut child = Command::new(env::current_exe().expect("resolve the test binary"))
         .args([
             "--exact",

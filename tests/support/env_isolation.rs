@@ -1,7 +1,7 @@
 //! Environment helpers for isolating test scenarios.
 //!
-//! These build the variable lists handed to a scoped environment; they never
-//! change the process environment themselves.
+//! These build the variable lists handed to an injected environment source;
+//! they never change the process environment themselves.
 
 use std::ffi::{OsStr, OsString};
 

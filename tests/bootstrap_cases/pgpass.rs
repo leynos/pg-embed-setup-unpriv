@@ -13,7 +13,7 @@ use color_eyre::eyre::{Context, Result, ensure, eyre};
 use nix::unistd::User;
 use pg_embedded_setup_unpriv::{
     ExecutionPrivileges,
-    bootstrap_for_tests,
+    bootstrap_for_tests_with_env,
     detect_execution_privileges,
     test_support::worker_binary_for_tests,
 };
@@ -70,7 +70,9 @@ fn bootstrap_for_tests_sets_pgpass_permissions_and_owner() -> Result<()> {
 
     let env_vars = sandbox.base_env();
     let bootstrap = sandbox
-        .with_env(env_vars, bootstrap_for_tests)
+        .with_env(env_vars, |env| {
+            bootstrap_for_tests_with_env(std::sync::Arc::new(env))
+        })
         .context("bootstrap_for_tests")?;
 
     let expected_user = expected_pgpass_owner(bootstrap.privileges)?;
@@ -126,7 +128,9 @@ fn bootstrap_for_tests_discards_a_stale_pgpass_without_a_cluster() -> Result<()>
 
     let env_vars = sandbox.base_env();
     sandbox
-        .with_env(env_vars, bootstrap_for_tests)
+        .with_env(env_vars, |env| {
+            bootstrap_for_tests_with_env(std::sync::Arc::new(env))
+        })
         .context("bootstrap_for_tests")?;
 
     ensure!(

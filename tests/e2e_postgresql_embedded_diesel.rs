@@ -31,7 +31,7 @@ use diesel_e2e_helpers::{
     run_worker_operation,
     worker_from_env,
 };
-use env::{ScopedEnvVars, build_env, with_scoped_env};
+use env::{ScopedEnvVars, build_env, injected_env};
 
 #[derive(QueryableByName, Debug, PartialEq, Eq)]
 struct GreetingRow {
@@ -111,18 +111,18 @@ impl TestConfig {
         ])
     }
 
-    fn runtime_env(&self, password_file: &Utf8PathBuf) -> ScopedEnvVars {
+    fn runtime_env(&self, password_file: &Utf8PathBuf) -> Vec<(String, Option<String>)> {
         let cache_dir = self.cache_dir();
         let runtime_dir = self.runtime_dir();
 
-        build_env([
-            ("HOME", self.install_dir.as_str()),
-            ("XDG_CACHE_HOME", cache_dir.as_str()),
-            ("XDG_RUNTIME_DIR", runtime_dir.as_str()),
-            ("PGPASSFILE", password_file.as_str()),
-            ("TZDIR", "/usr/share/zoneinfo"),
-            ("TZ", "UTC"),
-        ])
+        vec![
+            ("HOME".to_owned(), Some(self.install_dir.to_string())),
+            ("XDG_CACHE_HOME".to_owned(), Some(cache_dir.to_string())),
+            ("XDG_RUNTIME_DIR".to_owned(), Some(runtime_dir.to_string())),
+            ("PGPASSFILE".to_owned(), Some(password_file.to_string())),
+            ("TZDIR".to_owned(), Some("/usr/share/zoneinfo".to_owned())),
+            ("TZ".to_owned(), Some("UTC".to_owned())),
+        ]
     }
 }
 
@@ -156,39 +156,36 @@ fn run_e2e_test(config: &TestConfig) -> Result<()> {
 }
 
 fn bootstrap_postgres_environment(config: &TestConfig) -> Result<Option<BootstrapContext>> {
-    with_scoped_env(
-        config.bootstrap_env(),
-        || -> Result<Option<BootstrapContext>> {
-            if let Err(err) = pg_embedded_setup_unpriv::run() {
-                let message = err.to_string();
-                if message.contains("rate limit exceeded") {
-                    tracing::warn!("Skipping e2e postgres test: {message}");
-                    return Ok(None);
-                }
-                return Err(err).wrap_err("initialize postgres environment");
-            }
+    let env = std::sync::Arc::new(injected_env(config.bootstrap_env()));
+    if let Err(err) = pg_embedded_setup_unpriv::run_with_env(std::sync::Arc::clone(&env)) {
+        let message = err.to_string();
+        if message.contains("rate limit exceeded") {
+            tracing::warn!("Skipping e2e postgres test: {message}");
+            return Ok(None);
+        }
+        return Err(err).wrap_err("initialize postgres environment");
+    }
 
-            let cfg = PgEnvCfg::load().wrap_err("reload pg settings from environment")?;
-            let mut settings = cfg
-                .to_settings()
-                .wrap_err("convert environment to settings")?;
-            if geteuid().is_root() {
-                settings.temporary = false;
-            }
-            settings.timeout = Some(Duration::from_mins(1));
+    let cfg = PgEnvCfg::load_with_env(std::sync::Arc::clone(&env))
+        .wrap_err("reload pg settings from environment")?;
+    let mut settings = cfg
+        .to_settings_with_env(env.as_ref())
+        .wrap_err("convert environment to settings")?;
+    if geteuid().is_root() {
+        settings.temporary = false;
+    }
+    settings.timeout = Some(Duration::from_mins(1));
 
-            let password_file = config.password_file();
-            settings.password_file = password_file.clone().into_std_path_buf();
-            config.password.clone_into(&mut settings.password);
+    let password_file = config.password_file();
+    settings.password_file = password_file.clone().into_std_path_buf();
+    config.password.clone_into(&mut settings.password);
 
-            Ok(Some(BootstrapContext {
-                settings,
-                password_file,
-                cache_dir: config.cache_dir(),
-                runtime_dir: config.runtime_dir(),
-            }))
-        },
-    )
+    Ok(Some(BootstrapContext {
+        settings,
+        password_file,
+        cache_dir: config.cache_dir(),
+        runtime_dir: config.runtime_dir(),
+    }))
 }
 
 fn run_postgres_operations(config: &TestConfig, context: &BootstrapContext) -> Result<()> {
@@ -199,7 +196,7 @@ fn run_postgres_operations(config: &TestConfig, context: &BootstrapContext) -> R
     let env_vars = config.runtime_env(&context.password_file);
     let env_settings = context.settings.clone();
 
-    with_scoped_env(env_vars, move || run_postgres_in_env(config, &env_settings))
+    run_postgres_in_env(config, &env_settings, &env_vars)
 }
 
 fn provision_password_file_for_nobody(
@@ -292,6 +289,7 @@ fn clean_base_dir(config: &TestConfig, result: &Result<()>) {
 fn run_postgres_in_env(
     config: &TestConfig,
     settings: &postgresql_embedded::Settings,
+    env_vars: &[(String, Option<String>)],
 ) -> Result<()> {
     tracing::info!(
         installation = %settings.installation_dir.display(),
@@ -299,7 +297,7 @@ fn run_postgres_in_env(
         "postgresql directories configured",
     );
     let runtime = build_runtime()?;
-    let (postgresql, database_url) = start_postgres(&runtime, settings, config)?;
+    let (postgresql, database_url) = start_postgres(&runtime, settings, config, env_vars)?;
 
     let run_result = (|| {
         ensure_database_exists(settings, config.database_name)?;
@@ -322,17 +320,31 @@ fn start_postgres(
     runtime: &Runtime,
     settings: &postgresql_embedded::Settings,
     config: &TestConfig,
+    env_vars: &[(String, Option<String>)],
 ) -> Result<(PostgresHandle, String)> {
     if geteuid().is_root() {
         let worker = worker_from_env()?;
         let timeout = settings.timeout.unwrap_or(Duration::from_mins(1));
-        run_worker_operation(worker.as_path(), settings, timeout, WorkerOperation::Setup)?;
-        run_worker_operation(worker.as_path(), settings, timeout, WorkerOperation::Start)?;
+        run_worker_operation(
+            worker.as_path(),
+            settings,
+            env_vars,
+            timeout,
+            WorkerOperation::Setup,
+        )?;
+        run_worker_operation(
+            worker.as_path(),
+            settings,
+            env_vars,
+            timeout,
+            WorkerOperation::Start,
+        )?;
         let database_url = settings.url(config.database_name);
         return Ok((
             PostgresHandle::Worker(WorkerHandle {
                 worker,
                 settings: settings.clone(),
+                env_vars: env_vars.to_vec(),
                 timeout,
             }),
             database_url,
@@ -358,6 +370,7 @@ fn stop_postgres(runtime: &Runtime, postgresql: PostgresHandle) -> Result<()> {
         PostgresHandle::Worker(handle) => run_worker_operation(
             handle.worker.as_path(),
             &handle.settings,
+            &handle.env_vars,
             handle.timeout,
             WorkerOperation::Stop,
         ),

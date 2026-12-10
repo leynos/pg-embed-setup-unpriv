@@ -143,8 +143,8 @@ the unprivileged variant continues to collect coverage.
 macOS and Windows CI legs build the production binaries and run the
 unprivileged surface tests. These legs deliberately avoid root privilege-drop
 coverage, which is a Linux/Unix allowlisted path. macOS root execution fails
-fast through the shared privilege-drop support predicate, while Windows follows
-the in-process unprivileged path.
+fast through the shared privilege-drop support predicate, while Windows runs
+the worker as the unprivileged current user.
 
 ## Coverage publication
 
@@ -378,9 +378,10 @@ module. Configuring `additional_test_attributes` does not help, because
 `#[serial]` consumes the attribute it would match. Make such a test fallible
 and propagate with `?` instead of reaching for `.expect()`; where a fallible
 call is only being asserted on, run it as its own statement and assert on the
-result, never inside `assert!`. `src/env/tests/thread_helpers.rs` shows the
-shape: the guard threads return a `GuardThreadError`, and `join_guard_thread`
-re-raises a genuine panic while surfacing an orderly failure.
+result, never inside `assert!`. The `resume_unwind` helper in
+`src/cluster/shutdown_hook/tests.rs` shows the shape: a worker thread returns a
+typed error, and the joining test re-raises a genuine panic while surfacing an
+orderly failure.
 
 CI installs the pinned `interrogate==1.7.0` uv tool before running `make lint`.
 Keep the Makefile and workflow versions aligned when updating the
@@ -792,9 +793,8 @@ mask another's and `--ignored` alone never selects an unrelated ignored test.
 To add a model, add its manifest entry; `scripts/tests/test_loom_contracts.py`
 fails until the source and the manifest agree.
 
-The models cover the schedule-sensitive lifecycle paths: scoped environment
-state, per-template database creation, shared singleton initialization, and
-shutdown-hook registration.
+The models cover the schedule-sensitive lifecycle paths: per-template database
+creation, shared singleton initialization, and shutdown-hook registration.
 
 ### Profiles and bounds
 
@@ -960,25 +960,17 @@ the profile it ran under:
 ```sh
 cargo test --locked --features loom-tests --lib --no-run
 PG_EMBED_LOOM_PROFILE=pr target/debug/deps/pg_embedded_setup_unpriv-<hash> \
-  env::loom_tests::scoped_env_serializes_concurrent_scopes \
+  cluster::shutdown_hook::loom_tests::shutdown_hook_registers_once_under_concurrent_calls \
   --exact --ignored --nocapture --test-threads=1
 ```
 
-### Scoped environment modelling
+### Environment handling
 
-Production and Loom both route `ScopedEnv` environment access through the same
-guard-aware `EnvLockOps` boundary. `lock_env_mutex` acquires the lock guard,
-`ensure_lock_is_clean` verifies the lock before a new outer scope uses it, and
-`var_os`, `set_var`, and `remove_var` all receive the held guard so reads,
-writes, and removals stay tied to the acquired environment lock. Production's
-`StdEnvLock` delegates that single contract to `std::env` while holding
-`ENV_LOCK`; Loom swaps in an in-memory fake environment map rather than
-mutating the real process environment. This lets the model checker validate
-`ScopedEnv` serialization, re-entrant depth tracking, non-empty backup/restore
-bookkeeping, spawn-while-held acquisition, asymmetric scope lifetimes, and
-panic-path thread-local cleanup. Loom still cannot instrument the actual
-`std::env` syscalls used by production; the standard serial environment tests
-cover those OS-level mutations.
+The library does not change the process environment. Configuration and launch
+inputs are read through `ortho_config::EnvSource`; the prepared `HOME`, XDG,
+`PGPASSFILE`, `TZ` and `TZDIR` values travel to `pg_worker` in the request
+payload. Tests inject a `MapEnv` instead of mutating the process, so the Loom
+models no longer include an environment lock.
 
 ## Windows shutdown hook
 
@@ -1601,9 +1593,9 @@ The `fsync = off` entry is also the marker that a cluster is disposable.
 worker binary) reads it: for a disposable cluster whose binaries are installed
 and whose data directory has no `postgresql.conf`, it runs `initdb --no-sync`
 itself, mirroring upstream's arguments, before `PostgreSQL::setup`, which then
-skips initialization. Both in-process starts call it through
+skips initialization. The in-process invoker path calls it through
 `durability::setup_disposable`, and `pg_worker`'s setup operation calls it
-directly, so the root path gets it too through the settings snapshot. The
+directly, so the worker path gets it through the settings snapshot. The
 `initdb` it runs comes from the installation `PostgreSQL::setup` would choose
 (a trusted directory, the directory itself when it is named for a version
 `Settings::version` matches, else the highest matching child), so the two never
@@ -1797,19 +1789,16 @@ Since that measurement, the tests that used `catch_unwind` only to observe a
 failure no longer do: the `test_cluster_fixture` scenarios and unit tests call
 a fallible `try_test_cluster` helper (`tests/test_cluster_fixture/world.rs`)
 and read the failure message as data, and the "should not panic" probes in
-`src/env/tests` and `src/cluster/startup_tests.rs` are plain calls. The tests
-that still need unwinding are genuine: `lifecycle_template`'s panic cleanup,
-`ScopedEnv`'s poisoned-lock recovery and its post-panic state checks in
-`src/env/tests`, the Loom unwind model in `src/env/loom_tests`, and the
-non-Unix lock tests in `tests/support/serial/non_unix_tests.rs`, which do not
-build on Linux. The `resume_unwind` helpers (`src/env/tests/thread_helpers.rs`,
-`src/cluster/shutdown_hook/tests.rs`) are not tests of unwinding: they
-propagate a worker thread's panic to the test. The `test_cluster_fixture`
-binary now passes 18 of 18 under Cranelift on `nightly-2026-11-06` (2026-11-14;
-it was 17 of 18 before), but the rest of the suite has not been re-measured
-since the conversion. Re-measure the whole suite under the backend, with CI's
-environment, on the next attempt to adopt it, and adopt it only if every test
-passes.
+`src/cluster/startup_tests.rs` are plain calls. The tests that still need
+unwinding are genuine: `lifecycle_template`'s panic cleanup and the non-Unix
+lock tests in `tests/support/serial/non_unix_tests.rs`, which do not build on
+Linux. The `resume_unwind` helper (`src/cluster/shutdown_hook/tests.rs`) is not
+a test of unwinding: it propagates a worker thread's panic to the test. The
+`test_cluster_fixture` binary now passes 18 of 18 under Cranelift on
+`nightly-2026-11-06` (2026-11-14; it was 17 of 18 before), but the rest of the
+suite has not been re-measured since the conversion. Re-measure the whole suite
+under the backend, with CI's environment, on the next attempt to adopt it, and
+adopt it only if every test passes.
 
 ## YAML lint
 

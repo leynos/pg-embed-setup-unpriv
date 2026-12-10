@@ -1,5 +1,5 @@
-//! Dispatches `PostgreSQL` lifecycle operations either in-process or via the privileged worker
-//! binary.
+//! Dispatches `PostgreSQL` lifecycle operations to the worker binary, with the
+//! in-process form retained only for unit tests of the invoker itself.
 use std::future::Future;
 
 use color_eyre::eyre::{Context, eyre};
@@ -7,8 +7,6 @@ use tokio::runtime::Runtime;
 use tracing::{error, info, info_span};
 
 use super::{WorkerOperation, panic_utils::nested_runtime_thread_panic};
-#[cfg(all(unix, privileged_unix_platform))]
-use crate::worker_process::{self, WorkerRequest, WorkerRequestArgs};
 use crate::{
     ExecutionMode,
     ExecutionPrivileges,
@@ -16,6 +14,7 @@ use crate::{
     bootstrap::{root_privilege_drop_supported, unsupported_root_privilege_drop_error},
     error::{BootstrapError, BootstrapResult, LifecycleTimeout},
     observability::LOG_TARGET,
+    worker_process::{self, WorkerRequest, WorkerRequestArgs},
 };
 
 // ============================================================================
@@ -46,12 +45,12 @@ fn create_lifecycle_span(
     span
 }
 
-/// Executes a root operation, handling test hooks, execution mode validation,
-/// and platform-specific constraints.
+/// Executes a lifecycle operation in the worker, handling test hooks and
+/// platform-specific constraints.
 ///
-/// This is the shared implementation used by both sync (`WorkerInvoker::invoke_as_root`)
-/// and async (`AsyncInvoker::run_root_async`) code paths.
-fn execute_root_operation(
+/// This is the shared implementation used by both the synchronous and
+/// asynchronous invokers.
+fn execute_subprocess_operation(
     bootstrap: &TestBootstrapSettings,
     env_vars: &[(String, Option<String>)],
     operation: WorkerOperation,
@@ -67,36 +66,55 @@ fn execute_root_operation(
         }
     }
 
-    if !root_privilege_drop_supported() {
+    if bootstrap.execution_mode != ExecutionMode::Subprocess {
+        return Err(missing_worker_error());
+    }
+
+    if bootstrap.privileges == ExecutionPrivileges::Root && !root_privilege_drop_supported() {
         return Err(unsupported_root_privilege_drop_error());
     }
 
-    match bootstrap.execution_mode {
-        ExecutionMode::InProcess => Err(BootstrapError::from(eyre!(concat!(
-            "ExecutionMode::InProcess is unsafe for root because process-wide ",
-            "UID/GID changes race in multi-threaded tests; switch to ",
-            "ExecutionMode::Subprocess"
-        )))),
-        ExecutionMode::Subprocess => spawn_worker_inner(bootstrap, env_vars, operation),
-    }
+    spawn_worker_inner(bootstrap, env_vars, operation)
 }
 
-/// Spawns the worker subprocess to execute a privileged operation.
+/// Requires a worker before a lifecycle operation can begin.
+///
+/// Bootstrap preparation may succeed without a worker so a caller can inspect
+/// the resolved settings, but a launch cannot run the server in-process
+/// without mutating process-wide state.
+pub(crate) fn require_worker(bootstrap: &TestBootstrapSettings) -> BootstrapResult<()> {
+    if bootstrap.execution_mode == ExecutionMode::Subprocess {
+        return Ok(());
+    }
+    Err(missing_worker_error())
+}
+
+/// Builds the typed diagnostic returned when no worker can run the lifecycle.
+fn missing_worker_error() -> BootstrapError {
+    BootstrapError::new(
+        crate::error::BootstrapErrorKind::WorkerBinaryMissing,
+        eyre!(concat!(
+            "pg_worker binary not found. Install it with 'cargo install --path . --bin pg_worker' ",
+            "and ensure it is in PATH, or set PG_EMBEDDED_WORKER to its absolute path. ",
+            "Bootstrap preparation can succeed without a worker, but every cluster lifecycle ",
+            "operation requires one."
+        )),
+    )
+}
+
+/// Spawns the worker subprocess to execute a lifecycle operation.
 ///
 /// This is the shared implementation for worker spawning, used by both sync and
 /// async code paths.
-#[cfg(all(unix, privileged_unix_platform))]
 fn spawn_worker_inner(
     bootstrap: &TestBootstrapSettings,
     env_vars: &[(String, Option<String>)],
     operation: WorkerOperation,
 ) -> BootstrapResult<()> {
-    let worker = bootstrap.worker_binary.as_ref().ok_or_else(|| {
-        BootstrapError::from(eyre!(concat!(
-            "pg_worker binary not found. Install it with 'cargo install --path . --bin pg_worker' ",
-            "and ensure it is in PATH, or set PG_EMBEDDED_WORKER to its absolute path"
-        )))
-    })?;
+    let worker = bootstrap
+        .worker_binary
+        .as_ref()
+        .ok_or_else(missing_worker_error)?;
 
     let args = WorkerRequestArgs {
         worker,
@@ -107,28 +125,6 @@ fn spawn_worker_inner(
     };
     let request = WorkerRequest::new(args);
     worker_process::run(&request)
-}
-
-/// Rejects privileged worker dispatch on targets without privilege dropping.
-#[cfg(not(all(
-    unix,
-    any(
-        target_os = "linux",
-        target_os = "android",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "dragonfly",
-    ),
-)))]
-fn spawn_worker_inner(
-    _bootstrap: &TestBootstrapSettings,
-    _env_vars: &[(String, Option<String>)],
-    operation: WorkerOperation,
-) -> BootstrapResult<()> {
-    Err(BootstrapError::from(eyre!(
-        "privilege drop not supported on this target; refusing to run as root: {}",
-        operation.error_context()
-    )))
 }
 
 fn log_failure(operation: WorkerOperation, err: &BootstrapError) {
@@ -282,9 +278,9 @@ impl<'a> WorkerInvoker<'a> {
     where
         Fut: Future<Output = Result<(), postgresql_embedded::Error>> + Send,
     {
-        match self.bootstrap.privileges {
-            ExecutionPrivileges::Unprivileged => self.run_unprivileged(operation, in_process_op),
-            ExecutionPrivileges::Root => self.run_root(operation),
+        match self.bootstrap.execution_mode {
+            ExecutionMode::Subprocess => self.run_worker(operation),
+            ExecutionMode::InProcess => self.run_unprivileged(operation, in_process_op),
         }
     }
 
@@ -301,13 +297,13 @@ impl<'a> WorkerInvoker<'a> {
         self.invoke_unprivileged(in_process_op, operation.error_context(), timeout)
     }
 
-    fn run_root(&self, operation: WorkerOperation) -> BootstrapResult<()> {
+    fn run_worker(&self, operation: WorkerOperation) -> BootstrapResult<()> {
         log_worker_dispatch(
             operation,
             self.bootstrap.worker_binary.as_ref().map(|p| p.as_str()),
             false,
         );
-        self.invoke_as_root(operation)
+        self.invoke_worker(operation)
     }
 
     fn log_outcome(operation: WorkerOperation, result: &BootstrapResult<()>) {
@@ -370,8 +366,12 @@ impl<'a> WorkerInvoker<'a> {
         create_lifecycle_span(operation, self.bootstrap, false)
     }
 
-    pub(super) fn invoke_as_root(&self, operation: WorkerOperation) -> BootstrapResult<()> {
-        execute_root_operation(self.bootstrap, self.env_vars, operation)
+    /// Executes `operation` through the worker subprocess.
+    ///
+    /// Use this for operations that never have an in-process form, such as
+    /// stop and cleanup.
+    pub(super) fn invoke_worker(&self, operation: WorkerOperation) -> BootstrapResult<()> {
+        execute_subprocess_operation(self.bootstrap, self.env_vars, operation)
     }
 }
 

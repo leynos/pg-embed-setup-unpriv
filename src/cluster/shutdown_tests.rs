@@ -126,12 +126,9 @@ mod worker_managed {
         })
         .map_err(|err| color_eyre::eyre::eyre!(err))?;
 
-        let mut postgres = None;
         drop_sync_cluster(
             &runtime,
             DropContext {
-                is_managed_via_worker: true,
-                postgres: &mut postgres,
                 bootstrap: &bootstrap,
                 env_vars: &env_vars,
                 context: "drop-test",
@@ -154,11 +151,11 @@ mod worker_managed {
 
     #[test]
     #[serial(worker_hook)]
-    fn drop_sync_cluster_in_process_without_handle_is_noop() -> color_eyre::Result<()> {
+    fn drop_sync_cluster_skips_cleanup_when_stop_fails() -> color_eyre::Result<()> {
         let runtime = test_runtime()?;
         let mut bootstrap = dummy_settings(ExecutionPrivileges::Unprivileged);
-        // Point the data directory at a real path and arm full cleanup so that
-        // an accidental in-process cleanup on the no-op path would delete it.
+        // Point the data directory at a real path and arm full cleanup so an
+        // accidental cleanup after a failed stop would delete it.
         let sandbox = tempdir()?;
         let data_dir = sandbox.path().join("data");
         fs::create_dir_all(&data_dir)?;
@@ -166,39 +163,32 @@ mod worker_managed {
         bootstrap.settings.data_dir = data_dir.clone();
         bootstrap.cleanup_mode = CleanupMode::Full;
         let env_vars = bootstrap.environment.to_env();
-        // Count privileged-operation invocations to prove the no-op path never
-        // reaches the worker stop/cleanup hook.
-        let calls = Arc::new(AtomicUsize::new(0));
-        let hook_calls = Arc::clone(&calls);
-        let _guard = install_run_root_operation_hook(move |_, _, _| {
-            hook_calls.fetch_add(1, Ordering::Relaxed);
-            Ok(())
+        let _guard = install_run_root_operation_hook(|_, _, operation| {
+            let message = if matches!(operation, WorkerOperation::Stop) {
+                "hook stop failure"
+            } else {
+                "unexpected cleanup after failed stop"
+            };
+            Err(crate::error::BootstrapError::from(color_eyre::eyre::eyre!(
+                "{message}"
+            )))
         })
         .map_err(|err| color_eyre::eyre::eyre!(err))?;
 
-        let mut postgres = None;
-        // No postgres handle and not worker-managed: shutdown is a no-op.
         drop_sync_cluster(
             &runtime,
             DropContext {
-                is_managed_via_worker: false,
-                postgres: &mut postgres,
                 bootstrap: &bootstrap,
                 env_vars: &env_vars,
-                context: "noop-test",
+                context: "failure-test",
             },
         );
 
-        let count = calls.load(Ordering::Relaxed);
-        color_eyre::eyre::ensure!(
-            count == 0,
-            "the no-op drop path must not invoke the root-operation hook, got {count}"
-        );
-        // The in-process cleanup boundary must not have run: the data directory
-        // (and its marker) must survive the no-op drop.
+        // A failed stop must not remove the directories a later recovery may
+        // still need.
         color_eyre::eyre::ensure!(
             data_dir.join("marker").exists(),
-            "the no-op drop path must not perform in-process cleanup"
+            "cleanup must not run after a failed worker stop"
         );
         Ok(())
     }

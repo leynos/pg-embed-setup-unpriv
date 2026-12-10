@@ -58,7 +58,14 @@ unsafe extern "system" {
 /// Contention (an existing lock directory, or on Windows one that is delete-pending) is retried;
 /// any other failure panics at once.
 pub(super) fn acquire_process_lock() -> ProcessLock {
-    let lock_path = scenario_lock_path();
+    let target_dir =
+        std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| PathBuf::from("target"), PathBuf::from);
+    acquire_process_lock_at(&target_dir)
+}
+
+/// Blocks until the scenario lock under `target_dir` is taken.
+pub(super) fn acquire_process_lock_at(target_dir: &Path) -> ProcessLock {
+    let lock_path = scenario_lock_path_at(target_dir);
     let deadline = Instant::now() + Duration::from_secs(120);
 
     loop {
@@ -68,11 +75,9 @@ pub(super) fn acquire_process_lock() -> ProcessLock {
     }
 }
 
-/// The lock directory, `pg-embed-setup-unpriv.serial.lockdir` under `CARGO_TARGET_DIR` or `target`.
-fn scenario_lock_path() -> PathBuf {
-    let target_dir =
-        std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| PathBuf::from("target"), PathBuf::from);
-    std::fs::create_dir_all(&target_dir).unwrap_or_else(|err| {
+/// The lock directory, `pg-embed-setup-unpriv.serial.lockdir`, under `target_dir`.
+fn scenario_lock_path_at(target_dir: &Path) -> PathBuf {
+    std::fs::create_dir_all(target_dir).unwrap_or_else(|err| {
         panic!(
             "failed to create target dir for scenario lock at {}: {err}",
             target_dir.display()

@@ -1,7 +1,6 @@
 //! Test helpers and fixtures for cluster setup and teardown.
 
 use color_eyre::eyre::{Result, ensure};
-use nix::unistd::geteuid;
 use rstest_bdd_macros::{given, scenario, then, when};
 
 use super::{
@@ -32,20 +31,12 @@ fn given_missing_timezone(world: &FixtureWorldFixture) -> Result<()> {
 
 #[given("the rstest fixture runs without a worker binary")]
 fn given_missing_worker(world: &FixtureWorldFixture) -> Result<()> {
-    set_root_worker_profile(
-        world,
-        FixtureEnvProfile::MissingWorkerBinary,
-        "missing worker binary validation",
-    )
+    set_worker_profile(world, FixtureEnvProfile::MissingWorkerBinary)
 }
 
 #[given("the rstest fixture uses a non-executable worker binary")]
 fn given_non_executable_worker(world: &FixtureWorldFixture) -> Result<()> {
-    set_root_worker_profile(
-        world,
-        FixtureEnvProfile::NonExecutableWorkerBinary,
-        "non-executable worker validation",
-    )
+    set_worker_profile(world, FixtureEnvProfile::NonExecutableWorkerBinary)
 }
 
 #[given("the rstest fixture encounters filesystem permission issues")]
@@ -71,18 +62,8 @@ fn set_profile(world: &FixtureWorldFixture, profile: FixtureEnvProfile) -> Resul
     Ok(())
 }
 
-fn set_root_worker_profile(
-    world: &FixtureWorldFixture,
-    profile: FixtureEnvProfile,
-    description: &str,
-) -> Result<()> {
-    set_profile(world, profile)?;
-    if !geteuid().is_root() {
-        borrow_world(world)?
-            .borrow_mut()
-            .mark_skip(format!("{description} requires root privileges"));
-    }
-    Ok(())
+fn set_worker_profile(world: &FixtureWorldFixture, profile: FixtureEnvProfile) -> Result<()> {
+    set_profile(world, profile)
 }
 
 #[when("test_cluster is invoked via rstest")]

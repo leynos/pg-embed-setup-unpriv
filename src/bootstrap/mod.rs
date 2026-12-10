@@ -4,6 +4,7 @@
 //! prepared environment variables without reimplementing bootstrap orchestration.
 mod config;
 mod env;
+mod env_api;
 mod env_types;
 mod mode;
 mod prepare;
@@ -13,14 +14,25 @@ mod source;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use color_eyre::eyre::eyre;
 pub use config::TestBootstrapConfig;
 pub use env::{TestBootstrapEnvironment, find_timezone_dir};
+pub use env_api::{
+    bootstrap_for_tests,
+    bootstrap_for_tests_with,
+    bootstrap_for_tests_with_config_and_env,
+    bootstrap_for_tests_with_env,
+    run,
+    run_with_env,
+};
+#[cfg(test)]
+pub(crate) use env_api::{orchestrate_bootstrap, validate_backend_selection};
 pub use mode::{ExecutionMode, ExecutionPrivileges, detect_execution_privileges};
 pub(crate) use mode::{root_privilege_drop_supported, unsupported_root_privilege_drop_error};
 use postgresql_embedded::Settings;
 #[cfg(all(test, target_os = "linux"))]
 pub(crate) use prepare::is_watching;
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) use prepare::watch_slot_owner;
 pub(crate) use prepare::{
     ClaimGuard,
     claim_guard_at,
@@ -36,16 +48,17 @@ pub use prepare::{
     stored_cluster_password,
 };
 #[cfg(target_os = "linux")]
-pub(crate) use prepare::{release_watcher, watch_slot_owner};
+pub(crate) use prepare::{release_watcher, watch_slot_owner_with, watcher_enabled};
 use serde::{Deserialize, Serialize};
 pub(crate) use source::ConfigSource;
 
-use self::{
-    prepare::{DataLayout, prepare_bootstrap},
-    source::resolve_inputs,
-};
+use self::prepare::DataLayout;
+#[cfg(test)]
+use crate::PgEnvCfg;
+#[cfg(test)]
+use crate::error::BootstrapResult;
 use crate::{
-    error::{BootstrapResult, Result as CrateResult},
+    error::Result as CrateResult,
     extensions::{ExtensionRequest, InstalledExtension},
     runtime_check::RuntimePreflight,
 };
@@ -113,181 +126,25 @@ pub struct TestBootstrapSettings {
     pub shutdown_timeout: Duration,
     /// Controls cleanup behaviour when the cluster drops.
     pub cleanup_mode: CleanupMode,
-    /// Optional override for the binary cache directory.
+    /// Binary cache directory resolved during bootstrap.
     ///
-    /// When set, `TestCluster` uses this directory instead of the default
-    /// resolved from environment variables.
+    /// The explicit `PG_BINARY_CACHE_DIR` or `binary_cache_dir` configuration
+    /// wins; otherwise the directory is resolved from the same environment
+    /// source that supplied the rest of the bootstrap inputs. The value is
+    /// materialized here so a later cluster start needs no environment read.
     pub binary_cache_dir: Option<camino::Utf8PathBuf>,
+    /// Whether the Linux orphan watcher may be armed for this cluster.
+    ///
+    /// Resolved from `PG_EMBED_ORPHAN_WATCHER` during bootstrap, so a start
+    /// needs no second read of the caller's environment. Always `true` on
+    /// platforms without the watcher.
+    pub orphan_watcher_enabled: bool,
     /// Extensions to install before the server starts, from `PG_EXTENSIONS*`.
     pub extensions: Option<ExtensionRequest>,
     /// What the extension hook installed, filled in once the cluster started.
     pub installed_extensions: Vec<InstalledExtension>,
     /// Whether staged binaries are checked for unresolved shared libraries.
     pub runtime_preflight: RuntimePreflight,
-}
-
-/// Bootstraps an embedded `PostgreSQL` instance, downloads the distribution,
-/// and initializes the data directory via `initdb`.
-///
-/// The server is **not** started — the resulting installation is ready for
-/// subsequent use by other tools. A derived data directory stays at
-/// `<root>/data`, where a [`TestCluster`](crate::TestCluster) would not look:
-/// it claims a per-cluster directory of its own (ADR 005). Set `PG_DATA_DIR` for
-/// both to share one directory.
-///
-/// The function honours the following environment variables when present:
-/// - `PG_EMBED_ROOT`: Replaces the per-user `/var/tmp/pg-embed-{uid}` base under which the default
-///   installation and data directories are derived.
-/// - `PG_RUNTIME_DIR`: Overrides the `PostgreSQL` installation directory.
-/// - `PG_DATA_DIR`: Overrides the data directory used for initialization.
-/// - `PG_SUPERUSER`: Sets the superuser account name.
-/// - `PG_PASSWORD`: Supplies the superuser password.
-///
-/// When executed as `root` on Unix platforms the runtime drops privileges to the `nobody` user
-/// and prepares the filesystem on that user's behalf. Unprivileged executions reuse the current
-/// user identity. The function returns a [`crate::Error`] describing failures encountered during
-/// bootstrap or setup.
-///
-/// # Examples
-/// ```no_run
-/// use pg_embedded_setup_unpriv::run;
-///
-/// fn main() -> Result<(), pg_embedded_setup_unpriv::Error> {
-///     run()?;
-///     Ok(())
-/// }
-/// ```
-///
-/// # Errors
-/// Returns an error when bootstrap preparation fails, when the `PostgreSQL`
-/// distribution cannot be downloaded, or when `initdb` fails.
-pub fn run() -> CrateResult<()> {
-    let bootstrap = orchestrate_bootstrap(BootstrapKind::Default, ConfigSource::Ambient)?;
-    run_setup_only_lifecycle(bootstrap)
-}
-
-/// Bootstraps `PostgreSQL` for integration tests and surfaces the prepared settings.
-///
-/// # Examples
-/// ```no_run
-/// use pg_embedded_setup_unpriv::bootstrap_for_tests;
-/// use temp_env::with_vars;
-///
-/// # fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
-/// let bootstrap = bootstrap_for_tests()?;
-/// with_vars(
-///     bootstrap.environment.to_env(),
-///     || -> pg_embedded_setup_unpriv::BootstrapResult<()> {
-///         // Launch application logic that relies on `bootstrap.settings` here.
-///         Ok(())
-///     },
-/// )?;
-/// # Ok(())
-/// # }
-/// ```
-///
-/// # Errors
-/// Returns an error when bootstrap preparation fails or when subprocess orchestration
-/// cannot be configured.
-pub fn bootstrap_for_tests() -> BootstrapResult<TestBootstrapSettings> {
-    orchestrate_bootstrap(BootstrapKind::Test, ConfigSource::Ambient)
-}
-
-/// Bootstraps `PostgreSQL` for integration tests from resolved configuration.
-///
-/// Unlike [`bootstrap_for_tests`], this constructor does not read
-/// `PG_TEST_BACKEND`, `PG_EMBEDDED_WORKER` or `PG_SHUTDOWN_TIMEOUT_SECS`.
-/// Configuration values come from the supplied [`TestBootstrapConfig`], and
-/// absent explicit controls use the built-in defaults or `PATH` discovery.
-///
-/// Passing `PgEnvCfg::load()?` is equivalent to [`bootstrap_for_tests`] for
-/// every `PgEnvCfg` field, but it still skips the ambient backend selection,
-/// worker-binary, and shutdown-timeout reads. Use
-/// [`TestBootstrapConfig::with_worker_binary`] and
-/// [`TestBootstrapConfig::with_shutdown_timeout`] to supply those explicitly.
-///
-/// The prepared environment is still applied by
-/// [`TestCluster`](crate::TestCluster) when it starts the server, so callers
-/// that only inspect the returned settings should apply
-/// [`TestBootstrapSettings::environment`] themselves.
-///
-/// # Examples
-///
-/// ```no_run
-/// use pg_embedded_setup_unpriv::{PgEnvCfg, TestBootstrapConfig, bootstrap_for_tests_with};
-///
-/// # fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
-/// let config = TestBootstrapConfig::new(PgEnvCfg {
-///     port: Some(54_321),
-///     ..PgEnvCfg::default()
-/// });
-/// let bootstrap = bootstrap_for_tests_with(config)?;
-/// assert_eq!(bootstrap.settings.port, 54_321);
-/// # Ok(())
-/// # }
-/// ```
-///
-/// # Errors
-/// Returns an error when the explicit configuration is invalid or when
-/// bootstrap preparation fails.
-pub fn bootstrap_for_tests_with(
-    config: impl Into<TestBootstrapConfig>,
-) -> BootstrapResult<TestBootstrapSettings> {
-    orchestrate_bootstrap(
-        BootstrapKind::Test,
-        ConfigSource::Explicit(Box::new(config.into())),
-    )
-}
-
-fn orchestrate_bootstrap(
-    kind: BootstrapKind,
-    source: ConfigSource,
-) -> BootstrapResult<TestBootstrapSettings> {
-    install_color_eyre();
-    if matches!(kind, BootstrapKind::Test) && matches!(&source, ConfigSource::Ambient) {
-        validate_backend_selection()?;
-    }
-
-    let privileges = detect_execution_privileges();
-    let inputs = resolve_inputs(kind, source, privileges)?;
-    let extensions = ExtensionRequest::from_config(&inputs.cfg)?;
-    let prepared = prepare_bootstrap(privileges, inputs.settings, &inputs.cfg, kind.data_layout())?;
-
-    Ok(TestBootstrapSettings {
-        privileges,
-        execution_mode: inputs.execution_mode,
-        settings: prepared.settings,
-        environment: prepared.environment,
-        worker_binary: inputs.worker_binary,
-        setup_timeout: DEFAULT_SETUP_TIMEOUT,
-        start_timeout: DEFAULT_START_TIMEOUT,
-        shutdown_timeout: inputs.shutdown_timeout,
-        cleanup_mode: CleanupMode::default(),
-        binary_cache_dir: inputs.cfg.binary_cache_dir,
-        extensions,
-        installed_extensions: Vec::new(),
-        runtime_preflight: inputs.runtime_preflight,
-    })
-}
-
-fn install_color_eyre() {
-    if let Err(err) = color_eyre::install() {
-        tracing::debug!("color_eyre already installed: {err}");
-    }
-}
-
-fn validate_backend_selection() -> BootstrapResult<()> {
-    let raw = std::env::var_os("PG_TEST_BACKEND").unwrap_or_default();
-    let value = raw.to_string_lossy();
-    let trimmed = value.trim();
-    if trimmed.is_empty() || trimmed == "postgresql_embedded" {
-        return Ok(());
-    }
-    Err(eyre!(
-        "SKIP-TEST-CLUSTER: unsupported PG_TEST_BACKEND '{trimmed}'; supported backends: \
-         postgresql_embedded"
-    )
-    .into())
 }
 
 /// Executes the setup-only lifecycle for CLI invocations.

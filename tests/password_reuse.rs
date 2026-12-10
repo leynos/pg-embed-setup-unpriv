@@ -13,7 +13,7 @@ use pg_embedded_setup_unpriv::{
     BootstrapErrorKind,
     BootstrapResult,
     TestBootstrapSettings,
-    bootstrap_for_tests,
+    bootstrap_for_tests_with_env,
 };
 use rstest::rstest;
 
@@ -60,7 +60,7 @@ fn bootstrap_with(
         ("PG_DATA_DIR", staged.data.as_str()),
     ]);
     vars.push((OsString::from("PG_PASSWORD"), password.map(OsString::from)));
-    env::with_scoped_env(vars, bootstrap_for_tests)
+    bootstrap_for_tests_with_env(std::sync::Arc::new(env::injected_env(vars)))
 }
 
 /// The public bootstrap adopts a stored password, keeps an explicit one, and

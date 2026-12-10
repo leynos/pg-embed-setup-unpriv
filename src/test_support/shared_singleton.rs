@@ -6,9 +6,11 @@
 
 use std::sync::{Arc, Mutex, OnceLock};
 
+use ortho_config::MapEnv;
+
 use super::{
     bootstrap_retry::{RetryPolicy, retry_transient},
-    fixtures::ensure_worker_env,
+    environment::injected_env,
     shared_config::{ensure_compatible, record_origin},
     shared_singleton_core::{SharedInitState, get_or_try_init_shared},
 };
@@ -18,7 +20,6 @@ use crate::{
     TestBootstrapConfig,
     TestCluster,
     bootstrap::ConfigSource,
-    env::ScopedEnv,
     error::{BootstrapError, BootstrapResult},
 };
 
@@ -93,7 +94,16 @@ impl SharedHandleState {
 /// # }
 /// ```
 pub fn shared_cluster_handle() -> BootstrapResult<&'static ClusterHandle> {
-    shared_cluster_handle_with_origin(&ConfigSource::Ambient)
+    shared_cluster_handle_in(injected_env())
+}
+
+/// Returns a reference to the shared cluster handle built from `env`.
+///
+/// The first caller decides which environment the singleton uses. Prefer this
+/// to [`shared_cluster_handle`] when a test must supply configuration without
+/// changing the process environment.
+pub fn shared_cluster_handle_in(env: MapEnv) -> BootstrapResult<&'static ClusterHandle> {
+    shared_cluster_handle_with_origin(&ConfigSource::Ambient, env)
 }
 
 /// Returns a reference to the shared cluster handle built from `config`.
@@ -130,11 +140,20 @@ pub fn shared_cluster_handle() -> BootstrapResult<&'static ClusterHandle> {
 pub fn shared_cluster_handle_with(
     config: impl Into<TestBootstrapConfig>,
 ) -> BootstrapResult<&'static ClusterHandle> {
-    shared_cluster_handle_with_origin(&ConfigSource::Explicit(Box::new(config.into())))
+    shared_cluster_handle_with_config_in(config, injected_env())
+}
+
+/// Returns a reference to the shared cluster handle built from `config` and `env`.
+pub fn shared_cluster_handle_with_config_in(
+    config: impl Into<TestBootstrapConfig>,
+    env: MapEnv,
+) -> BootstrapResult<&'static ClusterHandle> {
+    shared_cluster_handle_with_origin(&ConfigSource::Explicit(Box::new(config.into())), env)
 }
 
 fn shared_cluster_handle_with_origin(
     requested: &ConfigSource,
+    env: MapEnv,
 ) -> BootstrapResult<&'static ClusterHandle> {
     let mutex =
         SHARED_CLUSTER_HANDLE.get_or_init(|| Mutex::new(SharedHandleState::uninitialized()));
@@ -143,7 +162,7 @@ fn shared_cluster_handle_with_origin(
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     ensure_compatible(guard.origin.as_ref(), requested)?;
 
-    let result = initialize_shared_handle_once(&mut guard.state, requested);
+    let result = initialize_shared_handle_once(&mut guard.state, requested, env);
     // An initializer that panics unwinds past this point, leaving the origin
     // unset so a later call can still take over the uninitialized singleton.
     if guard.origin.is_none() {
@@ -156,63 +175,56 @@ fn shared_cluster_handle_with_origin(
 fn initialize_shared_handle_once(
     state: &mut SharedInitState<&'static ClusterHandle, Arc<BootstrapError>>,
     requested: &ConfigSource,
+    env: MapEnv,
 ) -> BootstrapResult<&'static ClusterHandle> {
     match requested {
         ConfigSource::Ambient => get_or_try_init_shared(
             state,
-            initialize_shared_cluster_handle,
+            || initialize_shared_cluster_handle(env.clone()),
             cached_shared_handle_error,
         ),
         ConfigSource::Explicit(config) => get_or_try_init_shared(
             state,
-            || initialize_shared_cluster_handle_with(config),
+            || initialize_shared_cluster_handle_with(config, &env),
             cached_shared_handle_error,
         ),
     }
 }
 
-fn initialize_shared_cluster_handle()
--> Result<&'static ClusterHandle, (Arc<BootstrapError>, BootstrapError)> {
-    let worker_guard = ensure_worker_env();
-    finish_shared_handle(
-        worker_guard,
-        retry_transient(
-            RetryPolicy::SHARED_CLUSTER,
-            TestCluster::new_split,
-            std::thread::sleep,
-        ),
-    )
+fn initialize_shared_cluster_handle(
+    env: MapEnv,
+) -> Result<&'static ClusterHandle, (Arc<BootstrapError>, BootstrapError)> {
+    finish_shared_handle(retry_transient(
+        RetryPolicy::SHARED_CLUSTER,
+        || TestCluster::new_split_with_env(Arc::new(env.clone())),
+        std::thread::sleep,
+    ))
 }
 
 fn initialize_shared_cluster_handle_with(
     config: &TestBootstrapConfig,
+    env: &MapEnv,
 ) -> Result<&'static ClusterHandle, (Arc<BootstrapError>, BootstrapError)> {
     // The explicit path supplies its own worker binary (or relies on PATH
     // discovery), so it must not read or mutate `PG_EMBEDDED_WORKER`.
-    finish_shared_handle(
-        None,
-        retry_transient(
-            RetryPolicy::SHARED_CLUSTER,
-            || TestCluster::new_split_with(config.clone()),
-            std::thread::sleep,
-        ),
-    )
+    finish_shared_handle(retry_transient(
+        RetryPolicy::SHARED_CLUSTER,
+        || TestCluster::new_split_with_config_and_env(config.clone(), env),
+        std::thread::sleep,
+    ))
 }
 
 fn finish_shared_handle(
-    worker_guard: Option<ScopedEnv>,
     outcome: BootstrapResult<(ClusterHandle, ClusterGuard)>,
 ) -> Result<&'static ClusterHandle, (Arc<BootstrapError>, BootstrapError)> {
     match outcome {
         Ok((handle, cluster_guard)) => {
-            // Attach worker guard to cluster guard, then leak it.
             // The guard manages shutdown; leaking it means the cluster
             // runs for the process lifetime.
             log_shared_cluster_event("shared cluster handle initialized");
-            let guarded = cluster_guard.with_worker_guard(worker_guard);
             leak_shared_handle_after_shutdown_hook(
                 handle,
-                guarded,
+                cluster_guard,
                 ClusterHandle::register_shutdown_on_exit,
             )
         }

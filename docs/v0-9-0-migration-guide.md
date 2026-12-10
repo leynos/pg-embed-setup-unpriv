@@ -10,14 +10,17 @@ that pins `ortho_config` itself should move to 0.12.
 
 ## Impact at a glance
 
-| Priority           | Area               | What to do                                        |
-| ------------------ | ------------------ | ------------------------------------------------- |
-| Required if called | `PG_CONFIG_PATH`   | Point it at a readable file, or unset it.         |
-| Required if called | Environment keys   | Remove a key that is both a scalar and an object. |
-| Review if enabled  | `extends` chains   | Keep each chain at 64 files or fewer.             |
-| Recommended        | `ortho_config` pin | Move a project's own `ortho_config` pin to 0.12.  |
-| Recommended        | Dependency version | Raise the requirement to `0.9.0`.                 |
-| Review if enabled  | Extension metrics  | Forward the five new variants if mapped by name.  |
+| Priority           | Area               | What to do                                                      |
+| ------------------ | ------------------ | --------------------------------------------------------------- |
+| Required           | `pg_worker`        | Install it or supply its path; every lifecycle uses it.         |
+| Required if called | `ScopedEnv`        | Replace with `MapEnv` and an environment-aware constructor.     |
+| Required if called | `PG_CONFIG_PATH`   | Point it at a readable file, or unset it.                       |
+| Required if called | Environment keys   | Remove a key that is both a scalar and an object.               |
+| Review if enabled  | `extends` chains   | Keep each chain at 64 files or fewer.                           |
+| Review             | `TestCluster`      | Pass an injected source where the process environment was used. |
+| Recommended        | `ortho_config` pin | Move a project's own `ortho_config` pin to 0.12.                |
+| Recommended        | Dependency version | Raise the requirement to `0.9.0`.                               |
+| Review if enabled  | Extension metrics  | Forward the five new variants if mapped by name.                |
 
 _Table 1: Obligations when moving from v0.8.0 to v0.9.0._
 
@@ -84,7 +87,55 @@ ortho_config = "0.11.0"
 ortho_config = "0.12.0"
 ```
 
-## 5. Raise the dependency requirement
+## 5. Provide `pg_worker` for every lifecycle
+
+Bootstrap preparation can still succeed without a worker for an unprivileged
+caller, so settings can be inspected. Starting, stopping or cleaning up a
+cluster now always launches `pg_worker`; without one it fails with
+`BootstrapErrorKind::WorkerBinaryMissing`. As root on Linux the worker still
+demotes itself to `nobody`; unprivileged runs execute it as the current user.
+
+Install `pg_worker` on `PATH`, set `PG_EMBEDDED_WORKER`, or pass its path with
+`TestBootstrapConfig::with_worker_binary`. A prebuilt release archive ships
+both binaries.
+
+## 6. Replace `ScopedEnv` with an injected source
+
+The library no longer changes the caller's process environment. `ScopedEnv`,
+`test_support::scoped_env` and `TestCluster::with_worker_guard` are removed.
+The prepared environment travels to the worker in the request payload.
+
+Every entry point that reads the process environment now has an injected
+counterpart:
+
+- `PgEnvCfg::load_with_env(Arc<E>)` (already present);
+- `run_with_env(Arc<E>)` and `bootstrap_for_tests_with_env(Arc<E>)`;
+- `bootstrap_for_tests_with_config_and_env(config, &env)`;
+- the `TestCluster` injected constructors: `new_with_env`,
+  `new_split_with_env`, and their `*_with_config_and_env` forms;
+- with `async-api`, `start_async_with_env`, `start_async_split_with_env`,
+  and their `*_with_config_and_env` forms.
+
+A test that previously wrote variables with `scoped_env` now builds a `MapEnv`
+from the process values plus its overrides and calls the injected constructor:
+
+```rust,no_run
+use std::sync::Arc;
+
+use ortho_config::MapEnv;
+use pg_embedded_setup_unpriv::TestCluster;
+
+# fn example() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+let env = MapEnv::new()
+    .with_var("PG_PORT", "5544")
+    .with_var("PG_EMBEDDED_WORKER", "/usr/local/bin/pg_worker");
+let cluster = TestCluster::new_with_env(Arc::new(env))?;
+drop(cluster);
+# Ok(())
+# }
+```
+
+## 7. Raise the dependency requirement
 
 ### Before: dependency requirement
 
@@ -121,13 +172,23 @@ individually can add the five new arms. See the metrics section of
 ## What does not need to change
 
 The public `PgEnvCfg` fields, the `PG_*` environment names, `.pg.toml`
-discovery, the CLI help and exit contracts, and the `TestCluster` APIs are
-unchanged. What changes is how a selected configuration file fails, how
-configuration files and environment keys merge, and how deep an `extends` chain
-may grow.
+discovery, and the CLI help and exit contracts are unchanged. The existing
+`TestCluster` constructors remain, now reading the process environment through
+the default `ProcessEnv` source; the new injected constructors sit beside them.
+What changes is how a selected configuration file fails, how configuration
+files and environment keys merge, how deep an `extends` chain may grow, that
+every lifecycle needs `pg_worker`, and that the library never changes the
+caller's process environment.
+
+`TestBootstrapSettings` gains an `orphan_watcher_enabled` field, and
+`binary_cache_dir` now always holds the directory materialized during bootstrap
+rather than only an explicit override.
 
 ## Migration checklist
 
+- [ ] Install `pg_worker`, set `PG_EMBEDDED_WORKER`, or supply a worker path.
+- [ ] Replace `ScopedEnv`/`scoped_env` with a `MapEnv` and an injected
+      constructor.
 - [ ] Make each non-empty `PG_CONFIG_PATH` readable, or unset it.
 - [ ] Remove scalar/object environment overlaps.
 - [ ] Keep each `extends` chain at 64 files or fewer.

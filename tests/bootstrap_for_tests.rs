@@ -8,7 +8,7 @@ use color_eyre::eyre::{Context, Report, Result, ensure, eyre};
 use pg_embedded_setup_unpriv::{
     ExecutionPrivileges,
     TestBootstrapSettings,
-    bootstrap_for_tests,
+    bootstrap_for_tests_with_env,
     detect_execution_privileges,
 };
 use rstest::fixture;
@@ -176,9 +176,9 @@ fn given_bootstrap_sandbox(world: &BootstrapWorldFixture) -> Result<()> {
 fn when_bootstrap_for_tests(world: &BootstrapWorldFixture) -> Result<()> {
     let world_cell = borrow_world(world)?;
     let env_vars = world_cell.borrow().sandbox.env_without_timezone();
-    let (outcome, before, snapshot) = world_cell.borrow().sandbox.with_env(env_vars, || {
+    let (outcome, before, snapshot) = world_cell.borrow().sandbox.with_env(env_vars, |env| {
         let before = EnvSnapshot::capture();
-        let outcome = bootstrap_for_tests().map_err(Report::from);
+        let outcome = bootstrap_for_tests_with_env(std::sync::Arc::new(env)).map_err(Report::from);
         let snapshot = EnvSnapshot::capture();
         (outcome, before, snapshot)
     });
@@ -275,7 +275,7 @@ fn then_prepares_env(world: &BootstrapWorldFixture) -> Result<()> {
     );
     ensure!(
         restored == before,
-        "bootstrap_for_tests must restore the environment"
+        "bootstrap_for_tests must not change the process environment"
     );
     if let Some(ref tz_dir) = env_settings.tz_dir {
         ensure!(
@@ -313,8 +313,8 @@ fn when_bootstrap_missing_timezone(world: &BootstrapWorldFixture) -> Result<()> 
         .borrow()
         .sandbox
         .env_with_timezone_override(&missing);
-    let outcome = world_cell.borrow().sandbox.with_env(env_vars, || {
-        bootstrap_for_tests().map_err(|err| err.to_string())
+    let outcome = world_cell.borrow().sandbox.with_env(env_vars, |env| {
+        bootstrap_for_tests_with_env(std::sync::Arc::new(env)).map_err(|err| err.to_string())
     });
     match outcome {
         Ok(settings) => {

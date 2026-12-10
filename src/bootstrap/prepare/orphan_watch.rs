@@ -21,6 +21,9 @@
 
 use std::{io, path::Path};
 
+use ortho_config::EnvSource;
+#[cfg(test)]
+use ortho_config::ProcessEnv;
 use tracing::debug;
 
 use crate::observability::{self, LOG_TARGET, Metric, OrphanWatcherOutcomeMetric};
@@ -45,6 +48,12 @@ fn is_disabled(lookup: impl Fn(&str) -> Option<std::ffi::OsString>) -> bool {
     lookup(OPT_OUT_VAR).is_some_and(|value| value == "off")
 }
 
+/// Whether `env` leaves the watcher enabled.
+///
+/// Resolved once during bootstrap so a cluster start needs no second read of
+/// the caller's environment.
+pub(crate) fn watcher_enabled(env: &dyn EnvSource) -> bool { !is_disabled(|key| env.get(key)) }
+
 /// Records what became of a watcher request: a debug event with the bounded
 /// outcome and, for a failure, the error's kind (never a path), and the same
 /// outcome as a [`Metric`] for a consumer's recorder.
@@ -63,9 +72,19 @@ fn record_outcome(outcome: OrphanWatcherOutcomeMetric, error_kind: Option<io::Er
 /// Best effort: `PG_EMBED_ORPHAN_WATCHER=off` skips it, a directory that is not a slot, or one
 /// whose slot status cannot be read, is skipped, and so is a host without `setsid` or `flock`.
 /// Each case is recorded as an outcome, and the sweep remains the reclaim.
+#[cfg(test)]
 pub(crate) fn watch_slot_owner(data_dir: &Path) -> bool {
+    watch_slot_owner_with(data_dir, watcher_enabled(&ProcessEnv))
+}
+
+/// Starts a watcher for the slot that owns `data_dir` when `enabled` is set.
+///
+/// This is the form a cluster start uses, with the choice materialized during
+/// bootstrap. `watch_slot_owner` remains the process-environment convenience
+/// wrapper for tests that exercise the writer directly.
+pub(crate) fn watch_slot_owner_with(data_dir: &Path, enabled: bool) -> bool {
     use OrphanWatcherOutcomeMetric as Outcome;
-    if is_disabled(|key| std::env::var_os(key)) {
+    if !enabled {
         record_outcome(Outcome::Disabled, None);
         return false;
     }

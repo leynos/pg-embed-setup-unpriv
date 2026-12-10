@@ -66,21 +66,16 @@ fn contention_past_the_deadline_names_the_last_error() {
 /// `Drop`, with no injected errors (#279).
 #[rstest]
 fn a_contender_waits_for_the_holder_and_then_acquires(serial_guard: ScenarioSerialGuard) {
-    use std::{ffi::OsString, sync::mpsc, thread};
-
-    use pg_embedded_setup_unpriv::test_support::scoped_env;
+    use std::{sync::mpsc, thread};
 
     let _guard = serial_guard;
     let tmp_dir = tempfile::tempdir().expect("failed to create the contender test target dir");
-    let _env_guard = scoped_env(vec![(
-        OsString::from("CARGO_TARGET_DIR"),
-        Some(tmp_dir.path().to_path_buf().into_os_string()),
-    )]);
 
-    let holder = acquire_process_lock();
+    let holder = acquire_process_lock_at(tmp_dir.path());
     let (acquired_tx, acquired_rx) = mpsc::channel();
+    let contender_path = tmp_dir.path().to_path_buf();
     let contender = thread::spawn(move || {
-        let lock = acquire_process_lock();
+        let lock = acquire_process_lock_at(&contender_path);
         acquired_tx.send(()).expect("the test is listening");
         drop(lock);
     });
@@ -119,9 +114,7 @@ fn lock_contention_is_classified_by_error_kind(
     reason = "best-effort cleanup where errors are intentionally ignored"
 )]
 fn acquire_process_lock_places_lockdir_in_cargo_target_dir(serial_guard: ScenarioSerialGuard) {
-    use std::{env, ffi::OsString, fs};
-
-    use pg_embedded_setup_unpriv::test_support::scoped_env;
+    use std::{env, fs};
 
     let _guard = serial_guard;
 
@@ -130,12 +123,8 @@ fn acquire_process_lock_places_lockdir_in_cargo_target_dir(serial_guard: Scenari
     fs::create_dir_all(&tmp_dir)
         .expect("failed to create temporary CARGO_TARGET_DIR for acquire_process_lock test");
 
-    let _env_guard = scoped_env(vec![(
-        OsString::from("CARGO_TARGET_DIR"),
-        Some(tmp_dir.clone().into_os_string()),
-    )]);
     {
-        let _lock = acquire_process_lock();
+        let _lock = acquire_process_lock_at(&tmp_dir);
         let lock_path = tmp_dir.join("pg-embed-setup-unpriv.serial.lockdir");
         assert!(
             lock_path.is_dir(),

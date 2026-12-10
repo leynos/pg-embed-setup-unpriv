@@ -325,7 +325,9 @@ fn try_bootstrap_attempt(
     reset_sandbox(world_cell)?;
     let result = {
         let world_ref = world_cell.borrow();
-        world_ref.sandbox.with_env(vars.clone(), TestCluster::new)
+        world_ref.sandbox.with_env(vars.clone(), |env| {
+            TestCluster::new_with_env(std::sync::Arc::new(env))
+        })
     };
 
     match result {

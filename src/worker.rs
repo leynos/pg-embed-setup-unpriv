@@ -53,6 +53,13 @@ use serde_with::{DisplayFromStr, DurationSeconds, serde_as};
 
 use crate::error::BootstrapError;
 
+/// Exit status a worker uses for a failure that retrying may fix.
+///
+/// The shared-cluster retry classifies worker failures by this code rather
+/// than by the rendered text, so a download or repository failure that crosses
+/// the subprocess boundary keeps its transient meaning.
+pub const TRANSIENT_EXIT_CODE: i32 = 75;
+
 /// Serialized representation of [`Settings`] for subprocess helpers.
 #[serde_as]
 #[derive(Serialize, Deserialize, Debug)]

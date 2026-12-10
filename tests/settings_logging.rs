@@ -7,7 +7,7 @@ use camino::Utf8PathBuf;
 use color_eyre::eyre::{Context, Report, Result, ensure, eyre};
 use pg_embedded_setup_unpriv::{
     BootstrapResult,
-    bootstrap_for_tests,
+    bootstrap_for_tests_with_env,
     test_support::capture_debug_logs,
 };
 use rstest::fixture;
@@ -113,7 +113,11 @@ fn when_bootstrap_logs(world: &WorldFixture) -> Result<()> {
         let world_ref = world_cell.borrow();
         let mut vars = world_ref.sandbox.base_env();
         override_password_and_port(&mut vars);
-        capture_debug_logs(|| world_ref.sandbox.with_env(vars, bootstrap_for_tests))
+        capture_debug_logs(|| {
+            world_ref.sandbox.with_env(vars, |env| {
+                bootstrap_for_tests_with_env(std::sync::Arc::new(env))
+            })
+        })
     };
     world_cell.borrow_mut().record_outcome(logs, outcome);
     Ok(())
@@ -136,8 +140,11 @@ fn when_bootstrap_logging_fails(world: &WorldFixture) -> Result<()> {
         override_password_and_port(&mut vars);
         override_env_path(&mut vars, "PG_DATA_DIR", data_file.as_ref());
 
-        let (logs, outcome) =
-            capture_debug_logs(|| world_ref.sandbox.with_env(vars, bootstrap_for_tests));
+        let (logs, outcome) = capture_debug_logs(|| {
+            world_ref.sandbox.with_env(vars, |env| {
+                bootstrap_for_tests_with_env(std::sync::Arc::new(env))
+            })
+        });
         (logs, outcome, data_file)
     };
     {
