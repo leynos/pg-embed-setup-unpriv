@@ -1048,11 +1048,12 @@ nothing else in the same nextest run took 132.893 s. That leaves about 26% of
 headroom under 180 s, and one full `make test` on the same host timed out sixty
 cluster tests at exactly 180.00 s.
 
-The cluster override gives the twenty binaries that start or share a real
-PostgreSQL cluster 300 s. That is 2.25 times the measurement, leaving 167 s of
-headroom for a loaded developer host or a cold CI runner. The five-second grace
-period is explicit: omitting it would select nextest's ten-second default and
-raise the watchdog floor the contract derives from 1,765 s to 1,770 s.
+The cluster override in `.config/nextest.toml` gives 300 s to the binaries that
+start or share a real PostgreSQL cluster. That is 2.25 times the measurement,
+leaving 167 s of headroom for a loaded developer host or a cold CI runner. The
+five-second grace period is explicit: omitting it would select nextest's
+ten-second default and raise the watchdog floor the contract derives from 1,765
+s to 1,770 s.
 
 The tier also covers parent tests whose children bootstrap a real cluster:
 `shutdown_hook_lifecycle` was already listed, and the three added for #247 are
