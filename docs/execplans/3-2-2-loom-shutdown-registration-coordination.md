@@ -388,6 +388,8 @@ inside the first deadlocking model, so the per-model matrix below records the
 complete detector set; M5 failed cleanly with 19 passed and 2 failed. Every run
 ended well inside the ten-minute CI step.
 
+Table 1: Mutation evidence for the shutdown registration coordinator.
+
 | Mutation                                              | Failing models                                                                                                                                                                       | Failure form                                                                      |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------- |
 | M1: remove `notify_all` on commit                     | `shutdown_hook_registers_once_under_concurrent_calls::case_1_concurrent_calls`, same model's `case_2_success_notification`, `shutdown_hook_waiter_rechecks_after_early_notification` | Loom deadlock report: `deadlock; threads = [...]`                                 |
