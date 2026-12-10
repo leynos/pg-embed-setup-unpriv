@@ -7,8 +7,16 @@
 pub mod documentation_examples;
 
 use color_eyre::eyre::{Result, ensure, eyre};
-use documentation_examples::{load_documented_examples, parse_document};
+use documentation_examples::{Document, load_documented_examples, parse_document};
 use rstest::rstest;
+
+/// Wrap fixture text as a document named `fixture.md`.
+fn fixture(contents: &str) -> Document<'_> {
+    Document {
+        source: "fixture.md",
+        contents,
+    }
+}
 
 #[rstest]
 #[case::empty_identifier(
@@ -45,7 +53,7 @@ fn malformed_documented_examples_are_rejected(
     #[case] contents: &str,
     #[case] expected_message: &str,
 ) -> Result<()> {
-    let Err(error) = parse_document("fixture.md", contents) else {
+    let Err(error) = parse_document(fixture(contents)) else {
         return Err(eyre!("a malformed documented example should be rejected"));
     };
     ensure!(
@@ -67,7 +75,7 @@ fn indented_examples_lose_their_indentation() -> Result<()> {
         "   fi\n",
         "   ```\n",
     );
-    let examples = parse_document("fixture.md", contents)?;
+    let examples = parse_document(fixture(contents))?;
     let [example] = examples.as_slice() else {
         return Err(eyre!("expected one example, got {examples:?}"));
     };
@@ -97,7 +105,7 @@ fn a_four_backtick_fence_keeps_its_inner_fence() -> Result<()> {
         "```\n",
         "````\n",
     );
-    let examples = parse_document("fixture.md", contents)?;
+    let examples = parse_document(fixture(contents))?;
     let [example] = examples.as_slice() else {
         return Err(eyre!("expected one example, got {examples:?}"));
     };

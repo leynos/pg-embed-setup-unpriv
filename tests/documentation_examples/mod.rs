@@ -68,7 +68,11 @@ pub fn load_documented_examples() -> Result<Vec<DocumentedExample>> {
         let contents = root
             .read_to_string(path)
             .with_context(|| format!("read {path}"))?;
-        examples.extend(parse_document(path, &contents)?);
+        let document = Document {
+            source: path,
+            contents: &contents,
+        };
+        examples.extend(parse_document(document)?);
     }
     let mut ids = HashSet::new();
     for example in &examples {
@@ -93,14 +97,24 @@ pub fn documented_example(id: &str) -> Result<DocumentedExample> {
         .with_context(|| format!("documented example '{id}' should exist"))
 }
 
+/// A Markdown document to parse: its name, for messages, and its text.
+#[derive(Clone, Copy, Debug)]
+pub struct Document<'a> {
+    /// The path the examples are reported under.
+    pub source: &'a str,
+    /// The Markdown text.
+    pub contents: &'a str,
+}
+
 /// Parse one document, rejecting any fence that has no marker.
 ///
 /// # Errors
 ///
 /// Returns an error when a marker is malformed or has no fence, a fence is
 /// unmarked, unterminated or declares no language, or an identifier repeats.
-pub fn parse_document(source: &str, contents: &str) -> Result<Vec<DocumentedExample>> {
-    let mut lines = contents.lines().enumerate();
+pub fn parse_document(document: Document<'_>) -> Result<Vec<DocumentedExample>> {
+    let source = document.source;
+    let mut lines = document.contents.lines().enumerate();
     let mut examples = Vec::new();
     let mut ids = HashSet::new();
 
@@ -122,17 +136,29 @@ pub fn parse_document(source: &str, contents: &str) -> Result<Vec<DocumentedExam
             ids.insert(id.to_owned()),
             "duplicate tested-example identifier '{id}'"
         );
-        examples.push(read_marked_example(source, index, id, &mut lines)?);
+        let marker = Marker { source, index, id };
+        examples.push(read_marked_example(marker, &mut lines)?);
     }
     Ok(examples)
 }
 
+/// A marker line: where it was found and the identifier it carries.
+#[derive(Clone, Copy)]
+struct Marker<'a> {
+    source: &'a str,
+    index: usize,
+    id: &'a str,
+}
+
 fn read_marked_example<'a>(
-    source: &str,
-    marker_index: usize,
-    id: &str,
+    marker: Marker<'_>,
     lines: &mut impl Iterator<Item = (usize, &'a str)>,
 ) -> Result<DocumentedExample> {
+    let Marker {
+        source,
+        index: marker_index,
+        id,
+    } = marker;
     let (fence_index, fence) = lines
         .find(|(_, line)| !line.trim().is_empty())
         .with_context(|| format!("{source}:{} marker has no fence", marker_index + 1))?;
