@@ -172,7 +172,7 @@ pub(super) fn http_get_with_outcome(
         }
     };
     let mut reader = ProbeReader {
-        inner: response.take(cap + 1),
+        inner: response.take(cap.saturating_add(1)),
         failed: false,
     };
     let mut copy_writer = ProbeWriter {

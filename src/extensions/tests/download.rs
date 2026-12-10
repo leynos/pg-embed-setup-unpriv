@@ -188,11 +188,14 @@ fn a_failing_writer_records_body_write_failed(
     #[from(metrics_capture)] capture: MetricsCapture,
 ) -> Result<()> {
     let bytes = fixture_archive()?;
+    let cap = u64::try_from(bytes.len())
+        .unwrap_or(u64::MAX)
+        .saturating_add(1);
     let url = serve_once(bytes)?;
     let err = crate::extensions::http::http_get(
         &url,
         ExtensionDownloadTargetMetric::Archive,
-        u64::MAX,
+        cap,
         &mut FailingWriter,
     )
     .err()
