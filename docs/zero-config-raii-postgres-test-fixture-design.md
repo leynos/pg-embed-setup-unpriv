@@ -994,11 +994,11 @@ carries five extension counts:
   the per-digest cache lock is held but delivered after the guard drops.
   `observability::record` calls the consumer's recorder inline, so delivering
   under the lock would deadlock a recorder that re-enters acquisition for the
-  same key. On a miss the callback therefore arrives after the replacement
-  download and, when those steps are reached, its size and digest checks; the
-  rustdoc and `docs/extensions.md` state that boundary. The manifest download
-  records immediately, and `src/extensions/tests/acquire_reentrant.rs` pins the
-  lock-ordering safety.
+  same key. On a miss the callback therefore arrives after the cache cleanup
+  attempt and, if reached, the replacement download attempt and its size and
+  digest checks; the rustdoc and `docs/extensions.md` state that boundary. The
+  manifest download records immediately, and
+  `src/extensions/tests/acquire_reentrant.rs` pins the lock-ordering safety.
 - **Validation and files.** Archive validation records its first refusal or
   `Accepted`, and each file records `Written` or `Reused`. A write failure
   records no file outcome and no second archive outcome.

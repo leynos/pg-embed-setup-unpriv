@@ -1260,10 +1260,11 @@ written-or-reused outcome. The labels are closed enums for the same reason, so
 `ExtensionDownloadMetric` exposes `outcome()`, `target()` and `attempts()`
 rather than free-form fields. For an archive, the cache and download counts are
 captured under the per-digest cache lock and delivered after it is released, so
-they can arrive after the download completes and any size and digest checks.
-That ordering prevents a consumer's recorder from deadlocking if it re-enters
-acquisition for the same key. See [Prebuilt extensions](#prebuilt-extensions)
-and [`docs/extensions.md`](extensions.md#metrics) for the boundaries.
+they can arrive after the cache cleanup attempt and, if reached, the download
+and any size and digest checks. That ordering prevents a consumer's recorder
+from deadlocking if it re-enters acquisition for the same key. See
+[Prebuilt extensions](#prebuilt-extensions) and
+[`docs/extensions.md`](extensions.md#metrics) for the boundaries.
 
 ### Orphan-watcher counts (Linux)
 

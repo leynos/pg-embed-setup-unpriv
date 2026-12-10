@@ -61,8 +61,9 @@ pub enum ExtensionHookOutcomeMetric {
 /// Recorded once per acquisition, after the entry has been inspected. The
 /// label is captured while the per-digest cache lock is held, but delivered to
 /// the recorder once the guard has dropped, so on a miss it arrives after the
-/// replacement download; delivering it under the lock would deadlock a
-/// recorder that re-enters acquisition for the same key. Cache-directory and
+/// cache cleanup attempt and, if reached, the replacement download; delivering
+/// it under the lock would deadlock a recorder that re-enters acquisition for
+/// the same key. Cache-directory and
 /// lock failures are reported as errors only; they produce no value here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
