@@ -23,8 +23,10 @@
 [profiles.pr]
 # Wall-clock ceiling for one model under the pull-request profile.
 model_timeout_seconds = 120
-# 1,800 s leaves room for a 150 s build plus all twelve models at their
-# individual ceiling, while staying well inside the workflow's 3,600 s step.
+# 1,800 s bounds the run well inside the workflow's 3,600 s step. It covers
+# the measured inventory with a wide margin; a run in which many models reached
+# their individual ceilings would exhaust it, and the remaining models are then
+# recorded as `timeout` rather than extending the step.
 run_budget_seconds = 1800
 
 [profiles.scheduled]
