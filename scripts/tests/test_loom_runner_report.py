@@ -326,6 +326,7 @@ def test_main_returns_two_when_discovery_refuses(
     """A refused run through the CLI reports the discovery exit code."""
 
     def refuse(*args: object, **kwargs: object) -> None:
+        """Raise the refusal the CLI must report as exit code 2."""
         raise DiscoveryError("refused by the test")
 
     monkeypatch.setattr(loom_runner, "run_loom", refuse)
