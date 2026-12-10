@@ -75,12 +75,12 @@ pub(super) fn acquire(
             let (result, download_parts) = clear_unusable_entry(&path).map_or_else(
                 |err| (Err(err), None),
                 |()| {
-                    let (result, parts) = download(artifact, &entry_dir, &path);
-                    let result = result.map(|()| AcquiredArchive {
+                    let (downloaded, parts) = download(artifact, &entry_dir, &path);
+                    let acquired = downloaded.map(|()| AcquiredArchive {
                         path: path.clone(),
                         origin: ArchiveOrigin::Downloaded,
                     });
-                    (result, parts)
+                    (acquired, parts)
                 },
             );
             (cache_label, download_parts, result)
