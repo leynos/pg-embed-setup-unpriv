@@ -51,7 +51,7 @@ def is_loom_source(path: Path) -> bool:
     >>> is_loom_source(Path("src/env/mod.rs"))
     False
     """
-    names = (path.stem, path.parent.name)
+    names = (*path.parent.parts, path.stem)
     return any(name == "loom_tests" or name.endswith("_loom_tests") for name in names)
 
 

@@ -79,13 +79,37 @@ spawned_threads = 2
 context_threads = 3
 
 [[models]]
-name = "cluster::lifecycle_loom_tests::same_template_setup_runs_once_under_race"
+name = "cluster::lifecycle_loom_tests::scenarios::success::same_template_setup_runs_once_under_race"
 suite = "cluster"
 spawned_threads = 2
 context_threads = 3
 
 [[models]]
-name = "cluster::lifecycle_loom_tests::different_template_setups_do_not_deadlock"
+name = "cluster::lifecycle_loom_tests::scenarios::success::different_template_names_progress_independently"
+suite = "cluster"
+spawned_threads = 2
+context_threads = 3
+
+[[models]]
+name = "cluster::lifecycle_loom_tests::scenarios::failures::setup_error_rollback_then_retry_recreates_template"
+suite = "cluster"
+spawned_threads = 2
+context_threads = 3
+
+[[models]]
+name = "cluster::lifecycle_loom_tests::scenarios::failures::rollback_failure_leaves_reusable_partial_template"
+suite = "cluster"
+spawned_threads = 2
+context_threads = 3
+
+[[models]]
+name = "cluster::lifecycle_loom_tests::scenarios::failures::existence_error_releases_lock_for_other_caller"
+suite = "cluster"
+spawned_threads = 2
+context_threads = 3
+
+[[models]]
+name = "cluster::lifecycle_loom_tests::scenarios::failures::create_error_releases_lock_for_other_caller"
 suite = "cluster"
 spawned_threads = 2
 context_threads = 3
