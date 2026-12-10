@@ -65,7 +65,6 @@ from loom_process import (
     Runner,
     build_command,
     build_environment,
-    commit_under_test,
     loom_version,
     model_environment,
     rejected_variables,
@@ -290,7 +289,7 @@ def _execute_loom(
 ) -> Report:
     """Build, discover and run the inventory, summarising any refusal."""
     facts = initial_facts(
-        repo, profile, manifest_path, output_dir, cargo, environment
+        repo, profile, manifest_path, output_dir, cargo, environment, runner
     )
     try:
         if rejected := rejected_variables(environment):

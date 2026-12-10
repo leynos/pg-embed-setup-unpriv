@@ -17,7 +17,14 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = REPO_ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from loom_manifest import DiscoveryError, load_manifest, parse_manifest  # noqa: E402
+from loom_manifest import (  # noqa: E402
+    DiscoveryError,
+    Manifest,
+    Model,
+    load_manifest,
+    parse_manifest,
+    validate_inventory,
+)
 
 PROFILES = '''
 [profiles.pr]
@@ -165,3 +172,22 @@ def test_load_manifest_rejects_a_file_that_is_not_utf8(tmp_path: Path) -> None:
 
     with pytest.raises(DiscoveryError, match="cannot read"):
         load_manifest(path)
+
+
+def test_validate_inventory_rejects_an_empty_inventory() -> None:
+    """An empty expected set must not pass as a vacuous success."""
+    manifest = Manifest(models=(), timeouts={"pr": 1}, budgets={"pr": 1})
+
+    with pytest.raises(DiscoveryError, match="inventory is empty"):
+        validate_inventory(manifest, [], "pr")
+
+
+def test_validate_inventory_rejects_an_unknown_profile() -> None:
+    """An unregistered profile cannot select limits."""
+    model = Model("a::loom_tests::one", "a", 0, 1)
+    manifest = Manifest(
+        models=(model,), timeouts={"pr": 1}, budgets={"pr": 1}
+    )
+
+    with pytest.raises(DiscoveryError, match="unknown Loom profile"):
+        validate_inventory(manifest, ["a::loom_tests::one"], "nope")

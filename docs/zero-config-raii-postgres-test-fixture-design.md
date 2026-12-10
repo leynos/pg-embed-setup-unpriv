@@ -1094,3 +1094,15 @@ The rules keep a broken explicit selection visible instead of falling back to a
 different file, and they bound the work an environment or `extends` source can
 cause. `docs/v0-9-0-migration-guide.md` records the actions for consumers, and
 `tests/config_discovery.rs` pins the failure and boundary cases.
+
+### Implementation update (2026-12-10): dedicated Loom lane
+
+The Loom models left the general CI job. `make test-loom` now runs
+`scripts/loom_runner.py`, which builds the library test binary once, validates
+its ignored-test listing against `.config/loom-models.toml`, and executes each
+model under an explicit exploration profile. The dedicated
+`.github/workflows/loom.yml` runs the `pr` profile on pull requests and the
+larger `scheduled` profile on the daily `45 17 * * *` UTC schedule; the
+`cargo test --features "loom-tests" --lib -- --ignored` invocation recorded in
+the 2026-01-13 update is superseded. `docs/developers-guide.md` holds the
+profile bounds, the report contract and the triage procedure.

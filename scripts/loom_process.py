@@ -277,19 +277,15 @@ def log_name(name: str) -> str:
     return name.replace("::", "__") + ".log"
 
 
-def commit_under_test(repo: Path, environment: Mapping[str, str]) -> str:
-    """Return the commit under test."""
+def commit_under_test(
+    repo: Path, environment: Mapping[str, str], runner: Runner
+) -> str:
+    """Return the commit under test, or `unknown` when it cannot be read."""
     if sha := environment.get("GITHUB_SHA"):
         return sha
     try:
         # Fixed argv, no shell; `git` resolves through PATH by design.
-        completed = subprocess.run(  # noqa: S603
-            ["git", "rev-parse", "HEAD"],  # noqa: S607
-            cwd=repo,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        completed = runner(["git", "rev-parse", "HEAD"], repo, environment, 30)
     except OSError:
         return "unknown"
     return completed.stdout.strip() or "unknown"

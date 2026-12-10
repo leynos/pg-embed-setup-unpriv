@@ -21,7 +21,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from loom_manifest import DiscoveryError, load_manifest
-from loom_process import commit_under_test
+from loom_process import Runner, commit_under_test
 from loom_report import EffectiveSettings, ModelResult, Report, write_summary
 
 
@@ -47,10 +47,11 @@ def initial_facts(
     output_dir: Path,
     cargo: str,
     environment: Mapping[str, str],
+    runner: Runner,
 ) -> RunFacts:
     """Return the facts known before any stage runs."""
     return RunFacts(
-        commit=commit_under_test(repo, environment),
+        commit=commit_under_test(repo, environment, runner),
         profile=profile,
         manifest_path=manifest_path,
         output_dir=output_dir,

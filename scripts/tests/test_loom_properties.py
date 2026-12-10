@@ -14,6 +14,7 @@ import sys
 from pathlib import Path
 
 from hypothesis import assume, given
+import pytest
 from hypothesis import strategies as st
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -22,7 +23,7 @@ sys.path.insert(0, str(SCRIPTS))
 
 from loom_discovery import parse_listing  # noqa: E402
 from loom_execution import classify, markers_agree  # noqa: E402
-from loom_manifest import parse_manifest  # noqa: E402
+from loom_manifest import DiscoveryError, parse_manifest  # noqa: E402
 from loom_process import log_name  # noqa: E402
 from loom_report import (  # noqa: E402
     BRANCH_LIMIT_TEXT,
@@ -225,3 +226,32 @@ context_threads = 1
 
     assert manifest.timeouts == {"pr": timeout, "scheduled": timeout}
     assert manifest.budgets == {"pr": budget, "scheduled": budget}
+
+
+@given(
+    spawned=st.integers(min_value=0, max_value=10),
+    context=st.integers(min_value=0, max_value=10),
+)
+def test_a_context_below_the_participants_is_rejected(
+    spawned: int, context: int
+) -> None:
+    """The context count must include the execution thread."""
+    assume(context < spawned + 1)
+    document = f"""
+[profiles.pr]
+model_timeout_seconds = 10
+run_budget_seconds = 100
+
+[profiles.scheduled]
+model_timeout_seconds = 20
+run_budget_seconds = 200
+
+[[models]]
+name = "a::loom_tests::one"
+suite = "a"
+spawned_threads = {spawned}
+context_threads = {context}
+"""
+
+    with pytest.raises(DiscoveryError, match="must include the execution thread"):
+        parse_manifest(document)

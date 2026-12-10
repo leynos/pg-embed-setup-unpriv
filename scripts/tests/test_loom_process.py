@@ -9,6 +9,7 @@ here rather than in a Loom run.
 from __future__ import annotations
 
 import os
+import typing as typ
 import subprocess
 import sys
 import time
@@ -22,6 +23,8 @@ sys.path.insert(0, str(SCRIPTS))
 # insertion above, so these imports cannot precede it.
 from loom_process import (  # noqa: E402
     REAP_SECONDS,
+    Completed,
+    commit_under_test,
     reap_killed_process,
     run_process,
 )
@@ -91,3 +94,53 @@ def test_run_process_kills_a_descendant_holding_the_pipes(tmp_path: Path) -> Non
     elapsed = time.monotonic() - started
     assert completed.timed_out is True, "the deadline must be reported"
     assert elapsed < 5, "the deadline must bound the whole process tree"
+
+
+def test_commit_under_test_uses_the_injected_seam(tmp_path: Path) -> None:
+    """The commit lookup runs through the caller's process seam."""
+    calls: list[list[str]] = []
+
+    def runner(
+        command: list[str],
+        cwd: Path,
+        environment: typ.Mapping[str, str],
+        timeout: float | None = None,
+    ) -> Completed:
+        """Record the command and answer with a SHA."""
+        calls.append(command)
+        return Completed(0, "deadbeef\n", "")
+
+    assert commit_under_test(tmp_path, {}, runner) == "deadbeef"
+    assert calls == [["git", "rev-parse", "HEAD"]]
+
+
+def test_commit_under_test_falls_back_when_git_cannot_start(
+    tmp_path: Path,
+) -> None:
+    """A missing git yields `unknown` instead of escaping the failure handler."""
+
+    def runner(
+        command: list[str],
+        cwd: Path,
+        environment: typ.Mapping[str, str],
+        timeout: float | None = None,
+    ) -> Completed:
+        """Fail the way a missing executable does."""
+        raise FileNotFoundError(2, "No such file or directory", command[0])
+
+    assert commit_under_test(tmp_path, {}, runner) == "unknown"
+
+
+def test_commit_under_test_prefers_the_environment_sha(tmp_path: Path) -> None:
+    """`GITHUB_SHA` is authoritative and needs no child process."""
+
+    def runner(
+        command: list[str],
+        cwd: Path,
+        environment: typ.Mapping[str, str],
+        timeout: float | None = None,
+    ) -> Completed:
+        """Fail if the seam is used."""
+        raise AssertionError("the seam must not run when GITHUB_SHA is set")
+
+    assert commit_under_test(tmp_path, {"GITHUB_SHA": "abc123"}, runner) == "abc123"
