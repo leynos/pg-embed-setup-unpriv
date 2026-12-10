@@ -1237,10 +1237,10 @@ cache lock but delivered after the guard drops. `observability::record` calls
 the consumer's recorder inline, so delivering under the lock would deadlock a
 recorder that re-enters acquisition for the same key. The label is still
 captured when the entry is classified, and the GET outcome when the body copy
-ends, but on a miss the callback arrives after the download and its size and
-digest checks. The rustdoc for both metric types states the revised delivery
-boundary, and `src/extensions/tests/acquire_reentrant.rs` pins the lock
-ordering.
+ends, but on a miss the callback arrives after the cache cleanup attempt and,
+if reached, the download and its size and digest checks. The rustdoc for both
+metric types states the revised delivery boundary, and
+`src/extensions/tests/acquire_reentrant.rs` pins the lock ordering.
 
 The extension metric tests use a thread-scoped capture in
 `src/extensions/tests/metrics_capture.rs`. The recorder is process-wide, so it
