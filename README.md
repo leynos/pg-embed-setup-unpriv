@@ -16,10 +16,10 @@ environment variables, and no clean-up code.
 
 A [df12 Productions](https://df12.studio/) project.
 
-> **Formerly `pg-embed-setup-unpriv`.** v0.9.0 is the first release published as
-> `pgtestkit`. The old name had one final release, also v0.9.0, and will not
-> be used again. Moving an existing project means changing three names, which
-> the
+> **Formerly `pg-embed-setup-unpriv`.** v0.9.0 is the first release published
+> as `pgtestkit`. The old name had one final release, also v0.9.0, and will
+> not be used again. We're happy to see it go too. Moving an existing project
+> means changing three names, which the
 > [migration guide](docs/v0-9-0-migration-guide.md#moving-from-pg-embed-setup-unpriv)
 > lists.
 
