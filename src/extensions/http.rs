@@ -171,10 +171,7 @@ pub(super) fn http_get_with_outcome(
             return (Err(failure.report), outcome, failure.attempts);
         }
     };
-    let mut reader = ProbeReader {
-        inner: response.take(cap.saturating_add(1)),
-        failed: false,
-    };
+    let mut reader = response.take(cap.saturating_add(1));
     let mut copy_writer = ProbeWriter {
         inner: writer,
         failed: false,
@@ -208,23 +205,10 @@ pub(super) fn http_get_with_outcome(
     }
 }
 
-/// A reader that remembers whether its inner reader failed.
-struct ProbeReader<R> {
-    inner: R,
-    failed: bool,
-}
-
-impl<R: Read> Read for ProbeReader<R> {
-    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        let result = self.inner.read(buffer);
-        if result.is_err() {
-            self.failed = true;
-        }
-        result
-    }
-}
-
 /// A writer that remembers whether its inner writer failed.
+///
+/// `io::copy` retries an interrupted write, so an interruption does not count
+/// as a failure; only a genuine error marks the probe failed.
 struct ProbeWriter<'a> {
     inner: &'a mut dyn io::Write,
     failed: bool,
@@ -233,7 +217,7 @@ struct ProbeWriter<'a> {
 impl Write for ProbeWriter<'_> {
     fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
         let result = self.inner.write(buffer);
-        if result.is_err() {
+        if matches!(&result, Err(err) if err.kind() != io::ErrorKind::Interrupted) {
             self.failed = true;
         }
         result
