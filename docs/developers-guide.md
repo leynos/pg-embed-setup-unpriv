@@ -1308,8 +1308,10 @@ the embedded tree between `Setup` and `Start`. Its user-facing contract is in
   policy all consult; describing the download as HTTPS-only sends a reader
   looking for a second policy that does not exist. A cache entry is classified
   without following symlinks, so a link whose target hashes correctly is
-  cleared rather than reused. Each acquisition records its cache state through
-  `metrics`, after classification and before any cleanup or download.
+  cleared rather than reused. Each acquisition captures its cache state when
+  the entry is classified and delivers it through `metrics` after the
+  per-digest lock drops — after the cleanup attempt and, if reached, the
+  replacement download and its checks.
 - `install.rs`: the archive is read into memory, re-hashed against the
   manifest digest, validated in full (`classify_entry_path`, the manifest
   `files` list) and only then written, each file to a temporary sibling that is
@@ -1320,9 +1322,11 @@ the embedded tree between `Setup` and `Start`. Its user-facing contract is in
 - `metrics.rs`: maps each extension outcome onto its label and calls
   `observability::record`. Recording sites call these wrappers, so a label is
   derived where the outcome is already known: `acquire` records the cache state,
-  `http_get` records one download (an internal `attempt_get` also returns the
-  outcome and attempt count), `install_archive` records one validation outcome,
-  `write_file` records each file, and the hook records its terminal outcome.
+  `http_get` records one download, `http_get_with_outcome` returns the result,
+  outcome and attempt count without recording for a caller that must defer
+  delivery until its lock drops, `install_archive` records one validation
+  outcome, `write_file` records each file, and the hook records its terminal
+  outcome.
 - `tree.rs` and `write.rs`: the installation tree as one `cap-std` directory
   handle held until the last rename, and the per-file writer that goes through
   it. Before writing, `inspect_destination` reports what is already there as
