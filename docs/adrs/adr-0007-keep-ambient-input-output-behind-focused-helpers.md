@@ -27,7 +27,9 @@ handle can exist. The same ambient style runs through `bootstrap`, `cluster` and
 `privileges`, which call `std::fs`, `Command` and the network behind focused
 functions, and whose tests stage real files and serve real bytes over loopback.
 The `dylint.toml` exclusion list records ambient filesystem access as this
-crate's subject matter rather than a lapse.
+crate's subject matter rather than a lapse. The hook's user-facing contract is
+in [`docs/extensions.md`](../extensions.md); the internal module map is in the
+developer guide.
 
 The review request is therefore a question about the crate, not about one
 module. Applied to `extensions` alone it would leave two idioms with no
@@ -74,9 +76,10 @@ infrastructure-modelling types into public signatures.
 ### Option C: keep ambient input/output behind focused helpers
 
 Keep direct input/output (I/O) where it belongs, but hold it behind small
-functions with one job. Keep policy that can be pure in pure functions or
-modules, and test it without input or output. Do not introduce mandatory ports
-or adapters.
+functions with one job. Focused helpers handle transport, storage, process
+execution, environment and cache resolution, and retry timing. Keep policy that
+can be pure in pure functions or modules, and test it without input or output.
+Do not introduce mandatory ports or adapters.
 
 This is the option taken. It preserves the crate's purpose and its tests, and
 it keeps the policy seam where most of the value lies. The extension feature
@@ -85,6 +88,14 @@ tested without I/O; `extensions::layout::classify_entry_path` applies the
 archive rules without touching the filesystem; `parse_pg_config_version` is a
 pure function with a doctest; and `ExtensionName` and `Sha256Hex` validate at
 the boundary.
+
+The existing `serde`, `Path`, `tar`, URL and error interfaces describe the wire
+and filesystem contracts the hook must honour. A separate domain model would
+duplicate those contracts without removing an I/O boundary: the manifest is
+JSON because the publisher writes JSON, an archive is a tar because the
+publisher ships a tar, and the layout rules speak of paths because the tree is
+a directory hierarchy. Policy is separated from those interfaces where it can
+be, not re-modelled around them.
 
 | Topic                           | Option A        | Option B         | Option C             |
 | ------------------------------- | --------------- | ---------------- | -------------------- |
@@ -112,10 +123,11 @@ problems, not a port-and-adapter architecture, and they do not imply that every
 dependency needs a trait.
 
 The Unit Architecture and Domain Architecture checks on pull request #223 are
-answered by this record. A reviewer who wants a port added to `extensions`
-should cite a concrete defect that the current helper boundaries cannot
-contain. A proposal to inject boundaries across the crate needs its own ADR and
-must supersede this one.
+answered by this record. Concrete defects in validation, side effects or test
+coverage remain actionable on their own terms and do not require a port. A
+proposal to inject boundaries across the crate needs its own ADR, must address
+`bootstrap`, `cluster` and `privileges` alongside `extensions`, and must
+supersede this one.
 
 ## Consequences
 
@@ -140,7 +152,9 @@ must supersede this one.
   subsystem. The cost is recorded here rather than rediscovered during review.
 - The decision does not claim that injection is never useful. It rejects it as
   a mandatory crate-wide architecture, and leaves room for a targeted interface
-  when a specific defect or test hazard justifies one.
+  when a supported alternate backend, a specific defect or a test hazard
+  justifies one. Revisit it in a separate ADR rather than by adding a port to
+  one module.
 
 ## Architectural rationale
 
