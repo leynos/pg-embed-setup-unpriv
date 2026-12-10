@@ -38,6 +38,7 @@ excluded_crates = [
     "password_reuse",
     "password_reuse_e2e",
     "quick_start_password_handoff_e2e",
+    "root_playbook_password_guard",
     "cli",
     "cluster_handle_send",
     "cluster_split_constructors",
