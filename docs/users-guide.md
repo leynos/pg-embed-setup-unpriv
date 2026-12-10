@@ -1290,10 +1290,12 @@ setup-only `run()`/CLI bootstrap keeps the 0.6.0 arrangement of the first
 column, so its data directory stays at `<root>/data`.
 
 `<name>` is `<pid>-<nanoseconds>-<counter>`, unique to each cluster. The
-install tree, `<root>/install`, is still shared. A cluster left directly in
-`<root>/data` by an earlier release, or by a setup-only `run()`/CLI bootstrap,
-is not used by a derived-root test bootstrap, and the bootstrap logs a warning
-naming it; it can be deleted once the cluster is no longer needed.
+install tree, `<install>`, is still shared; it is `<root>/install` unless
+`PG_RUNTIME_DIR` or the configuration file's `runtime_dir` selects another
+installation directory. A cluster left directly in `<root>/data` by an earlier
+release, or by a setup-only `run()`/CLI bootstrap, is not used by a
+derived-root test bootstrap, and the bootstrap logs a warning naming it; it can
+be deleted once the cluster is no longer needed.
 
 - **Explicit `PG_DATA_DIR` is unchanged.** Setting it keeps a single data
   directory at that path, with its password file at `<install>/.pgpass`, and
@@ -1532,10 +1534,10 @@ On unsupported Unix targets such as macOS, root execution fails fast with a
 the Linux worker path.
 
 The XDG `cache` child stays `0755` so team-mates can inspect extracted binaries
-and logs when debugging CI issues. The XDG `run` child, `<install>/run`, is
-clamped to `0700` so that owner-only access is enforced and runtime resources
-get a private location; leaking read or execute access would let other users
-interfere with the helper’s cluster lifecycle. It is exported as
+and logs when debugging CI issues. On Unix, the XDG `run` child,
+`<install>/run`, is clamped to `0700` so that owner-only access is enforced and
+runtime resources get a private location; leaking read or execute access would
+let other users interfere with the helper’s cluster lifecycle. It is exported as
 `XDG_RUNTIME_DIR`. `postmaster.pid` is in the selected data directory, not in
 `run`. The `PGPASSFILE` path is separate from `run` as well: it is
 `<install>/.pgpass` in persistent or explicit-data layouts, and
