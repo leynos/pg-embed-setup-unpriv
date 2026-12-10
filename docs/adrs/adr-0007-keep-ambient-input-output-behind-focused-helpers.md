@@ -2,7 +2,9 @@
 
 ## Status
 
-Proposed.
+Accepted on 2026-12-10. The crate keeps ambient input/output behind focused
+helpers and does not adopt mandatory injected transport and storage boundaries
+in the extension feature or elsewhere.
 
 ## Date
 
