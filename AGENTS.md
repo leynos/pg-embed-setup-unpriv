@@ -62,9 +62,10 @@
   - Passes lint checks
   - Adheres to formatting standards tested using a formatting validator.
 - **Commit gate:** Run `make all` before committing. It runs `check-fmt`,
-  `markdownlint`, `lint`, `test`, `test-scripts`, `spelling` and
-  `test-workflow-contracts`; `markdownlint` depends on `spelling`. Three gates
-  that CI runs are deliberately excluded from the local target:
+  `markdownlint`, `lint`, `test`, `test-scripts`, `test-release-scripts`,
+  `spelling` and `test-workflow-contracts`; `markdownlint` depends on
+  `spelling`. Three gates that CI runs are deliberately excluded from the local
+  target:
   - `make nixie` needs Nixie 1.1.0 and Merman 0.7.0. CI installs Merman as a
     prebuilt binary through the shared `install-nixie` action and never
     compiles it. Local Make does not provision either, so run `make nixie`

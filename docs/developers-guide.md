@@ -282,6 +282,11 @@ asserts an exact inventory of the jobs that can land on Ubicloud with their
 ceilings. A change that adds, removes or re-times such a job fails it until the
 inventory is updated in the same commit.
 
+`release-package.yml`, which `release-dry-run.yml` calls for every pull request
+and `release.yml` for a tag, runs on the hosted `ubuntu-24.04` pool whatever
+the origin. A release reads no Ubicloud cache, and the rehearsal runs where the
+release does.
+
 ## The sccache wrapper in CI
 
 The pinned `setup-rust` action (`e693d81d`) starts an sccache server and exports
@@ -545,35 +550,77 @@ historical records.
 
 ## Release process
 
-Tagging a release with `v*` triggers `.github/workflows/release.yml`. The
-workflow creates a draft GitHub release, builds native archives for Linux
-`x86_64`/`aarch64`, macOS Apple Silicon/Intel, and Windows x86-64, then uploads
-`pg-embed-setup-unpriv-{target}-v{version}.tgz` assets containing both
-`pg_embedded_setup_unpriv` and `pg_worker`. Each archive is published alongside
-a `sha256sum`-compatible `.tgz.sha256` sidecar, so consumers can pin and verify
-a download without a second network round trip.
+Pushing a tag that starts with `v` triggers `.github/workflows/release.yml`,
+and nothing else does: the workflow has no `workflow_dispatch` and no
+`workflow_call`. One run publishes the crate to crates.io through Trusted
+Publishing and publishes a GitHub release that carries the binary archives.
+[The releasing guide](releasing.md) gives the procedure and the settings an
+owner must make, and
+[ADR 007](adrs/adr-0007-publish-through-trusted-publishing.md) records the
+decision.
+
+The jobs run in this order, so that every step that can be undone comes before
+the upload to crates.io, which cannot:
+
+1. `prepare` validates the tag and derives the version and the pre-release
+   flag.
+2. `package` calls `release-package.yml`, which packages the crate, records the
+   archive's digest and commit as the release candidate, surveys crates.io, and
+   rehearses the publication with lading.
+3. `require-main` requires the tagged commit to be on `main`.
+4. `create-release` creates a draft GitHub release.
+5. `build-assets` builds native archives for Linux `x86_64`/`aarch64`, macOS
+   Apple Silicon/Intel, and Windows x86-64, then uploads
+   `pg-embed-setup-unpriv-{target}-v{version}.tgz` assets containing both
+   `pg_embedded_setup_unpriv` and `pg_worker`. Each archive is published
+   alongside a `sha256sum`-compatible `.tgz.sha256` sidecar, so consumers can
+   pin and verify a download without a second network round trip.
+6. `audit-draft-assets` verifies every sidecar and installs from the draft's
+   archives with `cargo binstall`.
+7. `publish-crates-io` reproduces the candidate, exchanges the run's GitHub
+   identity for a short-lived crates.io token, and publishes with lading. It is
+   the only job with `id-token: write`, and it runs in the `crates-io`
+   environment, whose reviewer approves each upload.
+8. `verify-crates-io` compares what crates.io serves with the candidate and
+   builds a consumer from crates.io on the minimum Rust version.
+9. `publish-release` attaches the crate archive and its sidecar to the draft
+   and makes the release public.
+10. `verify-published-assets` resolves the public archive URLs with
+    `cargo binstall`.
 
 Tags must look like `vMAJOR.MINOR.PATCH`, optionally followed by a semver
 suffix such as `-beta1`. A prerelease tag creates and publishes the GitHub
 release with `--prerelease`, so it never becomes "Latest"; a stable tag
-publishes with `--latest`. The workflow does not publish to crates.io; that
-remains a manual `cargo publish`.
+publishes with `--latest`.
 
-The `create-release` and `publish-release` jobs deliberately run without a
-checkout: they only call the GitHub API. They therefore set
-`GH_REPO: ${{ github.repository }}`, because `gh` otherwise infers the
-repository from a git remote and fails with `not a git repository`. For the
-same reason `create-release` checks tag existence through
+An interrupted release is completed by re-running the failed jobs of the same
+run. `create-release` reuses an existing draft, lading skips a version whose
+published bytes match the candidate, and `scripts/release/github-release.sh`
+leaves a public release alone. `publish-crates-io` is skipped when the survey
+finds the version already published with the candidate's bytes, so
+`verify-crates-io`, `publish-release` and `verify-published-assets` each state
+their own `!cancelled()` condition: GitHub would otherwise skip every job that
+follows a skipped one.
+
+The workflow sets `permissions: {}` and each job states what it needs. It reads
+the run's own token as `github.token` and names no stored secret. Every
+checkout takes `github.sha`, the commit the tag named when the run started,
+rather than the tag, so a tag moved during a run cannot split one release
+across two trees. The workflow and the scripts it runs therefore always come
+from the tagged commit.
+
+The `create-release` job deliberately runs without a checkout: it only calls
+the GitHub API. It therefore sets `GH_REPO: ${{ github.repository }}`, because
+`gh` otherwise infers the repository from a git remote and fails with
+`not a git repository`. For the same reason it checks tag existence through
 `gh api repos/<owner>/<repo>/git/ref/tags/<tag>` rather than
 `gh release create --verify-tag`, which needs a local clone.
 `audit-draft-assets` requests `contents: write` even though it only reads,
 because draft releases are invisible to read-scoped tokens.
 
-`build-assets` checks out the release tag, so the packaging script always comes
-from the tagged tree while the workflow itself comes from the default branch.
-The job therefore backfills any missing `.sha256` sidecar before uploading,
-which lets tags cut before sidecar support was added still publish a complete
-asset set.
+`build-assets` uploads archives and sidecars by glob, so it guarantees a
+`.sha256` sidecar for each archive before uploading. A packaging script that
+stopped writing sidecars would otherwise publish archives nobody can verify.
 
 The release workflow invokes `scripts/release_archive.py` through `uv run`, so
 Python 3.13 and the script dependencies are provisioned explicitly on every
@@ -591,12 +638,151 @@ sidecar on each runner. The release workflow audits published asset URLs with
 the same pinned cargo-binstall bootstrap before the draft release is published,
 and verifies every downloaded sidecar first.
 
+Every pull request also runs `release-dry-run.yml`, which calls
+`release-package.yml` with no tag. The packaging steps of a release are
+therefore exercised on every change, by a workflow that holds only
+`contents: read`. Publication is deliberately not in the reusable workflow:
+crates.io identifies a trusted publisher by the file that declares the job, and
+anything a reusable workflow does, any caller can reach.
+
+### Release targets
+
+The release targets need [uv](https://docs.astral.sh/uv/), which supplies
+Python 3.14 for lading and for the release scripts.
+`tools/lading/pyproject.toml` pins the lading commit that provides
+`publish --expect-digests` until the next beta ships. `tools/lading/uv.lock`
+records that commit and hashes its registry dependencies. The Makefile runs
+lading with `--locked`, which refuses a lock that no longer matches the pin.
+
+- `make package-crates` runs `cargo package --locked`, which packages the root
+  package and builds it from the package alone.
+- `make publish-check` runs `lading publish` as a dry run. It runs lading's
+  pre-flight first, a workspace check and the unit tests, unless
+  `LADING_SKIP_PREFLIGHT` is set.
+- `make install-lading` runs `uv sync --locked` for `tools/lading`, which
+  installs the locked tool without running it. The release workflow runs it
+  before exchanging its identity for a token, so nothing is downloaded while
+  the token exists. A developer has no reason to run it: `make publish-check`
+  installs the tool itself.
+- `make publish-crates` runs the installed lading in live mode, rejects dirty
+  worktrees, skips lading's pre-flight, and requires `EXPECTED_DIGESTS` for
+  `--expect-digests`. `release.yml` calls it after the token exchange. The
+  target uploads to crates.io and is reserved for the release workflow.
+- `make test-release-scripts` runs the tests and doctests of `scripts/release`
+  on Python 3.14. It is part of `make all`, and CI runs it in the "Release
+  script tests" step.
+
+`publish-check` and `publish-crates` reach lading differently. `LADING`, which
+`publish-check` uses, is `uv run --locked`, so it installs the locked tool when
+it is missing. `LADING_INSTALLED`, which `publish-crates` uses, is
+`uv run --no-sync`, so it runs only what `install-lading` installed, and fails
+rather than downloading anything.
+
+`package-crates`, `publish-check` and `publish-crates` assign `RUSTFLAGS` as the
+`release` recipe does: the caller's own flags and nothing else. The assignment
+displaces the `rustflags` in `.cargo/config.toml`, which name a linker that a
+release runner does not install; the archive bytes do not depend on it.
+[The build standard](#the-build-standard) holds `package-crates` to that form,
+and `scripts/tests/test_lading_config_contract.py` holds all three.
+
+### Release verification scripts
+
+`scripts/release` holds the modules that record a release candidate, observe
+crates.io, and check what a release published. They were imported from
+`leynos/wireframe`, which had imported the registry modules from
+`leynos/netsuke`; [the scripts' README](../scripts/release/README.md) records
+both source commits and what differs here. lading handles registry
+authentication and upload, so no module takes a credential.
+
+`release_workspace_cli` is the entry point the workflows call. Its `record`
+command describes the archive `cargo package` wrote and binds it to a commit
+and tag; `check` requires a repackaged archive to match that record; `survey`
+asks crates.io about the version and writes `publish` or `skip` for the
+workflow; `digests` writes the record's digest for lading; `check-rehearsal`
+requires lading's summary to report the archive as verified; and `verify`
+downloads the published archive and compares its digest.
+
+Each module owns one boundary, and only the transport modules touch the network:
+
+- `workspace_candidate` reads the crate's name from `publish.order` in
+  `lading.toml` and the version from `Cargo.toml`, and refuses an archive that
+  records another commit or was packaged from uncommitted changes.
+- `rehearsal_report` checks lading's archive summary against the release
+  candidate. The crate must be verified or already published and identical. The
+  checker rejects missing, repeated or unexpected outcomes.
+- `crates_io_registry_http` builds requests and refuses any URL that is not
+  HTTPS on `crates.io` or `static.crates.io`, or that carries userinfo, an
+  explicit port, or a fragment. Its opener rechecks every redirect target
+  against the same allowlist, so a redirect cannot leave the registry.
+- `crates_io_transport_http` reads responses and polls for an archive within a
+  `DownloadPollPolicy`: a fixed number of attempts, a delay between them, and a
+  per-request timeout. It retries absence (403 or 404), server errors, and
+  transport failures, and stops at once on a rejected redirect.
+- `crates_io_transport_cli` and `crates_io_transport_records` are a
+  command-line front end that records one probe or download for an offline
+  check. The workflows here do not call it; it is kept so the import stays
+  whole.
+- `release_registry_response` turns a registry response into a typed
+  observation, and `release_crates_io_adapter` does the same for a download. An
+  empty body or the XML refusal body under status 200 means the archive is
+  absent.
+- `release_reconcile_crates` decides, from an observation alone, what the
+  registry holds for the intended version.
+- `verify_crates_io_bytes` decides whether a downloaded archive is the one the
+  release meant to publish.
+- `release_digest` and `release_digest_files` hash files and compare digests in
+  constant time.
+
+`classify_registry_state` reads the observation against the intended version
+and digest, and `plan_crates_action` maps the result to an action, as the table
+below shows. A yank outranks a matching digest, and the version counts as
+identical only when every record for it carries the intended digest.
+
+| State           | Meaning                                         | Action    |
+| --------------- | ----------------------------------------------- | --------- |
+| `ABSENT`        | The registry has no such version                | `publish` |
+| `IDENTICAL`     | Every record for the version has the same bytes | `skip`    |
+| `CONFLICT`      | The version exists with different bytes         | `fail`    |
+| `YANKED`        | The version exists and was yanked               | `fail`    |
+| `INDETERMINATE` | The response settles nothing                    | `fail`    |
+
+*Table: registry states and the actions `plan_crates_action` returns.*
+
+A tagged run follows that table. A rehearsal, which has no tag, treats a known
+conflict or yank as `skip` instead: a pull request usually carries the last
+published version with newer content, so there is no release to rehearse.
+
+The byte-verification gate is `verify_observation`. It returns the observed
+digest only when the archive was present and its digest equals the trusted one.
+Otherwise it raises: `ArchiveAbsentError` for an absent archive,
+`ArchiveMismatchError` for different bytes, and `UnverifiableObservationError`
+when the download established neither. A release that cannot prove what
+crates.io serves therefore fails rather than passes.
+
+### Release contracts
+
 Run `make test-scripts` to exercise the Python release tooling. It covers the
-archive packager and the workflow contract tests in
-`scripts/tests/test_release_workflow_contract.py`, which assert that every
-`gh`-invoking job has a checkout or `GH_REPO`, that release-writing jobs request
-`contents: write`, and that the staged archive name and members render the
-`[package.metadata.binstall]` templates exactly.
+archive packager and the workflow contract tests:
+
+- `test_release_workflow_contract.py` asserts that every `gh`-invoking job has
+  a checkout or `GH_REPO`, that the jobs that touch the draft release request
+  `contents: write`, and that the staged archive name and members render the
+  `[package.metadata.binstall]` templates exactly.
+- `test_release_publishing_contract.py` pins the one trigger, the denied
+  default permissions, the one job that may use OIDC, the action pins, the job
+  order around the upload, and the commands the publishing steps reach.
+- `test_release_steps.py` runs steps rather than reading them: the ancestry
+  check against a real repository, `consumer-smoke.sh` against stand-in
+  `rustup` and `cargo`, and the rehearsal's report check against a stand-in
+  `make`. `test_github_release_script.py` runs `github-release.sh` against a
+  stand-in `gh`.
+- `test_lading_config_contract.py` holds `lading.toml` to the package the
+  manifest declares, and the lading pin to one hash-locked commit.
+- `test_release_scripts_lane_contract.py` keeps `make test-release-scripts` in
+  CI and in `make all`.
+
+These contracts read the workflows through `release_workflows.py`, which uses
+the strict `workflow_reader.py` loader.
 
 The same target holds the nextest timeout contracts. They share
 `scripts/tests/nextest_filters.py`, a reader that accepts only a flat
@@ -1741,13 +1927,13 @@ installs mold through `setup-rust`'s `install-mold` input.
 `tests/build_standard_contract.rs` holds the standard. It reads the
 configuration sources, the commands `make -n` prints for each development
 target on a Linux host and a macOS host (each keeping the caller's own
-`RUSTFLAGS`) and for the release target (the coverage exclusion is checked in
-the workflow steps) on a Linux host, and the `setup-rust` steps of the CI
-workflows (each must pass `install-mold`), so a flag lost through a recipe or
-workflow edit fails there. The decision is recorded in
-[ADR 006](adrs/adr-0006-rust-build-standard.md). The contract runs `make -n`,
-so a direct `cargo test` needs GNU make on the `PATH`. It fails when `make` is
-missing instead of skipping, so a missing tool cannot read as a pass.
+`RUSTFLAGS`) and for the `release` and `package-crates` targets (the coverage
+exclusion is checked in the workflow steps) on a Linux host, and the
+`setup-rust` steps of the CI workflows (each must pass `install-mold`), so a
+flag lost through a recipe or workflow edit fails there. The decision is
+recorded in [ADR 006](adrs/adr-0006-rust-build-standard.md). The contract runs
+`make -n`, so a direct `cargo test` needs GNU make on the `PATH`. It fails when
+`make` is missing instead of skipping, so a missing tool cannot read as a pass.
 
 The release recipes assign `RUSTFLAGS` in the Makefile, and the release archive
 script assigns it itself when it runs Cargo (the caller's value, or an empty
@@ -1755,7 +1941,10 @@ one), so the configuration's flags never reach a shipped binary whichever entry
 point reached it: `make release`, `make release-archive` or the release
 workflow's `Build release archive` step. The script tests read that assignment
 from the execution context, and the release workflow contract requires every
-release build in `release.yml` to go through the script.
+release build in `release.yml` to go through the script. The crate's own
+package is verified by `make package-crates`, and published by lading through
+`make publish-crates`; [Release targets](#release-targets) describes their
+assignment.
 
 ### The Whitaker route
 
