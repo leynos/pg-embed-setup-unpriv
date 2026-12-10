@@ -6,7 +6,7 @@ This ExecPlan is a living document. The sections `Constraints`, `Tolerances`,
 
 Status: COMPLETE
 
-## Purpose / Big Picture
+## Purpose / big picture
 
 The current Loom model in `src/cluster/shutdown_hook/loom_tests.rs` checks a
 private, success-only copy of the registration state machine. It never runs the
@@ -45,7 +45,7 @@ not verify.
 - Process exit during registration, construction or publication is explicitly
   unsupported. The plan documents that boundary rather than claiming coverage.
 
-## Tolerances (Exception Triggers)
+## Tolerances (exception triggers)
 
 - Scope: more than 12 non-ExecPlan files or 900 net changed lines outside
   ExecPlan files.
@@ -131,8 +131,8 @@ implementation pull request.
   - The first bounded runs exceeded 64 branches in the three takeover
     scenarios. Consolidating shared harness state behind one `Arc` and making
     the takeover scripts role-agnostic (two threads, one gate) brought every
-    model inside the shared bounds. `make test-loom` passes: 21 Loom tests,
-    including 8 shutdown cases across 6 test functions. The registration and
+    model inside the shared bounds. `make test-loom` passes: 22 Loom tests,
+    including ten shutdown cases across 7 test functions. The registration and
     takeover cases each share one `#[rstest]` function.
 - [x] (2026-12-05) M3: record mutation evidence, update developer documentation
   and Rustdoc, and run the full validation set.
@@ -146,7 +146,7 @@ implementation pull request.
     passed every job, including `Run Loom model tests (unprivileged)`.
   - Pull request #470 carries the change and the evidence above.
 
-## Surprises & Discoveries
+## Surprises & discoveries
 
 - Observation: the existing model's `Registering` branch drops the lock and
   calls `thread::yield_now()`, so it is a polling loop, not a
@@ -162,7 +162,7 @@ implementation pull request.
   `callback_installed` across rollback and reset, and native tests assert one
   installation across retry and unwind.
 
-## Decision Log
+## Decision log
 
 - Decision: make `RegistrationSync` generic over the guarded value with a
   generic associated guard type, and implement concrete std and Loom adapters.
@@ -188,9 +188,9 @@ implementation pull request.
   the 400-line limit, and the coordinator tests form a coherent unit.
   Date/Author: 2026-12-05 / Claude
 - Decision: record an explicit scope exception for the line-count tolerance.
-  The final change is 11 non-ExecPlan files and 1,635 net lines measured from
+  The final change is 11 non-ExecPlan files and 1,643 net lines measured from
   the merge base `57bea44`, mainly the coordinator (352 lines), its native
-  tests (371), the Loom harness (390), scenarios (375) and assertion helpers
+  tests (366), the Loom harness (390), scenarios (388) and assertion helpers
   (174). The initial 900-line estimate was too small for the approved coding
   plan, but no feature beyond that plan was added; splitting the coordinator,
   its native tests or the Loom harness would break the verified correspondence
@@ -199,7 +199,7 @@ implementation pull request.
   branch does not touch `.github/workflows/ci.yml`. Date/Author: 2026-12-05 /
   Claude
 
-## Outcomes & Retrospective
+## Outcomes & retrospective
 
 Delivered in pull request
 [#470](https://github.com/leynos/pg-embed-setup-unpriv/pull/470). Production
@@ -213,7 +213,7 @@ Validation evidence:
 
 - `make all` passed: formatting, Markdown lint and spelling, Clippy, Whitaker,
   native and script tests, and workflow contracts.
-- `make test-loom` passed 21 Loom tests, including the nine shutdown cases
+- `make test-loom` passed 22 Loom tests, including the ten shutdown cases
   within the shared bounds.
 - Hosted CI run
   [47566080124](https://github.com/leynos/pg-embed-setup-unpriv/actions/runs/47566080124)
@@ -243,7 +243,7 @@ preserved unchanged. There is no separate technical design or ADR for this
 narrow coverage repair; the issue body and the user-supplied coding plan are
 the design of record.
 
-## Context and Orientation
+## Context and orientation
 
 `src/cluster/shutdown_hook/mod.rs` owns the process-exit hook. It exposes
 `register_shutdown_hook`, called by `ClusterHandle::register_shutdown_on_exit`
@@ -270,7 +270,7 @@ registration) and `src/cluster/shutdown_hook/exit_hook_tests.rs` (callback
 work). Both are gated on `cluster-unit-tests` or `unix` as noted in their
 module attributes.
 
-## Plan of Work
+## Plan of work
 
 M1: Extract the coordinator.
 
@@ -314,7 +314,8 @@ successes. Every scenario joins every thread and never spins.
 Scenarios: concurrent pair; waiter observes success; waiter rechecks after an
 early notification while the slot is still `Registering`; waiter takes over
 after preflight, callback or failsafe failure; retry after rollback; unwind
-releases the reservation; callback snapshot never sees partial registration.
+releases the reservation; callback snapshot never sees partial registration; a
+snapshot taken while the slot lock is held reports `Busy`.
 
 M3: Prove sensitivity and document.
 
@@ -326,7 +327,7 @@ effects and unsupported exit scenarios, and correct the shared-bounds location
 to `src/loom_model.rs`. Update Rustdoc for `register_shutdown_hook` and
 `register_shutdown_on_exit`.
 
-## Concrete Steps
+## Concrete steps
 
 From the repository root:
 
@@ -340,7 +341,7 @@ experiments, edit `src/cluster/shutdown_hook/coordinator.rs`, run
 `make test-loom`, capture the failing model name and failure form, then restore
 the file with `git checkout -- src/cluster/shutdown_hook/coordinator.rs`.
 
-## Validation and Acceptance
+## Validation and acceptance
 
 - `make test` passes, including the native shutdown, cleanup and subprocess
   lifecycle tests.
@@ -351,7 +352,7 @@ the file with `git checkout -- src/cluster/shutdown_hook/coordinator.rs`.
   `make spelling` pass.
 - A CI run of `Run Loom model tests (unprivileged)` succeeds.
 
-## Idempotence and Recovery
+## Idempotence and recovery
 
 Every step is re-runnable. If a Loom scenario exceeds the bounds, reduce the
 scenario (fewer scripted steps or one fewer gate) rather than raising bounds.
@@ -359,7 +360,7 @@ If a mutation survives, strengthen the scenario and rerun; do not record a
 survivor as detected. Restore mutation patches with `git checkout --` before
 committing.
 
-## Artefacts and Notes
+## Artefacts and notes
 
 - Branch:
   `issue-233-loom-exercise-production-shutdown-registration-waiter-notification-and-failure-rollback`
@@ -407,7 +408,7 @@ gated sample observes the pre-publication window and the second sample races
 with publication. The ungated pair also detects M1 because Loom explores the
 schedule where the losing caller parks on the condition variable before commit.
 
-## Interfaces and Dependencies
+## Interfaces and dependencies
 
 `src/cluster/shutdown_hook/coordinator.rs` exports crate-private
 `RegistrationSync`, `StdRegistrationSync`, `RegistrationEffects`,

@@ -46,7 +46,7 @@ use harness::{
 use loom::{sync::Arc, thread};
 use rstest::rstest;
 
-use super::coordinator::{self, RegisterOutcome, SnapshotState};
+use super::coordinator::{self, RegisterOutcome, RegistrationSync, SnapshotState};
 use crate::loom_model::run_loom_model;
 
 /// Payload carried by the caller on the model's main thread.
@@ -371,5 +371,18 @@ fn shutdown_hook_callback_snapshot_never_sees_partial_registration() {
                 panic!("registration should be published after the registrant joins");
             }
         }
+    });
+}
+
+#[test]
+#[ignore = "requires Loom model checking"]
+fn shutdown_hook_snapshot_is_busy_while_the_slot_lock_is_held() {
+    run_loom_model(|| {
+        let model = Model::new();
+        let guard = model.sync.lock();
+        let snapshot = coordinator::snapshot(&*model.sync, |value, installed| (*value, installed));
+
+        assert!(matches!(&snapshot.state, SnapshotState::Busy));
+        drop(guard);
     });
 }
