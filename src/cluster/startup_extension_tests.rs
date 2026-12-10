@@ -7,22 +7,20 @@ use color_eyre::eyre::{Result, ensure, eyre};
 use rstest::rstest;
 use serial_test::serial;
 
-use super::*;
-use crate::cluster::extension_hook::populate_cache_on_miss;
-
-#[path = "startup_extension_fixtures.rs"]
-mod fixtures;
-
 #[cfg(unix)]
-use fixtures::manifest_observing_the_lock;
-use fixtures::{
-    PROBE_FILES,
-    failing_bootstrap,
-    lifecycle_case,
-    lock_is_free,
-    ordering_bootstrap,
-    seed_cache_hit,
+use super::extension_fixtures::manifest_observing_the_lock;
+use super::{
+    extension_fixtures::{
+        PROBE_FILES,
+        failing_bootstrap,
+        lifecycle_case,
+        lock_is_free,
+        ordering_bootstrap,
+        seed_cache_hit,
+    },
+    *,
 };
+use crate::cluster::extension_hook::populate_cache_on_miss;
 
 fn assert_installed_between_setup_and_start(
     operations: &Mutex<Vec<String>>,

@@ -38,3 +38,11 @@ Feature: Extension archive installation
     When the declared extensions are installed
     Then the install fails with kind ExtensionArchiveInvalid
     And the scratch tree is untouched
+
+  Scenario: Extension metrics report the cache, download and file outcomes
+    Given a scratch PostgreSQL tree and a manifest describing a fixture archive
+    And a metrics recorder is installed
+    When the declared extensions are installed
+    Then the install metrics report a cache miss, a completed download and written files
+    When the declared extensions are installed again
+    Then the reinstall metrics report a cache hit, reused files and no download

@@ -4,7 +4,7 @@
 //! The recorder is process-wide, so every test here carries
 //! `#[serial(metrics_recorder)]`: two installing concurrently would collect
 //! each other's counts. That is the same structural reason the crate
-//! serialises its worker-operation hook.
+//! serializes its worker-operation hook.
 
 use std::sync::{Arc, Mutex, PoisonError};
 

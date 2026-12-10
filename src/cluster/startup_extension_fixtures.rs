@@ -26,6 +26,14 @@ pub(super) struct OrderingHook {
 }
 
 pub(super) fn ordering_hook(install_root: &Utf8Path) -> Result<OrderingHook> {
+    hook_recording_start(install_root, |_| Ok(()))
+}
+
+/// Builds an ordering hook, running `on_setup` after the tree is created.
+fn hook_recording_start<F>(install_root: &Utf8Path, on_setup: F) -> Result<OrderingHook>
+where
+    F: Fn(&Utf8Path) -> Result<()> + Send + Sync + 'static,
+{
     let operations = Arc::new(Mutex::new(Vec::new()));
     let recorded = Arc::clone(&operations);
     let versioned = install_root.join(TEST_POSTGRES_VERSION);
@@ -36,6 +44,7 @@ pub(super) fn ordering_hook(install_root: &Utf8Path) -> Result<OrderingHook> {
                     fs::create_dir_all(versioned.join(sub).as_std_path())
                         .map_err(|err| eyre!("create {sub}: {err}"))?;
                 }
+                on_setup(&versioned)?;
                 "setup".to_owned()
             }
             crate::cluster::WorkerOperation::Start => {
@@ -55,6 +64,15 @@ pub(super) fn ordering_hook(install_root: &Utf8Path) -> Result<OrderingHook> {
     Ok(OrderingHook {
         operations,
         _hook_guard: hook_guard,
+    })
+}
+
+/// A hook whose Setup stages a `bin/postgres` the runtime preflight rejects.
+#[cfg(target_os = "linux")]
+fn preflight_failing_hook(install_root: &Utf8Path) -> Result<OrderingHook> {
+    hook_recording_start(install_root, |versioned| {
+        fs::write(versioned.join("bin/postgres").as_std_path(), b"not an ELF")
+            .map_err(|err| eyre!("write fake postgres: {err}"))
     })
 }
 /// Writes a probe archive into an extension cache plus a manifest, and returns
@@ -116,6 +134,13 @@ pub(super) fn extension_bootstrap(
     paths: &RootSetupPaths,
     build: fn(&Utf8Path) -> Result<crate::extensions::ExtensionRequest>,
 ) -> Result<TestBootstrapSettings> {
+    let mut bootstrap = root_bootstrap(paths)?;
+    bootstrap.extensions = Some(build(&paths.install_dir)?);
+    Ok(bootstrap)
+}
+
+/// A configured root bootstrap with no extension request yet.
+fn root_bootstrap(paths: &RootSetupPaths) -> Result<TestBootstrapSettings> {
     let mut bootstrap = dummy_settings(ExecutionPrivileges::Root);
     configure_root_bootstrap(
         &mut bootstrap,
@@ -123,7 +148,6 @@ pub(super) fn extension_bootstrap(
         &paths.data_dir,
         &paths.scoped_cache_home,
     )?;
-    bootstrap.extensions = Some(build(&paths.install_dir)?);
     Ok(bootstrap)
 }
 
@@ -150,6 +174,15 @@ pub(super) fn lifecycle_case(
     build: fn(&RootSetupPaths) -> Result<TestBootstrapSettings>,
 ) -> Result<LifecycleCase> {
     let hook = ordering_hook(&paths.install_dir)?;
+    lifecycle_case_with(paths, hook, build)
+}
+
+/// Stages a case around an already-built hook.
+fn lifecycle_case_with(
+    paths: &RootSetupPaths,
+    hook: OrderingHook,
+    build: fn(&RootSetupPaths) -> Result<TestBootstrapSettings>,
+) -> Result<LifecycleCase> {
     let bootstrap = build(paths)?;
     let env_vars = bootstrap.environment.to_env();
     let cache_config = BinaryCacheConfig::with_dir(paths.cache_dir.clone());
@@ -162,6 +195,18 @@ pub(super) fn lifecycle_case(
         runtime,
     })
 }
+
+/// Like [`lifecycle_case`], with a hook whose Setup stages a `postgres` the
+/// runtime preflight refuses.
+#[cfg(target_os = "linux")]
+pub(super) fn preflight_failing_case(
+    paths: &RootSetupPaths,
+    build: fn(&RootSetupPaths) -> Result<TestBootstrapSettings>,
+) -> Result<LifecycleCase> {
+    let hook = preflight_failing_hook(&paths.install_dir)?;
+    lifecycle_case_with(paths, hook, build)
+}
+
 /// A request whose manifest cannot be parsed.
 ///
 /// The hook fails at the first step, before it touches the cache or the
@@ -183,6 +228,11 @@ pub(super) fn failing_request(base: &Utf8Path) -> Result<crate::extensions::Exte
 /// The same bootstrap as [`ordering_bootstrap`], with a request that fails.
 pub(super) fn failing_bootstrap(paths: &RootSetupPaths) -> Result<TestBootstrapSettings> {
     extension_bootstrap(paths, failing_request)
+}
+
+/// A root bootstrap that declares no extensions, leaving the hook inert.
+pub(super) fn no_extension_bootstrap(paths: &RootSetupPaths) -> Result<TestBootstrapSettings> {
+    root_bootstrap(paths)
 }
 
 /// Whether another handle can take the setup lock in `install_root`.

@@ -18,12 +18,14 @@ use super::{
     Sha256Hex,
     digest::HashingWriter,
     extension_error,
-    http::{http_get, millis, redact_url},
+    http::{http_get_with_outcome, millis, redact_url},
     manifest::ManifestArtifact,
+    metrics,
 };
 use crate::{
     cache::CacheLock,
     error::{BootstrapError, BootstrapErrorKind, BootstrapResult},
+    observability::{ExtensionDownloadOutcomeMetric, ExtensionDownloadTargetMetric},
 };
 
 /// An archive on local disk whose digest has been verified.
@@ -35,6 +37,12 @@ pub(super) struct AcquiredArchive {
     pub(super) origin: ArchiveOrigin,
 }
 
+/// The outcome of one bounded GET, carried out of the cache lock.
+struct DownloadParts {
+    outcome: ExtensionDownloadOutcomeMetric,
+    attempts: u32,
+}
+
 /// Returns a verified local copy of `artifact`, downloading it when needed.
 pub(super) fn acquire(
     cache_dir: &Utf8Path,
@@ -43,24 +51,50 @@ pub(super) fn acquire(
     let entry_dir = cache_dir.join(artifact.sha256.as_str());
     std::fs::create_dir_all(&entry_dir)
         .map_err(|err| unavailable(eyre!("cannot create extension cache {entry_dir}: {err}")))?;
-    let _lock = CacheLock::acquire_exclusive(cache_dir, artifact.sha256.as_str())
-        .map_err(|err| unavailable(eyre!("cannot lock extension cache {cache_dir}: {err}")))?;
-    let path = entry_dir.join(&artifact.file);
-    let state = cached_state(&path, &artifact.sha256);
-    let reusable = matches!(state, CachedState::Valid);
-    log_cache_state(state, &path);
-    if reusable {
-        return Ok(AcquiredArchive {
-            path,
-            origin: ArchiveOrigin::Cached,
-        });
+    // Both metrics are captured under the lock but delivered after the guard
+    // drops: a recorder that re-enters acquisition must not wait for a cache
+    // lock its own thread still holds.
+    let (cache_label, download_parts, result) = {
+        let _lock = CacheLock::acquire_exclusive(cache_dir, artifact.sha256.as_str())
+            .map_err(|err| unavailable(eyre!("cannot lock extension cache {cache_dir}: {err}")))?;
+        let path = entry_dir.join(&artifact.file);
+        let state = cached_state(&path, &artifact.sha256);
+        let cache_label = metrics::cache_state_label(&state);
+        let reusable = matches!(state, CachedState::Valid);
+        log_cache_state(&state, &path);
+        if reusable {
+            (
+                cache_label,
+                None,
+                Ok(AcquiredArchive {
+                    path: path.clone(),
+                    origin: ArchiveOrigin::Cached,
+                }),
+            )
+        } else {
+            let (result, download_parts) = clear_unusable_entry(&path).map_or_else(
+                |err| (Err(err), None),
+                |()| {
+                    let (downloaded, parts) = download(artifact, &entry_dir, &path);
+                    let acquired = downloaded.map(|()| AcquiredArchive {
+                        path: path.clone(),
+                        origin: ArchiveOrigin::Downloaded,
+                    });
+                    (acquired, parts)
+                },
+            );
+            (cache_label, download_parts, result)
+        }
+    };
+    metrics::record_cache_label(cache_label);
+    if let Some(parts) = download_parts {
+        metrics::record_download(
+            parts.outcome,
+            ExtensionDownloadTargetMetric::Archive,
+            parts.attempts,
+        );
     }
-    clear_unusable_entry(&path)?;
-    download(artifact, &entry_dir, &path)?;
-    Ok(AcquiredArchive {
-        path,
-        origin: ArchiveOrigin::Downloaded,
-    })
+    result
 }
 
 /// Removes whatever occupies the entry path so a download can replace it.
@@ -151,12 +185,12 @@ pub(super) fn cached_state(path: &Utf8Path, expected: &Sha256Hex) -> CachedState
 }
 
 /// Emits the cache hit, miss, corrupt or unreadable event for `path`.
-fn log_cache_state(state: CachedState, path: &Utf8Path) {
+fn log_cache_state(state: &CachedState, path: &Utf8Path) {
     match state {
         CachedState::Valid => log_cache_hit(path),
         CachedState::Missing => log_cache_miss(path),
         CachedState::Corrupt => log_cache_corrupt(path),
-        CachedState::Unreadable(error) => log_cache_unreadable(path, &error),
+        CachedState::Unreadable(error) => log_cache_unreadable(path, error),
     }
 }
 
@@ -195,42 +229,50 @@ fn download(
     artifact: &ManifestArtifact,
     entry_dir: &Utf8Path,
     path: &Utf8Path,
-) -> BootstrapResult<()> {
-    let started = Instant::now();
-    let temp = tempfile::NamedTempFile::new_in(entry_dir)
-        .map_err(|err| unavailable(eyre!("cannot create temporary file in {entry_dir}: {err}")))?;
-    let mut writer = HashingWriter::new(temp);
-    http_get(&artifact.url, artifact.size, &mut writer).map_err(|err| {
-        unavailable(eyre!(
-            "cannot download {}: {err}",
-            redact_url(&artifact.url)
-        ))
-    })?;
-    let (downloaded, actual, written) = writer.finish();
-    if written != artifact.size || actual != artifact.sha256 {
-        drop(downloaded);
-        return Err(extension_error(
-            BootstrapErrorKind::ExtensionArchiveDigestMismatch,
-            eyre!(
-                "{} downloaded {written} bytes hashing to {actual}; the manifest records {} bytes \
-                 hashing to {}",
-                redact_url(&artifact.url),
-                artifact.size,
-                artifact.sha256
-            ),
-        ));
-    }
-    downloaded
-        .persist(path)
-        .map_err(|err| unavailable(eyre!("cannot move downloaded archive into {path}: {err}")))?;
-    info!(
-        target: LOG_TARGET,
-        url = %redact_url(&artifact.url),
-        bytes = written,
-        elapsed_ms = millis(started.elapsed()),
-        "downloaded extension archive"
-    );
-    Ok(())
+) -> (BootstrapResult<()>, Option<DownloadParts>) {
+    let mut parts = None;
+    let result: BootstrapResult<()> = (|| {
+        let started = Instant::now();
+        let temp = tempfile::NamedTempFile::new_in(entry_dir).map_err(|err| {
+            unavailable(eyre!("cannot create temporary file in {entry_dir}: {err}"))
+        })?;
+        let mut writer = HashingWriter::new(temp);
+        let (result, outcome, attempts) =
+            http_get_with_outcome(&artifact.url, artifact.size, &mut writer);
+        parts = Some(DownloadParts { outcome, attempts });
+        result.map_err(|err| {
+            unavailable(eyre!(
+                "cannot download {}: {err}",
+                redact_url(&artifact.url)
+            ))
+        })?;
+        let (downloaded, actual, written) = writer.finish();
+        if written != artifact.size || actual != artifact.sha256 {
+            drop(downloaded);
+            return Err(extension_error(
+                BootstrapErrorKind::ExtensionArchiveDigestMismatch,
+                eyre!(
+                    "{} downloaded {written} bytes hashing to {actual}; the manifest records {} \
+                     bytes hashing to {}",
+                    redact_url(&artifact.url),
+                    artifact.size,
+                    artifact.sha256
+                ),
+            ));
+        }
+        downloaded.persist(path).map_err(|err| {
+            unavailable(eyre!("cannot move downloaded archive into {path}: {err}"))
+        })?;
+        info!(
+            target: LOG_TARGET,
+            url = %redact_url(&artifact.url),
+            bytes = written,
+            elapsed_ms = millis(started.elapsed()),
+            "downloaded extension archive"
+        );
+        Ok(())
+    })();
+    (result, parts)
 }
 
 /// Wraps a report as `ExtensionArchiveUnavailable`.

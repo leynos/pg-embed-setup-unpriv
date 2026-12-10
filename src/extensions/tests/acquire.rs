@@ -1,18 +1,22 @@
 //! Tests for archive acquisition: cache reuse, downloads, retries and URL policy.
 
 use camino::Utf8PathBuf;
-use color_eyre::eyre::Result;
+use color_eyre::eyre::{Result, ensure};
 use rstest::rstest;
+use serial_test::serial;
 
-use super::fixture::{
-    CannedResponse,
-    artifact_for,
-    fixture_archive,
-    serve_once,
-    serve_sequence,
-    temp_root,
-    unreachable_url,
-    write_file,
+use super::{
+    fixture::{
+        CannedResponse,
+        artifact_for,
+        fixture_archive,
+        serve_once,
+        serve_sequence,
+        temp_root,
+        unreachable_url,
+        write_file,
+    },
+    metrics_capture::{MetricsCapture, cache_states, download_metrics, metrics_capture},
 };
 use crate::{
     error::BootstrapErrorKind,
@@ -22,17 +26,18 @@ use crate::{
         Sha256Hex,
         archive::{CachedState, acquire, cached_state},
     },
+    observability::ExtensionCacheStateMetric,
 };
 
 /// A cache directory plus an artefact pointing at `url`.
-struct CacheCase {
+pub(super) struct CacheCase {
     _temp: tempfile::TempDir,
-    cache: Utf8PathBuf,
-    bytes: Vec<u8>,
-    artifact: ManifestArtifact,
+    pub(super) cache: Utf8PathBuf,
+    pub(super) bytes: Vec<u8>,
+    pub(super) artifact: ManifestArtifact,
 }
 
-fn cache_case(url: &str) -> Result<CacheCase> {
+pub(super) fn cache_case(url: &str) -> Result<CacheCase> {
     let (temp, root) = temp_root()?;
     let bytes = fixture_archive()?;
     let artifact = artifact_for(&bytes, "fixture.tar.gz", url);
@@ -73,7 +78,7 @@ fn acquire_uses_cache_or_redownloads(
     let url = if serve {
         serve_once(bytes.clone()).expect("server")
     } else {
-        unreachable_url().expect("port")
+        unreachable_url()
     };
     let case = cache_case(&url).expect("fixture");
     let seed: &[u8] = if seed_real_bytes {
@@ -112,7 +117,7 @@ fn acquire_rejects_digest_mismatch() {
 /// A download failure with no cached copy is `ExtensionArchiveUnavailable`.
 #[test]
 fn acquire_reports_unreachable_download() {
-    let case = cache_case(&unreachable_url().expect("port")).expect("fixture");
+    let case = cache_case(&unreachable_url()).expect("fixture");
     let err = acquire(&case.cache, &case.artifact).expect_err("unreachable");
     assert_eq!(err.kind(), BootstrapErrorKind::ExtensionArchiveUnavailable);
 }
@@ -223,27 +228,7 @@ fn acquire_replaces_an_unusable_entry(#[case] as_directory: bool) {
 fn cache_entry_states_are_distinct(#[case] kind: EntryKind) {
     let case = cache_case("https://example.invalid/fixture.tar.gz").expect("fixture");
     let path = case.entry_path();
-    match kind {
-        EntryKind::Absent => {}
-        EntryKind::ExpectedBytes => {
-            case.seed(&case.bytes).expect("seed");
-        }
-        EntryKind::WrongBytes => {
-            case.seed(b"corrupt").expect("seed");
-        }
-        EntryKind::Directory => {
-            std::fs::create_dir_all(&path).expect("directory in place of an entry");
-        }
-        #[cfg(unix)]
-        EntryKind::SymlinkToExpectedBytes => {
-            let target = case.entry_path().with_extension("target");
-            if let Some(parent) = target.parent() {
-                std::fs::create_dir_all(parent).expect("cache directory");
-            }
-            std::fs::write(&target, &case.bytes).expect("link target holds the archive");
-            symlink_to(&target, &path).expect("symlink in place of an entry");
-        }
-    }
+    seed_entry(&case, kind).expect("seed");
     let state = cached_state(&path, &case.artifact.sha256);
     match (kind, &state) {
         (EntryKind::Absent, CachedState::Missing)
@@ -275,6 +260,71 @@ enum EntryKind {
     /// the cache directory.
     #[cfg(unix)]
     SymlinkToExpectedBytes,
+}
+
+/// Places the occupant `kind` describes at the cache entry path.
+fn seed_entry(case: &CacheCase, kind: EntryKind) -> Result<()> {
+    match kind {
+        EntryKind::Absent => {}
+        EntryKind::ExpectedBytes => {
+            case.seed(&case.bytes)?;
+        }
+        EntryKind::WrongBytes => {
+            case.seed(b"corrupt")?;
+        }
+        EntryKind::Directory => {
+            std::fs::create_dir_all(case.entry_path())?;
+        }
+        #[cfg(unix)]
+        EntryKind::SymlinkToExpectedBytes => {
+            let target = case.entry_path().with_extension("target");
+            if let Some(parent) = target.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            std::fs::write(&target, &case.bytes)?;
+            symlink_to(&target, &case.entry_path())?;
+        }
+    }
+    Ok(())
+}
+
+/// Every cache-entry state is recorded once on acquisition.
+///
+/// A valid entry is the only one that suppresses the download count; the other
+/// three are replaced by a download, which records its own `Completed` outcome.
+#[rstest]
+#[serial(metrics_recorder)]
+#[case::missing(EntryKind::Absent, ExtensionCacheStateMetric::Missing)]
+#[case::valid(EntryKind::ExpectedBytes, ExtensionCacheStateMetric::Valid)]
+#[case::corrupt(EntryKind::WrongBytes, ExtensionCacheStateMetric::Corrupt)]
+#[case::unreadable(EntryKind::Directory, ExtensionCacheStateMetric::Unreadable)]
+fn acquisition_records_one_cache_state(
+    #[from(metrics_capture)] capture: MetricsCapture,
+    #[case] kind: EntryKind,
+    #[case] expected: ExtensionCacheStateMetric,
+) -> Result<()> {
+    let mut case = cache_case(&unreachable_url())?;
+    if !matches!(kind, EntryKind::ExpectedBytes) {
+        case.artifact.url = serve_once(case.bytes.clone())?;
+    }
+    seed_entry(&case, kind)?;
+    let acquired = acquire(&case.cache, &case.artifact)?;
+    let metrics = capture.drain();
+    ensure!(
+        cache_states(&metrics) == vec![expected],
+        "expected {expected:?}, got {metrics:?}"
+    );
+    if matches!(kind, EntryKind::ExpectedBytes) {
+        ensure!(acquired.origin == ArchiveOrigin::Cached, "{metrics:?}");
+        ensure!(
+            download_metrics(&metrics).is_empty(),
+            "a valid cache hit downloads nothing: {metrics:?}"
+        );
+    } else {
+        ensure!(acquired.origin == ArchiveOrigin::Downloaded, "{metrics:?}");
+        ensure!(download_metrics(&metrics).len() == 1, "{metrics:?}");
+    }
+    Ok(())
 }
 
 /// Creates a symlink at `link` pointing at `target`.
@@ -323,7 +373,7 @@ fn redact_url_keeps_no_secret(#[case] raw: &str, #[case] expected: &str) {
 /// through a URL carrying a credential and inspects the error.
 #[rstest]
 fn a_failed_download_reports_no_credential() {
-    let unreachable = unreachable_url().expect("port");
+    let unreachable = unreachable_url();
     let with_secret = format!("{unreachable}?X-Amz-Signature=s3cr3t");
     let case = cache_case(&with_secret).expect("fixture");
     let err = acquire(&case.cache, &case.artifact).expect_err("unreachable");

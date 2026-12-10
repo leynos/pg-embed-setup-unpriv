@@ -1227,6 +1227,16 @@ impl MetricsRecorder for Forwarding {
             // `outcome` is an enum, so it is safe to use as a label directly.
             Metric::PasswordReuse(outcome) => println!("password_reuse {outcome:?}"),
             Metric::OrphanWatcher(outcome) => println!("orphan_watcher {outcome:?}"),
+            Metric::ExtensionHook(outcome) => println!("extension_hook {outcome:?}"),
+            Metric::ExtensionCache(state) => println!("extension_cache {state:?}"),
+            Metric::ExtensionDownload(download) => println!(
+                "extension_download target={:?} outcome={:?} attempts={}",
+                download.target(),
+                download.outcome(),
+                download.attempts()
+            ),
+            Metric::ExtensionArchive(outcome) => println!("extension_archive {outcome:?}"),
+            Metric::ExtensionFile(outcome) => println!("extension_file {outcome:?}"),
             _ => {}
         }
     }
@@ -1242,6 +1252,19 @@ branches, and `ProbeFailed`, `MissingFile`, `UnreadableFile` and `EmptyFile`
 for the failures. `ProbeFailed` and `UnreadableFile` stay distinct even though
 both return `ClusterPasswordUnreadable`. With no recorder installed, recording
 costs a branch and a return.
+
+A bootstrap that installs prebuilt extensions records five further counts: the
+hook's terminal outcome, each cache-entry state, each bounded download with its
+target and attempt count, each archive-validation outcome, and each file's
+written-or-reused outcome. The labels are closed enums for the same reason, so
+`ExtensionDownloadMetric` exposes `outcome()`, `target()` and `attempts()`
+rather than free-form fields. For an archive, the cache and download counts are
+captured under the per-digest cache lock and delivered after it is released, so
+they can arrive after the cache cleanup attempt and, if reached, the download
+and any size and digest checks. That ordering prevents a consumer's recorder
+from deadlocking if it re-enters acquisition for the same key. See
+[Prebuilt extensions](#prebuilt-extensions) and
+[`docs/extensions.md`](extensions.md#metrics) for the boundaries.
 
 ### Orphan-watcher counts (Linux)
 
@@ -1385,10 +1408,13 @@ assert!("Vector".parse::<ExtensionName>().is_err());
 
 `CREATE EXTENSION vector` then works in any database of the cluster, and
 `ClusterHandle::installed_extensions()` reports what was installed. The hook
-matches the running PostgreSQL major and the compile target and fails closed
-when no verified archive exists; it never builds from source. See
-[`docs/extensions.md`](extensions.md) for the manifest schema, the archive
-rules and the failure modes.
+also records cache, download, validation and file counts, plus one terminal
+outcome per configured run; [`docs/extensions.md`](extensions.md#metrics) lists
+the boundaries. The hook matches the running PostgreSQL major **and minor** and
+the compile target, so an archive built for 17.10 does not match a 17.11
+server; it fails closed when no verified archive exists and never builds from
+source. See [`docs/extensions.md`](extensions.md) for the manifest schema, the
+archive rules and the failure modes.
 
 ## Privilege detection and idempotence
 

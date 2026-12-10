@@ -16,6 +16,18 @@
 
 use std::sync::{Arc, PoisonError, RwLock};
 
+mod extension;
+
+pub use self::extension::{
+    ExtensionArchiveOutcomeMetric,
+    ExtensionCacheStateMetric,
+    ExtensionDownloadMetric,
+    ExtensionDownloadOutcomeMetric,
+    ExtensionDownloadTargetMetric,
+    ExtensionFileOutcomeMetric,
+    ExtensionHookOutcomeMetric,
+};
+
 /// Target used by observability spans and logs.
 pub(crate) const LOG_TARGET: &str = "pg_embed::observability";
 
@@ -85,6 +97,20 @@ pub enum Metric {
     /// One request for an orphan watcher on Linux, recorded once per decision
     /// and once more when a watcher is released.
     OrphanWatcher(OrphanWatcherOutcomeMetric),
+    /// The terminal outcome of one extension hook run that had extensions
+    /// declared. A hook with nothing declared records nothing.
+    ExtensionHook(ExtensionHookOutcomeMetric),
+    /// The state of one extension archive cache entry, recorded once per
+    /// acquisition.
+    ExtensionCache(ExtensionCacheStateMetric),
+    /// One bounded HTTP GET for an extension manifest or archive, with its
+    /// retry count.
+    ExtensionDownload(ExtensionDownloadMetric),
+    /// The validation outcome of one extension archive, recorded once before
+    /// its files are written.
+    ExtensionArchive(ExtensionArchiveOutcomeMetric),
+    /// What installing one extension file did, recorded once per file.
+    ExtensionFile(ExtensionFileOutcomeMetric),
 }
 
 /// Receives each [`Metric`] the crate records.
@@ -200,5 +226,5 @@ pub(crate) fn record(metric: Metric) {
 }
 
 #[cfg(test)]
-#[path = "observability_tests.rs"]
+#[path = "../observability_tests.rs"]
 mod tests;

@@ -5,7 +5,7 @@
 //! and the cache logic is not interleaved with the client.
 
 use std::{
-    io::{self, Read},
+    io::{self, Read, Write},
     time::{Duration, Instant},
 };
 
@@ -13,7 +13,8 @@ use color_eyre::eyre::{Report, eyre};
 use reqwest::{StatusCode, Url, redirect};
 use tracing::{debug, warn};
 
-use super::LOG_TARGET;
+use super::{LOG_TARGET, metrics};
+use crate::observability::{ExtensionDownloadOutcomeMetric, ExtensionDownloadTargetMetric};
 
 /// Overall timeout for one HTTP request.
 const HTTP_TIMEOUT: Duration = Duration::from_mins(2);
@@ -113,7 +114,7 @@ fn build_client() -> Result<reqwest::blocking::Client, Report> {
 }
 
 /// Performs a bounded GET against a permitted URL, streaming the body into
-/// `writer`.
+/// `writer`, and records one extension download metric.
 ///
 /// Permitted means what [`is_permitted`] means: `https://` anywhere, and
 /// `http://` only to a loopback address. The wording matters because the
@@ -123,30 +124,142 @@ fn build_client() -> Result<reqwest::blocking::Client, Report> {
 ///
 /// Reads at most `cap + 1` bytes so a caller can detect an oversized body by
 /// comparing what it received against `cap`. Connection failures and 5xx
-/// responses are retried with backoff; 4xx responses are not.
-pub(super) fn http_get(url: &str, cap: u64, writer: &mut dyn io::Write) -> Result<u64, Report> {
+/// responses are retried with backoff; 4xx responses are not. `target` names
+/// which extension document the GET fetches, for the recorded metric.
+pub(super) fn http_get(
+    url: &str,
+    target: ExtensionDownloadTargetMetric,
+    cap: u64,
+    writer: &mut dyn io::Write,
+) -> Result<u64, Report> {
+    let (result, outcome, attempts) = http_get_with_outcome(url, cap, writer);
+    metrics::record_download(outcome, target, attempts);
+    result
+}
+
+/// Performs the GET and reports how it ended, without recording.
+///
+/// For a caller that holds a lock across the request: it can carry the
+/// outcome out of the locked scope and record it once the guard has dropped,
+/// so a recorder that re-enters the same operation cannot deadlock.
+pub(super) fn http_get_with_outcome(
+    url: &str,
+    cap: u64,
+    writer: &mut dyn io::Write,
+) -> (Result<u64, Report>, ExtensionDownloadOutcomeMetric, u32) {
     // Parsed once here and threaded onwards, so the retry loop and the request
     // work with a validated URL rather than re-parsing a string each time.
     let Some(parsed) = Url::parse(url).ok().filter(is_permitted) else {
-        return Err(eyre!(
+        let refusal = eyre!(
             "{} is not an https:// URL (loopback http is the only exception)",
             redact_url(url)
-        ));
+        );
+        return (Err(refusal), ExtensionDownloadOutcomeMetric::NotSent, 0);
     };
-    let client = build_client()?;
+    let client = match build_client() {
+        Ok(client) => client,
+        Err(err) => return (Err(err), ExtensionDownloadOutcomeMetric::NotSent, 0),
+    };
     let started = Instant::now();
-    let (response, attempts) = fetch_with_retry(&client, &parsed)?;
-    let received = io::copy(&mut response.take(cap + 1), writer)
-        .map_err(|err| eyre!("body read failed: {err}"))?;
-    debug!(
-        target: LOG_TARGET,
-        url = %redact_url(url),
-        bytes = received,
-        attempts,
-        elapsed_ms = millis(started.elapsed()),
-        "http get complete"
-    );
-    Ok(received)
+    let (response, attempts) = match fetch_with_retry(&client, &parsed) {
+        Ok(found) => found,
+        Err(failure) => {
+            let outcome = match failure.class {
+                FailureClass::Permanent => ExtensionDownloadOutcomeMetric::PermanentFailure,
+                FailureClass::RetriesExhausted => ExtensionDownloadOutcomeMetric::RetriesExhausted,
+            };
+            return (Err(failure.report), outcome, failure.attempts);
+        }
+    };
+    let mut reader = response.take(cap.saturating_add(1));
+    let mut copy_writer = ProbeWriter {
+        inner: writer,
+        failed: false,
+    };
+    match io::copy(&mut reader, &mut copy_writer) {
+        Ok(received) => {
+            debug!(
+                target: LOG_TARGET,
+                url = %redact_url(url),
+                bytes = received,
+                attempts,
+                elapsed_ms = millis(started.elapsed()),
+                "http get complete"
+            );
+            (
+                Ok(received),
+                ExtensionDownloadOutcomeMetric::Completed,
+                attempts,
+            )
+        }
+        Err(err) if copy_writer.failed => (
+            // The message stays as it was before the metric existed; the
+            // label, not the text, distinguishes the side.
+            Err(eyre!("body read failed: {err}")),
+            ExtensionDownloadOutcomeMetric::BodyWriteFailed,
+            attempts,
+        ),
+        Err(err) => (
+            Err(eyre!("body read failed: {err}")),
+            ExtensionDownloadOutcomeMetric::BodyReadFailed,
+            attempts,
+        ),
+    }
+}
+
+/// A writer that remembers whether its inner writer failed.
+///
+/// `io::copy` retries an interrupted write, so an interruption does not count
+/// as a failure; only a genuine error marks the probe failed.
+struct ProbeWriter<'a> {
+    inner: &'a mut dyn io::Write,
+    failed: bool,
+}
+
+impl Write for ProbeWriter<'_> {
+    fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+        let result = self.inner.write(buffer);
+        let failed = match &result {
+            Err(err) => err.kind() != io::ErrorKind::Interrupted,
+            Ok(0) => !buffer.is_empty(),
+            Ok(_) => false,
+        };
+        if failed {
+            self.failed = true;
+        }
+        result
+    }
+
+    fn flush(&mut self) -> io::Result<()> { self.inner.flush() }
+}
+
+/// Why a bounded GET stopped, with the attempt that stopped it.
+struct FetchFailure {
+    /// Whether the failure was final or every transient attempt was used.
+    class: FailureClass,
+    /// Attempts made before the failure.
+    attempts: u32,
+    /// The unchanged error returned to the caller.
+    report: Report,
+}
+
+impl FetchFailure {
+    /// Bundles a stopped retry with its attempt count and unchanged error.
+    const fn new(class: FailureClass, attempts: u32, report: Report) -> Self {
+        Self {
+            class,
+            attempts,
+            report,
+        }
+    }
+}
+
+/// Why [`fetch_with_retry`] stopped retrying.
+enum FailureClass {
+    /// A permanent failure, such as a 4xx status or a refused redirect.
+    Permanent,
+    /// Every transient attempt failed.
+    RetriesExhausted,
 }
 
 /// Sends the request up to [`HTTP_ATTEMPTS`] times, backing off between
@@ -154,14 +267,20 @@ pub(super) fn http_get(url: &str, cap: u64, writer: &mut dyn io::Write) -> Resul
 fn fetch_with_retry(
     client: &reqwest::blocking::Client,
     url: &Url,
-) -> Result<(reqwest::blocking::Response, u32), Report> {
+) -> Result<(reqwest::blocking::Response, u32), FetchFailure> {
     let mut attempt = 1;
     loop {
         match send(client, url) {
             Ok(response) => return Ok((response, attempt)),
-            Err(Failure::Permanent(err)) => return Err(err),
+            Err(Failure::Permanent(err)) => {
+                return Err(FetchFailure::new(FailureClass::Permanent, attempt, err));
+            }
             Err(Failure::Transient(err)) if attempt >= HTTP_ATTEMPTS => {
-                return Err(err.wrap_err(format!("giving up after {attempt} attempts")));
+                return Err(FetchFailure::new(
+                    FailureClass::RetriesExhausted,
+                    attempt,
+                    err.wrap_err(format!("giving up after {attempt} attempts")),
+                ));
             }
             Err(Failure::Transient(err)) => {
                 let delay = HTTP_BACKOFF * 2_u32.pow(attempt - 1);

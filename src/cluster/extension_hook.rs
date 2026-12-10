@@ -17,7 +17,7 @@ use crate::{
     TestBootstrapSettings,
     cache::BinaryCacheConfig,
     error::{BootstrapError, BootstrapErrorKind, BootstrapResult},
-    extensions::{ExtensionRequest, install_extensions},
+    extensions::{ExtensionRequest, install_extensions, metrics},
     runtime_check::{check_extension_libraries, check_staged_executables},
 };
 
@@ -39,14 +39,22 @@ pub(super) fn run_post_setup(
     post: PostSetup<'_>,
 ) -> BootstrapResult<()> {
     installation::refresh_worker_installation_dir(bootstrap);
-    check_staged_executables(bootstrap)?;
-    populate_cache_on_miss(post, bootstrap);
-    let Some((request, install_dir)) = extension_target(bootstrap)? else {
+    if bootstrap.extensions.is_none() {
+        check_staged_executables(bootstrap)?;
+        populate_cache_on_miss(post, bootstrap);
         return Ok(());
-    };
-    let _hook_lock = post.install_lock.for_hook()?;
-    bootstrap.installed_extensions = install_extensions(&request, &install_dir)?;
-    check_extension_libraries(bootstrap)
+    }
+    let result = (|| {
+        check_staged_executables(bootstrap)?;
+        populate_cache_on_miss(post, bootstrap);
+        let Some((request, install_dir)) = extension_target(bootstrap)? else {
+            return Ok(());
+        };
+        let _hook_lock = post.install_lock.for_hook()?;
+        bootstrap.installed_extensions = install_extensions(&request, &install_dir)?;
+        check_extension_libraries(bootstrap)
+    })();
+    record_hook_outcome(result)
 }
 
 /// Async twin of [`run_post_setup`]; the install runs on the blocking pool.
@@ -56,14 +64,32 @@ pub(super) async fn run_post_setup_async(
     post: PostSetup<'_>,
 ) -> BootstrapResult<()> {
     installation::refresh_worker_installation_dir(bootstrap);
-    check_staged_executables_async(bootstrap).await?;
-    populate_cache_on_miss(post, bootstrap);
-    let Some((request, install_dir)) = extension_target(bootstrap)? else {
+    if bootstrap.extensions.is_none() {
+        check_staged_executables_async(bootstrap).await?;
+        populate_cache_on_miss(post, bootstrap);
         return Ok(());
-    };
-    let _hook_lock = post.install_lock.for_hook_async().await?;
-    bootstrap.installed_extensions = install_extensions_async(request, install_dir).await?;
-    check_extension_libraries_async(bootstrap).await
+    }
+    let result = async {
+        check_staged_executables_async(bootstrap).await?;
+        populate_cache_on_miss(post, bootstrap);
+        let Some((request, install_dir)) = extension_target(bootstrap)? else {
+            return Ok(());
+        };
+        let _hook_lock = post.install_lock.for_hook_async().await?;
+        bootstrap.installed_extensions = install_extensions_async(request, install_dir).await?;
+        check_extension_libraries_async(bootstrap).await
+    }
+    .await;
+    record_hook_outcome(result)
+}
+
+/// Records the hook's terminal outcome and returns its result unchanged.
+///
+/// Kept outside the install path so a hook that never reaches it, because no
+/// extensions were declared, records nothing.
+fn record_hook_outcome(result: BootstrapResult<()>) -> BootstrapResult<()> {
+    metrics::record_hook(&result);
+    result
 }
 
 /// Populates the binary cache after a successful setup on a cache miss.

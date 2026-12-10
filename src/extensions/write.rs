@@ -21,9 +21,10 @@ use super::{
         open_archive,
     },
     layout::classify_entry_path,
+    metrics,
     tree::{Destination, InstallTree},
 };
-use crate::error::BootstrapResult;
+use crate::{error::BootstrapResult, observability::ExtensionFileOutcomeMetric};
 
 /// Pass two: write every planned file.
 pub(super) fn write_all(
@@ -140,7 +141,11 @@ fn write_file(context: &WriteContext, plan: &PlannedFile, bytes: &[u8]) -> Resul
     tree.require_real_parents(&plan.relative)?;
     let destination = tree.path_of(&plan.relative);
     match tree.inspect_destination(&plan.relative, bytes) {
-        Destination::Identical(existing) => repair_existing(context, plan, &destination, &existing),
+        Destination::Identical(existing) => {
+            repair_existing(context, plan, &destination, &existing)?;
+            metrics::record_file(ExtensionFileOutcomeMetric::Reused);
+            Ok(())
+        }
         // Every other outcome is written afresh, and the rename replaces
         // whatever is there rather than following it. The reason is logged
         // because the cases are not alike: an absent or differing destination
@@ -149,7 +154,9 @@ fn write_file(context: &WriteContext, plan: &PlannedFile, bytes: &[u8]) -> Resul
         // an operator seeing named.
         other => {
             log_rewrite(&destination, &other);
-            write_afresh(context, plan, bytes)
+            write_afresh(context, plan, bytes)?;
+            metrics::record_file(ExtensionFileOutcomeMetric::Written);
+            Ok(())
         }
     }
 }

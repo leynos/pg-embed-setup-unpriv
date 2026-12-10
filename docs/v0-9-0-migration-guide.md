@@ -17,6 +17,7 @@ that pins `ortho_config` itself should move to 0.12.
 | Review if enabled  | `extends` chains   | Keep each chain at 64 files or fewer.             |
 | Recommended        | `ortho_config` pin | Move a project's own `ortho_config` pin to 0.12.  |
 | Recommended        | Dependency version | Raise the requirement to `0.9.0`.                 |
+| Review if enabled  | Extension metrics  | Forward the five new variants if mapped by name.  |
 
 _Table 1: Obligations when moving from v0.8.0 to v0.9.0._
 
@@ -97,6 +98,26 @@ pg-embed-setup-unpriv = "0.8.0"
 pg-embed-setup-unpriv = "0.9.0"
 ```
 
+## New extension metrics
+
+`observability::Metric` gains five variants for prebuilt extension installation:
+
+- `ExtensionHook(ExtensionHookOutcomeMetric)`, the hook's terminal outcome;
+- `ExtensionCache(ExtensionCacheStateMetric)`, the cache-entry state;
+- `ExtensionDownload(ExtensionDownloadMetric)`, one bounded GET with its
+  outcome, target (`Manifest` or `Archive`) and attempt count;
+- `ExtensionArchive(ExtensionArchiveOutcomeMetric)`, the archive-validation
+  outcome;
+- `ExtensionFile(ExtensionFileOutcomeMetric)`, whether one file was written or
+  reused.
+
+`Metric` and the new value types are `#[non_exhaustive]`, so a recorder with a
+wildcard arm keeps compiling. The labels are closed enums: no name, URL, path,
+digest or message can reach a metric. A recorder that maps variants
+individually can add the five new arms. See the metrics section of
+[`docs/extensions.md`](extensions.md#metrics) and the Observability section of
+[`docs/users-guide.md`](users-guide.md#observability) for the event boundaries.
+
 ## What does not need to change
 
 The public `PgEnvCfg` fields, the `PG_*` environment names, `.pg.toml`
@@ -112,6 +133,7 @@ may grow.
 - [ ] Keep each `extends` chain at 64 files or fewer.
 - [ ] Move any project-level `ortho_config` pin to 0.12.0.
 - [ ] Raise the `pg-embed-setup-unpriv` requirement to `0.9.0`.
+- [ ] Review whether your recorder maps the five new extension metrics by name.
 
 ## Common errors and fixes
 

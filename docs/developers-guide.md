@@ -1197,9 +1197,9 @@ the caller rendering the error, while the query stays free of side effects.
 
 ### Metrics
 
-`src/observability.rs` holds the metric seam alongside the log target. There is
-no metrics dependency: a library should not pick one for its consumer, so the
-crate defines `Metric`, a `MetricsRecorder` trait, and
+`src/observability/mod.rs` holds the metric seam alongside the log target.
+There is no metrics dependency: a library should not pick one for its consumer,
+so the crate defines `Metric`, a `MetricsRecorder` trait, and
 `install_metrics_recorder`, which returns a guard restoring the previous
 recorder on drop. That mirrors the crate's other process-wide hooks. With no
 recorder installed, `observability::record` is a read lock, a branch and a
@@ -1220,6 +1220,36 @@ assert that neither the password nor either directory path appears in a
 recorded metric. They carry `#[serial(metrics_recorder)]`, because the recorder
 is process-wide and two tests installing concurrently would collect each
 other's counts.
+
+The extension hook uses the same seam for five more counts.
+`src/observability/extension.rs` holds their types: the hook terminal, the
+cache-entry state, one bounded download with its target and attempt count, the
+archive-validation outcome, and each file's written-or-reused outcome.
+`src/extensions/metrics.rs` maps outcomes the pipeline already computes onto
+those labels, and is the only place an extension recording site calls
+`observability::record`. The hook terminal is recorded once by a helper in
+`cluster/extension_hook.rs`, and only when the bootstrap declared extensions;
+recording it inside the install pipeline would count a direct
+`install_extensions` call as a hook run and double-count the hook case.
+
+Cache and download counts for an archive are captured under the per-digest
+cache lock but delivered after the guard drops. `observability::record` calls
+the consumer's recorder inline, so delivering under the lock would deadlock a
+recorder that re-enters acquisition for the same key. The label is still
+captured when the entry is classified, and the GET outcome when the body copy
+ends, but on a miss the callback arrives after the cache cleanup attempt and,
+if reached, the download and its size and digest checks. The rustdoc for both
+metric types states the revised delivery boundary, and
+`src/extensions/tests/acquire_reentrant.rs` pins the lock ordering.
+
+The extension metric tests use a thread-scoped capture in
+`src/extensions/tests/metrics_capture.rs`. The recorder is process-wide, so it
+keeps only the extension variants recorded on the installing thread and drops
+everything else. That lets the extension tests and the hook tests share the
+seam without seeing each other's counts or the password and orphan-watcher
+outcomes; every test using it carries `#[serial(metrics_recorder)]`. The
+behavioural binary serializes its scenarios on the same key, because one
+scenario installs a recorder while the others install extensions.
 
 ### The end-to-end test
 
@@ -1278,12 +1308,25 @@ the embedded tree between `Setup` and `Start`. Its user-facing contract is in
   policy all consult; describing the download as HTTPS-only sends a reader
   looking for a second policy that does not exist. A cache entry is classified
   without following symlinks, so a link whose target hashes correctly is
-  cleared rather than reused.
+  cleared rather than reused. Each acquisition captures its cache state when
+  the entry is classified and delivers it through `metrics` after the
+  per-digest lock drops — after the cleanup attempt and, if reached, the
+  replacement download and its checks.
 - `install.rs`: the archive is read into memory, re-hashed against the
   manifest digest, validated in full (`classify_entry_path`, the manifest
   `files` list) and only then written, each file to a temporary sibling that is
   renamed over the destination, with `0o755`/`0o644` modes and a chown to the
-  tree owner.
+  tree owner. Validation returns a crate-private `ArchiveRefusal` carrying the
+  bounded reason, so `install_archive` records exactly one archive outcome and
+  returns the unchanged error.
+- `metrics.rs`: maps each extension outcome onto its label and calls
+  `observability::record`. Recording sites call these wrappers, so a label is
+  derived where the outcome is already known: `acquire` records the cache state,
+  `http_get` records one download, `http_get_with_outcome` returns the result,
+  outcome and attempt count without recording for a caller that must defer
+  delivery until its lock drops, `install_archive` records one validation
+  outcome, `write_file` records each file, and the hook records its terminal
+  outcome.
 - `tree.rs` and `write.rs`: the installation tree as one `cap-std` directory
   handle held until the last rename, and the per-file writer that goes through
   it. Before writing, `inspect_destination` reports what is already there as
@@ -1299,7 +1342,9 @@ the embedded tree between `Setup` and `Start`. Its user-facing contract is in
   but the outcomes are kept apart rather than collapsed into "not identical":
   an absent or differing destination is the ordinary course of an install,
   while an unreadable or non-regular one is a repair the operator should be
-  able to see named, and it is logged at debug with its reason.
+  able to see named, and it is logged at debug with its reason. `write_file`
+  records `Written` or `Reused` after the operation succeeds and records
+  nothing on failure.
 - `version.rs`: running-version detection from the versioned directory name,
   then `bin/pg_config --version`.
 - `name.rs` and `digest.rs`: validated newtypes and the `HashingWriter`.
@@ -1315,6 +1360,10 @@ first refreshes the installation directory, then populates the binary cache on
 a miss, then installs. Ordering invariants: the binary cache sees the pristine
 Theseus tree, never extension files; extension files exist before `Start`; the
 CLI setup-only path (`startup_setup_only.rs`) runs the hook without a `Start`.
+The hook checks for a declared request first and returns without recording when
+there is none; otherwise target resolution, lock acquisition and the install
+run in one fallible block per path, whose result passes through one helper that
+records the terminal metric and returns the result unchanged.
 
 ### Compile target
 

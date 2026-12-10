@@ -967,6 +967,46 @@ must respect:
 `docs/extensions.md` is the user-facing contract; the developers guide
 describes the modules.
 
+## Implementation update (2026-12-10): extension-install metrics
+
+The prebuilt extension hook computed network, cache, decompression and
+installation outcomes but recorded none of them, so a slow or intermittently
+failing bootstrap had only tracing to explain it. The existing metrics seam now
+carries five extension counts:
+
+- **Types.** `src/observability/extension.rs` defines
+  `ExtensionHookOutcomeMetric`, `ExtensionCacheStateMetric`,
+  `ExtensionDownloadMetric` (outcome, target and attempt count),
+  `ExtensionArchiveOutcomeMetric` and `ExtensionFileOutcomeMetric`. Each is
+  `#[non_exhaustive]`, and `Metric` gains one variant for each. Every label is
+  a closed enum: no name, URL, path, digest or message can reach a metric.
+- **Mapping.** `src/extensions/metrics.rs` maps outcomes the pipeline already
+  computes onto those labels and is the only place an extension recording site
+  calls `observability::record`.
+- **Hook terminal.** The hook records one terminal outcome per configured run:
+  `Installed`, or the `BootstrapErrorKind::Extension*` that ended it, with
+  `OtherFailure` for any other kind. The mapping lists every non-extension kind
+  explicitly, so a future `Extension*` kind fails to compile until it is
+  mapped. A hook with nothing declared records nothing, and the terminal is
+  recorded outside the install pipeline so a direct `install_extensions` call
+  is not counted as a hook run.
+- **Delivery boundary.** Cache and archive-download labels are captured while
+  the per-digest cache lock is held but delivered after the guard drops.
+  `observability::record` calls the consumer's recorder inline, so delivering
+  under the lock would deadlock a recorder that re-enters acquisition for the
+  same key. On a miss the callback therefore arrives after the cache cleanup
+  attempt and, if reached, the replacement download attempt and its size and
+  digest checks; the rustdoc and `docs/extensions.md` state that boundary. The
+  manifest download records immediately, and
+  `src/extensions/tests/acquire_reentrant.rs` pins the lock-ordering safety.
+- **Validation and files.** Archive validation records its first refusal or
+  `Accepted`, and each file records `Written` or `Reused`. A write failure
+  records no file outcome and no second archive outcome.
+- **Tests.** A thread-scoped capture under `serial(metrics_recorder)` proves
+  exact emission; a property test covers bounded retry sequences, and a
+  behavioural scenario covers a first install and a reinstall through the
+  public API.
+
 ## Implementation update: bounded retry of transient bootstrap failures (after v0.6.0)
 
 The shared-cluster singletons cache their first failure for the life of the

@@ -4,15 +4,29 @@
 use std::cell::RefCell;
 
 use color_eyre::eyre::{Result, ensure, eyre};
-use pg_embedded_setup_unpriv::{BootstrapErrorKind, extensions::install_extensions};
+use pg_embedded_setup_unpriv::{
+    BootstrapErrorKind,
+    extensions::{Sha256Hex, install_extensions},
+    observability::{
+        ExtensionCacheStateMetric,
+        ExtensionDownloadMetric,
+        ExtensionDownloadOutcomeMetric,
+        ExtensionDownloadTargetMetric,
+        ExtensionFileOutcomeMetric,
+    },
+};
 use rstest::fixture;
 use rstest_bdd_macros::{given, scenario, then, when};
+use serial_test::serial;
 
+#[path = "support/extension_metrics.rs"]
+mod extension_metrics;
 #[path = "support/extensions_install_helpers.rs"]
 mod extensions_install_helpers;
 #[path = "support/scenario.rs"]
 mod scenario;
 
+use extension_metrics::{cache_states, download_metrics, file_outcomes};
 use extensions_install_helpers::{
     ESCAPE_DESTINATION,
     ExtensionWorld,
@@ -22,7 +36,6 @@ use extensions_install_helpers::{
     fixture_archive,
     inode_of,
 };
-use pg_embedded_setup_unpriv::extensions::Sha256Hex;
 use scenario::expect_fixture;
 
 #[fixture]
@@ -68,12 +81,24 @@ fn given_escaping_entry(world: &ExtensionWorldFixture) -> Result<()> {
     state.publish(None)
 }
 
+#[given("a metrics recorder is installed")]
+fn given_metrics_recorder(world: &ExtensionWorldFixture) -> Result<()> {
+    let mut state = borrow_world(world)?.borrow_mut();
+    state.clear_cache_entry()?;
+    state.start_metrics_recorder();
+    Ok(())
+}
+
 fn run_install(world: &ExtensionWorldFixture) -> Result<()> {
     let cell = borrow_world(world)?;
     let request = cell.borrow().request()?;
     let install_dir = cell.borrow().install_dir.clone();
     let outcome = install_extensions(&request, &install_dir);
-    cell.borrow_mut().result = Some(outcome);
+    {
+        let mut state = cell.borrow_mut();
+        state.result = Some(outcome);
+        state.drain_metrics();
+    }
     Ok(())
 }
 
@@ -189,32 +214,99 @@ fn then_tree_untouched(world: &ExtensionWorldFixture) -> Result<()> {
     Ok(())
 }
 
+#[then("the install metrics report a cache miss, a completed download and written files")]
+fn then_first_install_metrics(world: &ExtensionWorldFixture) -> Result<()> {
+    let state = borrow_world(world)?.borrow();
+    let metrics = state
+        .install_metrics
+        .first()
+        .ok_or_else(|| eyre!("the first install recorded no metrics"))?;
+    let states = cache_states(metrics);
+    ensure!(
+        states == [ExtensionCacheStateMetric::Missing],
+        "expected one cache miss, got {states:?}"
+    );
+    let downloads = download_metrics(metrics);
+    ensure!(
+        downloads
+            == [ExtensionDownloadMetric::new(
+                ExtensionDownloadOutcomeMetric::Completed,
+                ExtensionDownloadTargetMetric::Archive,
+                1,
+            )],
+        "expected one completed download, got {downloads:?}"
+    );
+    let files = file_outcomes(metrics);
+    ensure!(
+        files == [ExtensionFileOutcomeMetric::Written; 3],
+        "expected three written files, got {files:?}"
+    );
+    Ok(())
+}
+
+#[then("the reinstall metrics report a cache hit, reused files and no download")]
+fn then_reinstall_metrics(world: &ExtensionWorldFixture) -> Result<()> {
+    let state = borrow_world(world)?.borrow();
+    let metrics = state
+        .install_metrics
+        .get(1)
+        .ok_or_else(|| eyre!("the reinstall recorded no metrics"))?;
+    let states = cache_states(metrics);
+    ensure!(
+        states == [ExtensionCacheStateMetric::Valid],
+        "expected one cache hit, got {states:?}"
+    );
+    let files = file_outcomes(metrics);
+    ensure!(
+        files == [ExtensionFileOutcomeMetric::Reused; 3],
+        "expected three reused files, got {files:?}"
+    );
+    let downloads = download_metrics(metrics);
+    ensure!(
+        downloads.is_empty(),
+        "a cache hit must download nothing, got {downloads:?}"
+    );
+    Ok(())
+}
+
 #[scenario(path = "tests/features/extensions_install.feature", index = 0)]
+#[serial(metrics_recorder)]
 fn scenario_install(world: ExtensionWorldFixture) {
     let _ = expect_fixture(world, "extension install world");
 }
 
 #[scenario(path = "tests/features/extensions_install.feature", index = 1)]
+#[serial(metrics_recorder)]
 fn scenario_reinstall(world: ExtensionWorldFixture) {
     let _ = expect_fixture(world, "extension install world");
 }
 
 #[scenario(path = "tests/features/extensions_install.feature", index = 2)]
+#[serial(metrics_recorder)]
 fn scenario_digest_mismatch(world: ExtensionWorldFixture) {
     let _ = expect_fixture(world, "extension install world");
 }
 
 #[scenario(path = "tests/features/extensions_install.feature", index = 3)]
+#[serial(metrics_recorder)]
 fn scenario_unknown_name(world: ExtensionWorldFixture) {
     let _ = expect_fixture(world, "extension install world");
 }
 
 #[scenario(path = "tests/features/extensions_install.feature", index = 4)]
+#[serial(metrics_recorder)]
 fn scenario_missing_manifest(world: ExtensionWorldFixture) {
     let _ = expect_fixture(world, "extension install world");
 }
 
 #[scenario(path = "tests/features/extensions_install.feature", index = 5)]
+#[serial(metrics_recorder)]
 fn scenario_escaping_entry(world: ExtensionWorldFixture) {
+    let _ = expect_fixture(world, "extension install world");
+}
+
+#[scenario(path = "tests/features/extensions_install.feature", index = 6)]
+#[serial(metrics_recorder)]
+fn scenario_metrics(world: ExtensionWorldFixture) {
     let _ = expect_fixture(world, "extension install world");
 }

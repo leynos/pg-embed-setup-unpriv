@@ -16,8 +16,11 @@ use pg_embedded_setup_unpriv::{
         Sha256Hex,
         compile_target,
     },
+    observability::Metric,
 };
 use tar::{EntryType, Header};
+
+use super::extension_metrics::ScenarioMetrics;
 
 /// Version directory the scratch tree is named after.
 pub const PG_VERSION: &str = "17.11.0";
@@ -47,6 +50,10 @@ pub struct ExtensionWorld {
     pub names: Vec<&'static str>,
     pub result: Option<Result<Vec<InstalledExtension>, BootstrapError>>,
     pub inode_before: Option<u64>,
+    /// Recorder installed for a metrics scenario.
+    pub metrics: Option<ScenarioMetrics>,
+    /// One drain per install, in install order.
+    pub install_metrics: Vec<Vec<Metric>>,
 }
 
 /// Fixture type shared with the scenario functions.
@@ -90,6 +97,8 @@ impl ExtensionWorld {
             names: vec!["fixture"],
             result: None,
             inode_before: None,
+            metrics: None,
+            install_metrics: Vec::new(),
         };
         world.publish(None)?;
         Ok(world)
@@ -158,6 +167,31 @@ impl ExtensionWorld {
             },
             cache_dir: self.cache_dir.clone(),
         })
+    }
+
+    /// Installs a recorder for the rest of the scenario.
+    pub fn start_metrics_recorder(&mut self) { self.metrics = Some(ScenarioMetrics::install()); }
+
+    /// Stores what the recorder has collected since the last drain.
+    pub fn drain_metrics(&mut self) {
+        if let Some(metrics) = &self.metrics {
+            self.install_metrics.push(metrics.take());
+        }
+    }
+
+    /// Removes the cached archive so the next install must download it.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the entry exists and cannot be removed.
+    pub fn clear_cache_entry(&self) -> Result<()> {
+        let digest = Sha256Hex::of_bytes(&self.archive_bytes);
+        let entry = self.cache_dir.join(digest.as_str()).join("fixture.tar.gz");
+        match std::fs::remove_file(entry) {
+            Ok(()) => Ok(()),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(err) => Err(err.into()),
+        }
     }
 
     /// Returns the kind of the recorded failure.
