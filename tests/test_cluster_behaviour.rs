@@ -164,7 +164,9 @@ fn when_cluster_created(world: &ClusterWorldFixture) -> Result<()> {
     let result = {
         let world_ref = world_cell.borrow();
         let vars = world_ref.sandbox.env_without_timezone();
-        world_ref.sandbox.with_env(vars, TestCluster::new)
+        world_ref.sandbox.with_env(vars, |env| {
+            TestCluster::new_with_env(std::sync::Arc::new(env))
+        })
     };
     match result {
         Ok(cluster) => world_cell.borrow_mut().record_cluster(cluster, before),
@@ -184,7 +186,7 @@ fn when_cluster_created_without_timezone(world: &ClusterWorldFixture) -> Result<
         (
             world_ref.sandbox.with_env(
                 world_ref.sandbox.env_with_timezone_override(&missing_dir),
-                TestCluster::new,
+                |env| TestCluster::new_with_env(std::sync::Arc::new(env)),
             ),
             missing_dir,
         )
@@ -238,7 +240,7 @@ fn then_cluster_reports_settings(world: &ClusterWorldFixture) -> Result<()> {
     Ok(())
 }
 
-#[then("the environment remains applied whilst the cluster runs")]
+#[then("the process environment is unchanged whilst the cluster runs")]
 fn then_environment_applied(world: &ClusterWorldFixture) -> Result<()> {
     let world_ref = borrow_world(world)?.borrow();
     if world_ref.is_skipped() {
@@ -253,12 +255,8 @@ fn then_environment_applied(world: &ClusterWorldFixture) -> Result<()> {
         "HOME should match the sandbox install directory",
     );
     ensure!(
-        during.pgpassfile.is_some(),
-        "PGPASSFILE must be populated whilst the cluster runs",
-    );
-    ensure!(
-        during != before,
-        "environment should change whilst the cluster runs",
+        during == before,
+        "the process environment should not change whilst the cluster runs",
     );
 
     Ok(())

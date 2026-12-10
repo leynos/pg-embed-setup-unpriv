@@ -206,6 +206,7 @@ mod tests {
             shutdown_timeout: Duration::from_secs(1),
             cleanup_mode: CleanupMode::default(),
             binary_cache_dir: None,
+            orphan_watcher_enabled: true,
             extensions: None,
             installed_extensions: Vec::new(),
             runtime_preflight: crate::RuntimePreflight::default(),

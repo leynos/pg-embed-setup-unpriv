@@ -7,6 +7,8 @@ use std::os::unix::ffi::OsStringExt;
 #[cfg(all(unix, not(target_os = "macos")))]
 use std::os::unix::fs::PermissionsExt;
 
+use ortho_config::MapEnv;
+
 #[cfg(all(unix, not(target_os = "macos")))]
 use super::{BootstrapErrorKind, WORKER_BINARY_NAME};
 use super::{
@@ -14,13 +16,25 @@ use super::{
     discover_worker_from_path_value,
     find_timezone_dir,
     parse_shutdown_timeout,
-    prepare_timezone_env,
-    shutdown_timeout_from_env,
+    prepare_timezone_env_with,
+    shutdown_timeout_from_env_with,
     validate_shutdown_timeout_secs,
     validate_worker_path,
-    worker_binary_from_env,
+    worker_binary_from_env_with,
 };
-use crate::{bootstrap::mode::ExecutionPrivileges, env::ScopedEnv};
+use crate::bootstrap::mode::ExecutionPrivileges;
+
+/// Builds an injected source from explicit set/unset pairs.
+fn map_env(vars: &[(&str, Option<&str>)]) -> MapEnv {
+    let mut env = MapEnv::new();
+    for (key, value) in vars {
+        match value {
+            Some(value) => env.insert(*key, *value),
+            None => env.remove(key),
+        }
+    }
+    env
+}
 
 #[cfg(all(unix, not(target_os = "macos")))]
 fn write_executable(path: &std::path::Path) -> std::io::Result<()> {
@@ -33,18 +47,15 @@ fn write_executable(path: &std::path::Path) -> std::io::Result<()> {
 
 #[test]
 fn shutdown_timeout_defaults_when_env_absent() {
-    let _guard = ScopedEnv::apply(&[(String::from("PG_SHUTDOWN_TIMEOUT_SECS"), None)]);
-    let timeout = shutdown_timeout_from_env().expect("absent env yields default");
+    let env = map_env(&[("PG_SHUTDOWN_TIMEOUT_SECS", None)]);
+    let timeout = shutdown_timeout_from_env_with(&env).expect("absent env yields default");
     assert_eq!(timeout, DEFAULT_SHUTDOWN_TIMEOUT);
 }
 
 #[test]
 fn shutdown_timeout_reads_valid_value() {
-    let _guard = ScopedEnv::apply(&[(
-        String::from("PG_SHUTDOWN_TIMEOUT_SECS"),
-        Some(String::from(" 42 ")),
-    )]);
-    let timeout = shutdown_timeout_from_env().expect("valid env parses");
+    let env = map_env(&[("PG_SHUTDOWN_TIMEOUT_SECS", Some(" 42 "))]);
+    let timeout = shutdown_timeout_from_env_with(&env).expect("valid env parses");
     assert_eq!(timeout, std::time::Duration::from_secs(42));
 }
 
@@ -102,11 +113,8 @@ fn prepare_timezone_env_defaults_zone_to_utc() {
     // default be asserted unconditionally.
     let temp = tempfile::tempdir().expect("tempdir");
     let tzdir = temp.path().to_str().expect("utf8 tempdir");
-    let _guard = ScopedEnv::apply(&[
-        (String::from("TZ"), None),
-        (String::from("TZDIR"), Some(tzdir.to_owned())),
-    ]);
-    let tz = prepare_timezone_env().expect("timezone env prepared");
+    let env = map_env(&[("TZ", None), ("TZDIR", Some(tzdir))]);
+    let tz = prepare_timezone_env_with(&env).expect("timezone env prepared");
     assert_eq!(tz.zone, "UTC", "an unset TZ must default the zone to UTC");
     assert_eq!(tz.dir.as_deref().map(camino::Utf8Path::as_str), Some(tzdir));
 }
@@ -115,23 +123,17 @@ fn prepare_timezone_env_defaults_zone_to_utc() {
 fn prepare_timezone_env_honours_explicit_zone_and_dir() {
     let temp = tempfile::tempdir().expect("tempdir");
     let tzdir = temp.path().to_str().expect("utf8 tempdir");
-    let _guard = ScopedEnv::apply(&[
-        (String::from("TZ"), Some(String::from("Europe/London"))),
-        (String::from("TZDIR"), Some(tzdir.to_owned())),
-    ]);
-    let tz = prepare_timezone_env().expect("timezone env prepared");
+    let env = map_env(&[("TZ", Some("Europe/London")), ("TZDIR", Some(tzdir))]);
+    let tz = prepare_timezone_env_with(&env).expect("timezone env prepared");
     assert_eq!(tz.zone, "Europe/London");
     assert_eq!(tz.dir.as_deref().map(camino::Utf8Path::as_str), Some(tzdir),);
 }
 
 #[test]
 fn prepare_timezone_env_rejects_missing_tzdir() {
-    let _guard = ScopedEnv::apply(&[(
-        String::from("TZDIR"),
-        Some(String::from("/definitely/missing/zoneinfo")),
-    )]);
+    let env = map_env(&[("TZDIR", Some("/definitely/missing/zoneinfo"))]);
     assert!(
-        prepare_timezone_env().is_err(),
+        prepare_timezone_env_with(&env).is_err(),
         "missing TZDIR should be rejected"
     );
 }
@@ -142,12 +144,12 @@ fn worker_binary_from_env_accepts_executable_override() {
     let temp = tempfile::tempdir().expect("tempdir");
     let worker = temp.path().join("pg_worker");
     write_executable(&worker).expect("stage executable fixture");
-    let _guard = ScopedEnv::apply(&[(
-        String::from("PG_EMBEDDED_WORKER"),
-        Some(worker.to_str().expect("utf8 path").to_owned()),
+    let env = map_env(&[(
+        "PG_EMBEDDED_WORKER",
+        Some(worker.to_str().expect("utf8 path")),
     )]);
 
-    let resolved = worker_binary_from_env(ExecutionPrivileges::Root)
+    let resolved = worker_binary_from_env_with(ExecutionPrivileges::Root, &env)
         .expect("executable override should validate")
         .expect("override should resolve to a path");
     assert_eq!(resolved.as_std_path(), worker);
@@ -158,12 +160,12 @@ fn worker_binary_from_env_accepts_executable_override() {
 fn worker_binary_from_env_reports_missing_binary() {
     let temp = tempfile::tempdir().expect("tempdir");
     let missing = temp.path().join("pg_worker");
-    let _guard = ScopedEnv::apply(&[(
-        String::from("PG_EMBEDDED_WORKER"),
-        Some(missing.to_str().expect("utf8 path").to_owned()),
+    let env = map_env(&[(
+        "PG_EMBEDDED_WORKER",
+        Some(missing.to_str().expect("utf8 path")),
     )]);
 
-    let err = worker_binary_from_env(ExecutionPrivileges::Root)
+    let err = worker_binary_from_env_with(ExecutionPrivileges::Root, &env)
         .expect_err("missing worker binary should error");
     assert_eq!(err.kind(), BootstrapErrorKind::WorkerBinaryMissing);
 }
@@ -177,12 +179,12 @@ fn worker_binary_from_env_rejects_non_executable_file() {
     let mut perms = std::fs::metadata(&worker).expect("stat").permissions();
     perms.set_mode(0o644);
     std::fs::set_permissions(&worker, perms).expect("chmod");
-    let _guard = ScopedEnv::apply(&[(
-        String::from("PG_EMBEDDED_WORKER"),
-        Some(worker.to_str().expect("utf8 path").to_owned()),
+    let env = map_env(&[(
+        "PG_EMBEDDED_WORKER",
+        Some(worker.to_str().expect("utf8 path")),
     )]);
 
-    let err = worker_binary_from_env(ExecutionPrivileges::Root)
+    let err = worker_binary_from_env_with(ExecutionPrivileges::Root, &env)
         .expect_err("non-executable worker binary should error");
     assert!(
         err.to_string().contains("executable"),
@@ -203,12 +205,12 @@ fn worker_binary_from_env_discovers_worker_on_path() {
         .to_str()
         .expect("utf8 PATH")
         .to_owned();
-    let _guard = ScopedEnv::apply(&[
-        (String::from("PG_EMBEDDED_WORKER"), None),
-        (String::from("PATH"), Some(path_value)),
+    let env = map_env(&[
+        ("PG_EMBEDDED_WORKER", None),
+        ("PATH", Some(path_value.as_str())),
     ]);
 
-    let resolved = worker_binary_from_env(ExecutionPrivileges::Root)
+    let resolved = worker_binary_from_env_with(ExecutionPrivileges::Root, &env)
         .expect("discovery should validate")
         .expect("discovery should resolve to a path");
     assert_eq!(resolved.as_std_path(), bin_dir.join(WORKER_BINARY_NAME));
@@ -221,19 +223,20 @@ fn discover_worker_returns_none_when_path_is_absent() {
 }
 
 #[test]
-fn worker_binary_from_env_ignores_env_for_unprivileged_bootstrap() {
-    let _guard = ScopedEnv::apply(&[(
-        String::from("PG_EMBEDDED_WORKER"),
-        Some(String::from("/definitely/missing/pg_worker")),
+#[cfg(all(unix, not(target_os = "macos")))]
+fn worker_binary_from_env_accepts_unprivileged_override() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let worker = temp.path().join("pg_worker");
+    write_executable(&worker).expect("stage executable fixture");
+    let env = map_env(&[(
+        "PG_EMBEDDED_WORKER",
+        Some(worker.to_str().expect("utf8 path")),
     )]);
 
-    let result = worker_binary_from_env(ExecutionPrivileges::Unprivileged)
-        .expect("unprivileged bootstrap should not validate PG_EMBEDDED_WORKER");
-
-    assert!(
-        result.is_none(),
-        "unprivileged bootstrap should not use PG_EMBEDDED_WORKER"
-    );
+    let resolved = worker_binary_from_env_with(ExecutionPrivileges::Unprivileged, &env)
+        .expect("unprivileged execution now validates the worker")
+        .expect("the override should resolve");
+    assert_eq!(resolved.as_std_path(), worker);
 }
 
 #[test]

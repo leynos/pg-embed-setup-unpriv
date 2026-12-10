@@ -8,15 +8,17 @@
 //! `PG_TEST_BACKEND`.
 //!
 //! Absent explicit controls keep the built-in defaults: the shutdown timeout
-//! defaults to 15 seconds, the worker binary is discovered on `PATH` when
-//! privilege dropping needs one, and the release URL keeps the value produced
-//! by [`PgEnvCfg::to_settings_for_tests`].
+//! defaults to 15 seconds, the worker binary is discovered on `PATH` when none
+//! is supplied, and the release URL keeps the value produced by
+//! [`PgEnvCfg::to_settings_for_tests`].
 //!
-//! # Remaining ambient inputs
+//! # Remaining environment inputs
 //!
 //! Explicit configuration removes the `PG_*` reads that select the cluster's
-//! settings, but a few inputs are still read from the process environment
-//! after resolution. They cannot be supplied through this type:
+//! settings. The remaining launch inputs come from one environment source:
+//! the process environment for [`bootstrap_for_tests_with`], or the source
+//! supplied to
+//! [`bootstrap_for_tests_with_config_and_env`](crate::bootstrap_for_tests_with_config_and_env):
 //!
 //! | Input | When it is read |
 //! | --- | --- |
@@ -29,9 +31,8 @@
 //! | privilege detection | deciding whether the worker path applies at all |
 //! | `Settings::default()` lookups | home and current-directory fallbacks inside `postgresql_embedded` |
 //!
-//! The prepared environment is still applied to the process for the lifetime
-//! of the cluster through `ScopedEnv::apply`; only the inputs used to build it
-//! change.
+//! The prepared environment is handed to `pg_worker` in the request payload.
+//! It is never applied to the caller's process.
 //!
 //! # Examples
 //!
@@ -146,10 +147,11 @@ impl TestBootstrapConfig {
     #[must_use]
     pub const fn runtime_preflight(&self) -> RuntimePreflight { self.runtime_preflight }
 
-    /// Sets the worker binary used for privileged subprocess execution.
+    /// Sets the worker binary used for lifecycle subprocess execution.
     ///
-    /// The path is validated when the bootstrap runs. Unprivileged execution
-    /// ignores it, matching the ambient `PG_EMBEDDED_WORKER` behaviour.
+    /// The path is validated when the bootstrap runs. Every lifecycle path
+    /// launches the worker, so privileged and unprivileged execution both use
+    /// it.
     ///
     /// # Examples
     ///

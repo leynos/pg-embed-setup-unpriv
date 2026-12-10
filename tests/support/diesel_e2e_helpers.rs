@@ -31,6 +31,7 @@ pub(crate) enum PostgresHandle {
 pub(crate) struct WorkerHandle {
     pub(crate) worker: Utf8PathBuf,
     pub(crate) settings: postgresql_embedded::Settings,
+    pub(crate) env_vars: Vec<(String, Option<String>)>,
     pub(crate) timeout: Duration,
 }
 
@@ -65,14 +66,14 @@ pub(crate) fn worker_from_env() -> Result<Utf8PathBuf> {
 pub(crate) fn run_worker_operation(
     worker: &camino::Utf8Path,
     settings: &postgresql_embedded::Settings,
+    env_vars: &[(String, Option<String>)],
     timeout: Duration,
     operation: WorkerOperation,
 ) -> Result<()> {
-    let env_vars = Vec::new();
     let args = WorkerRequestArgs {
         worker,
         settings,
-        env_vars: &env_vars,
+        env_vars,
         operation,
         timeout,
     };

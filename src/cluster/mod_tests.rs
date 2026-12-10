@@ -1,7 +1,5 @@
 //! Unit tests for `TestCluster`.
 
-use std::ffi::OsString;
-
 use tracing::info_span;
 
 use super::{
@@ -11,59 +9,31 @@ use super::{
     runtime_mode::ClusterRuntime,
 };
 use crate::{
+    CleanupMode,
     ExecutionPrivileges,
-    env::ScopedEnv,
     observability::LOG_TARGET,
-    test_support::{dummy_settings, scoped_env},
+    test_support::dummy_settings,
 };
 
 #[test]
-fn with_worker_guard_restores_environment() {
-    const KEY: &str = "PG_EMBEDDED_WORKER_GUARD_TEST";
-    let baseline = std::env::var(KEY).ok();
-    let guard = scoped_env(vec![(OsString::from(KEY), Some(OsString::from("guarded")))]);
-    let cluster = dummy_cluster()
-        .expect("dummy cluster")
-        .with_worker_guard(Some(guard));
-    assert_eq!(
-        std::env::var(KEY).as_deref(),
-        Ok("guarded"),
-        "worker guard should remain active whilst the cluster runs",
-    );
-    drop(cluster);
-    match baseline {
-        Some(value) => assert_eq!(
-            std::env::var(KEY).as_deref(),
-            Ok(value.as_str()),
-            "worker guard should restore the previous value"
-        ),
-        None => assert!(
-            std::env::var(KEY).is_err(),
-            "worker guard should unset the variable once the cluster drops"
-        ),
-    }
-}
-
-fn dummy_cluster() -> std::io::Result<TestCluster> {
+fn with_cleanup_mode_updates_the_guard() {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
-        .build()?;
+        .build()
+        .expect("build a current-thread runtime");
     let span = info_span!(target: LOG_TARGET, "test_cluster");
     let bootstrap = dummy_settings(ExecutionPrivileges::Unprivileged);
     let env_vars = bootstrap.environment.to_env();
-    let env_guard = ScopedEnv::apply(&env_vars);
 
     let handle = ClusterHandle::new(bootstrap.clone());
-    let guard = ClusterGuard {
-        runtime: ClusterRuntime::Sync(runtime),
-        postgres: None,
-        bootstrap,
-        is_managed_via_worker: false,
-        env_vars,
-        worker_guard: None,
-        _env_guard: env_guard,
-        _cluster_span: span,
-    };
+    let guard = ClusterGuard::new_sync(ClusterRuntime::Sync(runtime), bootstrap, env_vars, span);
+    let cluster = TestCluster { handle, guard };
 
-    Ok(TestCluster { handle, guard })
+    let cluster = cluster.with_cleanup_mode(CleanupMode::None);
+
+    assert_eq!(cluster.guard.bootstrap.cleanup_mode, CleanupMode::None);
+    // The dummy settings have no worker, so a normal drop would log a missing
+    // worker warning; forget the guard so this unit test stays focused.
+    std::mem::forget(cluster.guard);
+    drop(cluster.handle);
 }

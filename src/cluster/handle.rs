@@ -13,10 +13,11 @@
 //! The handle/guard split separates concerns:
 //!
 //! - **`ClusterHandle`**: Read-only access to cluster metadata. `Send + Sync`.
-//! - **`ClusterGuard`**: Manages environment and shutdown. `!Send`.
+//! - **`ClusterGuard`**: Manages worker shutdown. `!Send`.
 //!
-//! This separation preserves the safety of thread-local environment management
-//! whilst enabling the most common shared cluster use cases.
+//! This separation keeps the guard bound to the thread that owns its runtime
+//! and observability span whilst enabling the most common shared cluster use
+//! cases.
 //!
 //! # Examples
 //!

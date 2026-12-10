@@ -3,11 +3,12 @@
 use camino::{Utf8Path, Utf8PathBuf};
 #[cfg(all(unix, privileged_unix_platform))]
 use nix::unistd::{Uid, geteuid};
+use ortho_config::EnvSource;
 use postgresql_embedded::Settings;
 use tracing::{debug, info};
 
 use super::{
-    env::{TestBootstrapEnvironment, XdgDirs, prepare_timezone_env},
+    env::{TestBootstrapEnvironment, XdgDirs, prepare_timezone_env_with},
     mode::{root_privilege_drop_supported, unsupported_root_privilege_drop_error},
 };
 #[cfg(all(unix, privileged_unix_platform))]
@@ -38,8 +39,10 @@ mod orphan;
 mod orphan_watch;
 #[cfg(all(test, target_os = "linux"))]
 pub(crate) use orphan_watch::is_watching;
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) use orphan_watch::watch_slot_owner;
 #[cfg(target_os = "linux")]
-pub(crate) use orphan_watch::{release_watcher, watch_slot_owner};
+pub(crate) use orphan_watch::{release_watcher, watch_slot_owner_with, watcher_enabled};
 mod password;
 mod stale_password;
 pub use password::{PasswordReuseOutcome, reuse_existing_password, stored_cluster_password};
@@ -73,6 +76,7 @@ pub(super) fn prepare_bootstrap(
     settings: Settings,
     cfg: &PgEnvCfg,
     layout: DataLayout,
+    env: &dyn EnvSource,
 ) -> BootstrapResult<PreparedBootstrap> {
     if privileges == super::mode::ExecutionPrivileges::Root && !root_privilege_drop_supported() {
         return Err(unsupported_root_privilege_drop_error());
@@ -81,9 +85,11 @@ pub(super) fn prepare_bootstrap(
     #[cfg(all(unix, privileged_unix_platform))]
     {
         match privileges {
-            super::mode::ExecutionPrivileges::Root => bootstrap_with_root(settings, cfg, layout),
+            super::mode::ExecutionPrivileges::Root => {
+                bootstrap_with_root(settings, cfg, layout, env)
+            }
             super::mode::ExecutionPrivileges::Unprivileged => {
-                bootstrap_unprivileged(settings, cfg, layout)
+                bootstrap_unprivileged(settings, cfg, layout, env)
             }
         }
     }
@@ -95,7 +101,7 @@ pub(super) fn prepare_bootstrap(
                 unreachable!("root privilege drop support is checked before platform dispatch")
             }
             super::mode::ExecutionPrivileges::Unprivileged => {
-                bootstrap_unprivileged(settings, cfg, layout)
+                bootstrap_unprivileged(settings, cfg, layout, env)
             }
         }
     }
@@ -115,12 +121,13 @@ fn bootstrap_unprivileged(
     mut settings: Settings,
     cfg: &PgEnvCfg,
     layout: DataLayout,
+    env: &dyn EnvSource,
 ) -> BootstrapResult<PreparedBootstrap> {
-    // The setup-only `run` initializes a cluster for a later process, so its
-    // in-process handle must not take the data directory with it when it is
-    // dropped. The root path keeps it for the same reason: each worker
-    // subprocess drops once its operation finishes. A test bootstrap keeps
-    // upstream's temporary flag, because its cluster dies with its process.
+    // The setup-only `run` initializes a cluster for a later process, so the
+    // worker's setup handle must not take the data directory with it when the
+    // subprocess exits. The root path keeps it for the same reason. A test
+    // bootstrap keeps upstream's temporary flag, because its cluster dies with
+    // its test process.
     if layout == DataLayout::Persistent {
         settings.temporary = false;
     }
@@ -141,7 +148,7 @@ fn bootstrap_unprivileged(
     stale_password::discard_orphaned_password_file(&paths.data_dir, &paths.password_file)?;
     ensure_pgpass_permissions(&paths.password_file)?;
 
-    let timezone = prepare_timezone_env()?;
+    let timezone = prepare_timezone_env_with(env)?;
     let xdg = prepare_xdg_dirs(&paths.install_dir)?;
     let environment = TestBootstrapEnvironment::from_components(xdg, paths.password_file, timezone);
     Ok(PreparedBootstrap {

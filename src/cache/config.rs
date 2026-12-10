@@ -3,9 +3,10 @@
 //! Resolves the cache directory from environment variables with XDG-compliant
 //! fallback paths.
 
-use std::path::PathBuf;
+use std::{ffi::OsString, path::PathBuf};
 
 use camino::Utf8PathBuf;
+use ortho_config::{EnvSource, ProcessEnv};
 
 /// Subdirectory path within the XDG cache home.
 const CACHE_SUBDIR: &str = "pg-embedded/binaries";
@@ -18,11 +19,33 @@ pub struct BinaryCacheConfig {
 }
 
 impl BinaryCacheConfig {
-    /// Creates a new cache configuration using the resolved cache directory.
+    /// Creates a new cache configuration using the process environment.
     #[must_use]
     pub fn new() -> Self {
         Self {
             cache_dir: resolve_cache_dir(),
+        }
+    }
+
+    /// Creates a cache configuration using the supplied environment source.
+    ///
+    /// Use this instead of [`new`](Self::new) when configuration inputs are
+    /// injected, so no host variable silently selects the cache directory.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use ortho_config::MapEnv;
+    /// use pg_embedded_setup_unpriv::cache::BinaryCacheConfig;
+    ///
+    /// let env = MapEnv::new().with_var("PG_BINARY_CACHE_DIR", "/tmp/binaries");
+    /// let config = BinaryCacheConfig::from_env(&env);
+    /// assert_eq!(config.cache_dir.as_str(), "/tmp/binaries");
+    /// ```
+    #[must_use]
+    pub fn from_env(env: &dyn EnvSource) -> Self {
+        Self {
+            cache_dir: resolve_cache_dir_with_env(env),
         }
     }
 
@@ -53,19 +76,50 @@ impl Default for BinaryCacheConfig {
 /// assert!(!cache_dir.as_str().is_empty());
 /// ```
 #[must_use]
-pub fn resolve_cache_dir() -> Utf8PathBuf {
+pub fn resolve_cache_dir() -> Utf8PathBuf { resolve_cache_dir_with(&ProcessEnv, dirs::home_dir) }
+
+/// Resolves the binary cache directory from an injected environment.
+///
+/// Behaves like [`resolve_cache_dir`] but reads `PG_BINARY_CACHE_DIR`,
+/// `XDG_CACHE_HOME`, `HOME` and `USERPROFILE` from `env`. When the source names
+/// no home, the platform temporary directory remains the last resort; a host
+/// home lookup is deliberately skipped so an injected source stays closed.
+///
+/// # Examples
+///
+/// ```
+/// use ortho_config::MapEnv;
+/// use pg_embedded_setup_unpriv::cache::resolve_cache_dir_with_env;
+///
+/// let env = MapEnv::new().with_var("XDG_CACHE_HOME", "/tmp/cache-home");
+/// let cache = resolve_cache_dir_with_env(&env);
+/// assert_eq!(cache.as_str(), "/tmp/cache-home/pg-embedded/binaries");
+/// ```
+#[must_use]
+pub fn resolve_cache_dir_with_env(env: &dyn EnvSource) -> Utf8PathBuf {
+    resolve_cache_dir_with(env, || {
+        env.get("HOME")
+            .or_else(|| env.get("USERPROFILE"))
+            .map(PathBuf::from)
+    })
+}
+
+fn resolve_cache_dir_with(
+    env: &dyn EnvSource,
+    home: impl FnOnce() -> Option<PathBuf>,
+) -> Utf8PathBuf {
     // Check explicit environment variable first
-    if let Some(dir) = resolve_from_env() {
+    if let Some(dir) = resolve_from_env(env) {
         return dir;
     }
 
     // Try XDG cache home
-    if let Some(dir) = resolve_from_xdg_cache() {
+    if let Some(dir) = resolve_from_xdg_cache(env) {
         return dir;
     }
 
     // Fall back to home directory
-    if let Some(dir) = resolve_from_home() {
+    if let Some(dir) = resolve_from_home(home()) {
         return dir;
     }
 
@@ -77,43 +131,38 @@ pub fn resolve_cache_dir() -> Utf8PathBuf {
     })
 }
 
-/// Attempts to resolve cache directory from `PG_BINARY_CACHE_DIR` environment variable.
-fn resolve_from_env() -> Option<Utf8PathBuf> {
-    let raw = std::env::var("PG_BINARY_CACHE_DIR").ok()?;
+/// Reads a non-empty, UTF-8 environment value, trimming surrounding space.
+fn non_empty_utf8(env: &dyn EnvSource, key: &str) -> Option<String> {
+    let raw: OsString = env.get(key)?;
+    let raw = raw.into_string().ok()?;
     let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    Utf8PathBuf::from_path_buf(PathBuf::from(trimmed)).ok()
+    (!trimmed.is_empty()).then(|| trimmed.to_owned())
+}
+
+/// Attempts to resolve cache directory from `PG_BINARY_CACHE_DIR` environment variable.
+fn resolve_from_env(env: &dyn EnvSource) -> Option<Utf8PathBuf> {
+    non_empty_utf8(env, "PG_BINARY_CACHE_DIR").map(Utf8PathBuf::from)
 }
 
 /// Attempts to resolve cache directory from `XDG_CACHE_HOME`.
-fn resolve_from_xdg_cache() -> Option<Utf8PathBuf> {
-    let raw = std::env::var("XDG_CACHE_HOME").ok()?;
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    let path = Utf8PathBuf::from_path_buf(PathBuf::from(trimmed)).ok()?;
-    Some(path.join(CACHE_SUBDIR))
+fn resolve_from_xdg_cache(env: &dyn EnvSource) -> Option<Utf8PathBuf> {
+    non_empty_utf8(env, "XDG_CACHE_HOME")
+        .map(|trimmed| Utf8PathBuf::from(trimmed).join(CACHE_SUBDIR))
 }
 
-/// Attempts to resolve cache directory from home directory.
-fn resolve_from_home() -> Option<Utf8PathBuf> {
-    let home = dirs::home_dir()?;
-    let path = Utf8PathBuf::from_path_buf(home).ok()?;
+/// Attempts to resolve cache directory from a home directory.
+fn resolve_from_home(home: Option<PathBuf>) -> Option<Utf8PathBuf> {
+    let path = Utf8PathBuf::from_path_buf(home?).ok()?;
     Some(path.join(".cache").join(CACHE_SUBDIR))
 }
 
 #[cfg(test)]
 mod tests {
     //! Tests for cache configuration parsing.
-    use std::ffi::OsString;
-
+    use ortho_config::MapEnv;
     use rstest::rstest;
 
     use super::*;
-    use crate::test_support::scoped_env;
 
     /// Consolidated test for `resolve_cache_dir` with various environment configurations.
     #[rstest]
@@ -138,19 +187,15 @@ mod tests {
         #[case] xdg_cache_home: Option<&str>,
         #[case] expected: Utf8PathBuf,
     ) {
-        let env_vars = vec![
-            (
-                OsString::from("PG_BINARY_CACHE_DIR"),
-                pg_cache_dir.map(OsString::from),
-            ),
-            (
-                OsString::from("XDG_CACHE_HOME"),
-                xdg_cache_home.map(OsString::from),
-            ),
-        ];
+        let mut env = MapEnv::new();
+        if let Some(value) = pg_cache_dir {
+            env.insert("PG_BINARY_CACHE_DIR", value);
+        }
+        if let Some(value) = xdg_cache_home {
+            env.insert("XDG_CACHE_HOME", value);
+        }
 
-        let _guard = scoped_env(env_vars);
-        let result = resolve_cache_dir();
+        let result = resolve_cache_dir_with_env(&env);
         assert_eq!(result, expected);
     }
 
@@ -161,12 +206,8 @@ mod tests {
     }
 
     #[test]
-    fn binary_cache_config_default_uses_resolved_dir() {
-        let _guard = scoped_env([
-            (OsString::from("PG_BINARY_CACHE_DIR"), None),
-            (OsString::from("XDG_CACHE_HOME"), None),
-        ]);
-        let config = BinaryCacheConfig::default();
+    fn binary_cache_config_from_env_uses_resolved_dir() {
+        let config = BinaryCacheConfig::from_env(&MapEnv::new());
         assert!(config.cache_dir.as_str().contains("pg-embedded"));
     }
 

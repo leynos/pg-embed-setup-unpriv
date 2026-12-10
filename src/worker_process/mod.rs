@@ -265,6 +265,14 @@ impl<'a> WorkerProcess<'a> {
         command.arg(self.request.operation.as_str());
         command.arg(payload_path);
         privileges::apply(payload_path, &mut command)?;
+        // Give the worker its own process group so a timeout can terminate
+        // `initdb` or `pg_ctl` descendants with it, rather than leaving them
+        // holding the data directory.
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt as _;
+            command.process_group(0);
+        }
         command.stdout(Stdio::piped());
         command.stderr(Stdio::piped());
         Ok(command)
@@ -331,8 +339,36 @@ impl<'a> WorkerProcess<'a> {
         Ok(output)
     }
 
+    /// Terminates the worker and, on Unix, every process in its group.
+    ///
+    /// The worker is spawned as a process-group leader so `initdb` and
+    /// `pg_ctl` descendants are terminated with it on timeout or cancellation.
+    #[cfg(unix)]
+    fn terminate_child(child: &mut Child) -> std::io::Result<()> {
+        use nix::{
+            errno::Errno,
+            sys::signal::{Signal, killpg},
+            unistd::Pid,
+        };
+
+        let pid = i32::try_from(child.id()).map_err(|_| {
+            std::io::Error::new(
+                ErrorKind::InvalidInput,
+                "worker pid does not fit in a process-group id",
+            )
+        })?;
+        match killpg(Pid::from_raw(pid), Signal::SIGKILL) {
+            Ok(()) | Err(Errno::ESRCH) => Ok(()),
+            Err(err) => Err(std::io::Error::from_raw_os_error(err as i32)),
+        }
+    }
+
+    /// Terminates the worker on platforms without process groups.
+    #[cfg(not(unix))]
+    fn terminate_child(child: &mut Child) -> std::io::Result<()> { child.kill() }
+
     fn handle_wait_error(mut child: Child, error: std::io::Error) -> BootstrapResult<Output> {
-        let kill_result = child.kill();
+        let kill_result = Self::terminate_child(&mut child);
         let wait_result = child.wait_with_output();
         let mut message = format!("failed to wait for worker command: {error}");
         drop(error);
@@ -356,7 +392,7 @@ impl<'a> WorkerProcess<'a> {
     }
 
     fn handle_timeout(&self, child: &mut Child) -> BootstrapResult<()> {
-        match child.kill() {
+        match Self::terminate_child(child) {
             Ok(()) => Ok(()),
             // `InvalidInput` indicates the child has already exited; ignore it.
             Err(err) if err.kind() == ErrorKind::InvalidInput => Ok(()),
@@ -369,10 +405,18 @@ impl<'a> WorkerProcess<'a> {
 
     fn handle_exit(operation: WorkerOperation, output: &Output) -> BootstrapResult<()> {
         if output.status.success() {
-            Ok(())
-        } else {
-            Err(render_failure(operation.error_context(), output))
+            return Ok(());
         }
+        let err = render_failure(operation.error_context(), output);
+        if output.status.code() == Some(crate::worker::TRANSIENT_EXIT_CODE) {
+            let kind = err.kind();
+            return Err(BootstrapError::new(
+                kind,
+                err.into_report()
+                    .wrap_err(crate::error::WorkerTransientFailure),
+            ));
+        }
+        Err(err)
     }
 
     fn close_payload(payload_path: TempPath) -> BootstrapResult<()> {

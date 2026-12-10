@@ -13,8 +13,7 @@ use std::{
 };
 
 use color_eyre::eyre::{Result, ensure, eyre};
-use nix::unistd::geteuid;
-use pg_embedded_setup_unpriv::{BootstrapErrorKind, bootstrap_for_tests};
+use pg_embedded_setup_unpriv::{BootstrapErrorKind, bootstrap_for_tests_with_env};
 use rstest::rstest;
 
 #[path = "support/cap_fs_bootstrap.rs"]
@@ -29,21 +28,8 @@ mod sandbox;
 use pg_worker_helpers::{pg_worker_binary, run_pg_worker};
 use sandbox::TestSandbox;
 
-fn skip_worker_validation_when_unprivileged(test_name: &str) -> bool {
-    if geteuid().is_root() {
-        return false;
-    }
-
-    tracing::warn!("skipping {test_name}: requires root privileges");
-    true
-}
-
 #[test]
 fn bootstrap_fails_when_worker_binary_missing() -> Result<()> {
-    if skip_worker_validation_when_unprivileged("missing worker binary validation") {
-        return Ok(());
-    }
-
     let sandbox = TestSandbox::new("missing-worker-binary")?;
     let missing_worker = sandbox.install_dir().join("nonexistent-worker");
     ensure!(
@@ -57,7 +43,9 @@ fn bootstrap_fails_when_worker_binary_missing() -> Result<()> {
         Some(OsString::from(missing_worker.as_str())),
     ));
 
-    let outcome = sandbox.with_env(env_vars, bootstrap_for_tests);
+    let outcome = sandbox.with_env(env_vars, |env| {
+        bootstrap_for_tests_with_env(std::sync::Arc::new(env))
+    });
     let error = outcome
         .expect_err("bootstrap_for_tests should fail fast when the worker binary is missing");
     ensure!(
@@ -73,10 +61,6 @@ fn bootstrap_fails_when_worker_binary_missing() -> Result<()> {
 
 #[test]
 fn bootstrap_fails_when_worker_path_is_directory() -> Result<()> {
-    if skip_worker_validation_when_unprivileged("directory worker path validation") {
-        return Ok(());
-    }
-
     let sandbox = TestSandbox::new("worker-path-directory")?;
     fs::create_dir_all(sandbox.install_dir().as_std_path())?;
 
@@ -86,7 +70,9 @@ fn bootstrap_fails_when_worker_path_is_directory() -> Result<()> {
         Some(OsString::from(sandbox.install_dir().as_str())),
     ));
 
-    let outcome = sandbox.with_env(env_vars, bootstrap_for_tests);
+    let outcome = sandbox.with_env(env_vars, |env| {
+        bootstrap_for_tests_with_env(std::sync::Arc::new(env))
+    });
     let err = outcome.expect_err("bootstrap_for_tests should reject directory worker paths");
     let message = err.to_string();
     ensure!(
@@ -101,10 +87,6 @@ fn bootstrap_fails_when_worker_path_is_directory() -> Result<()> {
 
 #[test]
 fn bootstrap_fails_when_worker_binary_not_executable() -> Result<()> {
-    if skip_worker_validation_when_unprivileged("non-executable worker validation") {
-        return Ok(());
-    }
-
     let sandbox = TestSandbox::new("worker-path-non-executable")?;
     fs::create_dir_all(sandbox.install_dir().as_std_path())?;
     let worker_path = sandbox.install_dir().join("pg_worker_stub");
@@ -119,7 +101,9 @@ fn bootstrap_fails_when_worker_binary_not_executable() -> Result<()> {
         Some(OsString::from(worker_path.as_str())),
     ));
 
-    let outcome = sandbox.with_env(env_vars, bootstrap_for_tests);
+    let outcome = sandbox.with_env(env_vars, |env| {
+        bootstrap_for_tests_with_env(std::sync::Arc::new(env))
+    });
     let err = outcome.expect_err("bootstrap_for_tests should reject non-executable workers");
     let message = err.to_string();
     ensure!(
@@ -133,11 +117,7 @@ fn bootstrap_fails_when_worker_binary_not_executable() -> Result<()> {
 }
 
 #[test]
-fn bootstrap_fails_on_non_utf8_path_entry_when_root() -> Result<()> {
-    if skip_worker_validation_when_unprivileged("non-utf8 PATH test") {
-        return Ok(());
-    }
-
+fn bootstrap_fails_on_non_utf8_path_entry_during_discovery() -> Result<()> {
     let sandbox = TestSandbox::new("non-utf8-path-entry")?;
     let temp = tempfile::tempdir()?;
     let valid_dir = temp.path().join("valid");
@@ -159,7 +139,9 @@ fn bootstrap_fails_on_non_utf8_path_entry_when_root() -> Result<()> {
     env_vars.push((OsString::from("PG_EMBEDDED_WORKER"), None));
     env_vars.push((OsString::from("PATH"), Some(path_value)));
 
-    let outcome = sandbox.with_env(env_vars, bootstrap_for_tests);
+    let outcome = sandbox.with_env(env_vars, |env| {
+        bootstrap_for_tests_with_env(std::sync::Arc::new(env))
+    });
     let err = outcome.expect_err("bootstrap should fail on non-UTF-8 PATH entry");
     ensure!(
         err.kind() == BootstrapErrorKind::WorkerBinaryPathNonUtf8,

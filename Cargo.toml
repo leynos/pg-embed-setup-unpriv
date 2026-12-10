@@ -287,7 +287,6 @@ result_large_err = "deny"
 
 [dev-dependencies]
 makefile-lossless = "0.4.8"
-temp-env = "0.3"
 color-eyre = "0.6"
 diesel = { version = "2", default-features = false, features = ["postgres"] }
 proptest = "1.12.0"

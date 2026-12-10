@@ -63,7 +63,11 @@ fn run_child(root: &Path, password: Option<&str>) -> std::io::Result<String> {
         .env_remove("PG_RUNTIME_DIR")
         .env_remove("PG_PASSWORD")
         .env_remove("PG_TEST_BACKEND")
-        .env_remove("PG_EMBEDDED_WORKER");
+        .env(
+            "PG_EMBEDDED_WORKER",
+            test_support::worker_binary_for_tests()
+                .expect("the fresh-cluster suite needs the worker built for this binary"),
+        );
     if let Some(value) = password {
         command.env("PG_PASSWORD", value);
     }

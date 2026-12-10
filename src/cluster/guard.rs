@@ -1,53 +1,39 @@
 //! Lifecycle guard for a running `PostgreSQL` cluster.
 //!
 //! [`ClusterGuard`] manages the non-`Send` components of a cluster's lifecycle:
-//! environment variable restoration and cluster shutdown. It is intentionally
-//! `!Send` to ensure environment guards are dropped on the thread that created
-//! them.
+//! worker shutdown and the tracing span. It is intentionally `!Send` to keep
+//! the documented guard contract stable and to ensure shutdown happens on the
+//! thread that created the cluster.
 //!
 //! # Architecture
 //!
 //! The guard holds:
-//! - **Environment guards**: `ScopedEnv` instances that restore environment variables when dropped
-//! - **Shutdown resources**: Runtime, `PostgreSQL` instance, and configuration needed to cleanly
-//!   stop the cluster
-//! - **Tracing span**: Keeps the cluster's observability span alive
+//! - **Shutdown resources**: the runtime mode, bootstrap settings and the environment handed to
+//!   every worker lifecycle call
+//! - **Tracing span**: keeps the cluster's observability span alive
 //!
 //! # Drop Behaviour
 //!
-//! When dropped, the guard:
-//! 1. Stops the `PostgreSQL` cluster (gracefully if possible)
-//! 2. Restores environment variables to their pre-cluster state
+//! When dropped, the guard asks `pg_worker` to stop the cluster and then runs
+//! the configured cleanup. No process environment is changed.
 //!
 //! # Thread Safety
 //!
-//! `ClusterGuard` is intentionally `!Send` because `ScopedEnv` uses thread-local
-//! storage to track environment changes. Dropping on a different thread would
-//! corrupt the environment restoration logic.
-//!
-//! # Testing
-//!
-//! `ClusterGuard`'s shutdown and environment-restoration behaviour is tested
-//! in `tests/cluster_split_constructors.rs`:
-//!
-//! - `new_split_creates_working_handle_and_guard`: Verifies that dropping the guard stops the
-//!   `PostgreSQL` cluster (`postmaster.pid` is removed) and restores environment variables to their
-//!   pre-cluster state.
-//!
-//! - `start_async_split_creates_working_handle_and_guard`: Tests the async variant with the same
-//!   shutdown and restoration assertions.
+//! `ClusterGuard` is intentionally `!Send`. A guard is tied to the thread that
+//! created its runtime and observability span; moving it would break that
+//! ownership even though the environment no longer uses thread-local storage.
 
-use postgresql_embedded::PostgreSQL;
+use std::{marker::PhantomData, rc::Rc};
+
 use tracing::{info, warn};
 
 use super::{runtime_mode::ClusterRuntime, shutdown};
-use crate::{CleanupMode, TestBootstrapSettings, env::ScopedEnv, observability::LOG_TARGET};
+use crate::{CleanupMode, TestBootstrapSettings, observability::LOG_TARGET};
 
 /// Lifecycle guard for a running `PostgreSQL` cluster.
 ///
-/// This guard manages cluster shutdown and environment restoration. It is
-/// intentionally `!Send` to ensure thread-local environment state is handled
-/// correctly.
+/// This guard manages cluster shutdown. It is intentionally `!Send` to keep the
+/// documented ownership contract.
 ///
 /// # Obtaining a Guard
 ///
@@ -61,7 +47,7 @@ use crate::{CleanupMode, TestBootstrapSettings, env::ScopedEnv, observability::L
 /// // handle: ClusterHandle (Send + Sync)
 /// // guard: ClusterGuard (!Send, manages lifecycle)
 ///
-/// // When guard drops, cluster shuts down and environment is restored
+/// // When guard drops, the cluster shuts down
 /// # Ok::<(), pg_embedded_setup_unpriv::BootstrapError>(())
 /// ```
 ///
@@ -97,36 +83,51 @@ use crate::{CleanupMode, TestBootstrapSettings, env::ScopedEnv, observability::L
 pub struct ClusterGuard {
     /// Runtime mode: either owns a runtime (sync) or runs on caller's runtime (async).
     pub(super) runtime: ClusterRuntime,
-    /// The `PostgreSQL` instance, taken during shutdown.
-    pub(super) postgres: Option<PostgreSQL>,
     /// Bootstrap settings needed for shutdown operations.
     pub(super) bootstrap: TestBootstrapSettings,
-    /// Whether the cluster is managed via the worker subprocess.
-    pub(super) is_managed_via_worker: bool,
-    /// Environment variables applied to the cluster.
+    /// Environment variables applied to the worker lifecycle.
     pub(super) env_vars: Vec<(String, Option<String>)>,
-    /// Optional worker environment guard.
-    pub(super) worker_guard: Option<ScopedEnv>,
-    /// Main environment guard (must drop last among env guards).
-    pub(super) _env_guard: ScopedEnv,
     /// Keeps the cluster span alive for the lifetime of the guard.
     pub(super) _cluster_span: tracing::Span,
+    /// Set once an explicit stop has run, so drop does not stop again.
+    pub(super) stopped: bool,
+    /// `!Send` and `!Sync` so drops stay on the creating thread.
+    _not_send_or_sync: PhantomData<Rc<()>>,
 }
 
-// Note: ClusterGuard is !Send because it contains ScopedEnv which has
-// PhantomData<Rc<()>>. This is verified by the test in tests/test_cluster.rs
-// which uses a compile_fail doctest to ensure the type cannot be sent across
-// threads.
-
 impl ClusterGuard {
-    /// Extends the guard to cover an additional scoped environment.
-    ///
-    /// Primarily used by fixtures that need to ensure `PG_EMBEDDED_WORKER`
-    /// remains set for the duration of the cluster lifetime.
-    #[must_use]
-    pub fn with_worker_guard(mut self, worker_guard: Option<ScopedEnv>) -> Self {
-        self.worker_guard = worker_guard;
-        self
+    /// Builds a guard for a synchronous cluster that owns `runtime`.
+    pub(super) const fn new_sync(
+        runtime: ClusterRuntime,
+        bootstrap: TestBootstrapSettings,
+        env_vars: Vec<(String, Option<String>)>,
+        cluster_span: tracing::Span,
+    ) -> Self {
+        Self {
+            runtime,
+            bootstrap,
+            env_vars,
+            _cluster_span: cluster_span,
+            stopped: false,
+            _not_send_or_sync: PhantomData,
+        }
+    }
+
+    /// Builds a guard for an async cluster on the caller's runtime.
+    #[cfg(feature = "async-api")]
+    pub(super) const fn new_async(
+        bootstrap: TestBootstrapSettings,
+        env_vars: Vec<(String, Option<String>)>,
+        cluster_span: tracing::Span,
+    ) -> Self {
+        Self {
+            runtime: ClusterRuntime::Async,
+            bootstrap,
+            env_vars,
+            _cluster_span: cluster_span,
+            stopped: false,
+            _not_send_or_sync: PhantomData,
+        }
     }
 
     /// Overrides the cleanup mode used when the guard is dropped.
@@ -152,73 +153,41 @@ impl ClusterGuard {
 
 impl Drop for ClusterGuard {
     fn drop(&mut self) {
-        if self.should_skip_shutdown() {
+        if self.stopped {
             return;
         }
         self.perform_shutdown();
-        // Environment guards drop after this block, restoring the process state.
     }
 }
 
 impl ClusterGuard {
-    /// Returns true if shutdown should be skipped.
-    ///
-    /// Shutdown is skipped if the cluster was already stopped (e.g., via
-    /// `stop_async()`) or if the postgres handle was never initialized.
-    const fn should_skip_shutdown(&self) -> bool {
-        self.postgres.is_none() && !self.is_managed_via_worker
-    }
-
-    /// Performs cluster shutdown, logging and delegating to the appropriate path.
+    /// Performs cluster shutdown, logging and delegating to the appropriate
+    /// runtime path.
     fn perform_shutdown(&mut self) {
         let context = shutdown::stop_context(&self.bootstrap.settings);
         let is_async = self.runtime.is_async();
         info!(
             target: LOG_TARGET,
             context = %context,
-            worker_managed = self.is_managed_via_worker,
             async_mode = is_async,
             "stopping embedded postgres cluster"
         );
 
-        if is_async {
-            self.drop_async_cluster(&context);
-        } else {
-            self.drop_sync_cluster(&context);
-        }
-    }
-
-    /// Asynchronous drop path: best-effort cleanup for async clusters.
-    fn drop_async_cluster(&mut self, context: &str) {
-        shutdown::drop_async_cluster(shutdown::DropContext {
-            is_managed_via_worker: self.is_managed_via_worker,
-            postgres: &mut self.postgres,
+        let drop_context = shutdown::DropContext {
             bootstrap: &self.bootstrap,
             env_vars: &self.env_vars,
-            context,
-        });
-    }
-
-    /// Synchronous drop path: stops the cluster using the owned runtime.
-    fn drop_sync_cluster(&mut self, context: &str) {
-        let ClusterRuntime::Sync(ref runtime) = self.runtime else {
-            // Should never happen: drop_sync_cluster is only called for sync mode.
+            context: &context,
+        };
+        if is_async {
+            shutdown::drop_async_cluster(drop_context);
+        } else if let ClusterRuntime::Sync(ref runtime) = self.runtime {
+            shutdown::drop_sync_cluster(runtime, drop_context);
+        } else {
+            // Should never happen: the async mode was handled above.
             warn!(
                 target: LOG_TARGET,
-                "drop_sync_cluster called with non-sync runtime mode; skipping shutdown"
+                "sync drop reached an async runtime mode; skipping shutdown"
             );
-            return;
-        };
-
-        shutdown::drop_sync_cluster(
-            runtime,
-            shutdown::DropContext {
-                is_managed_via_worker: self.is_managed_via_worker,
-                postgres: &mut self.postgres,
-                bootstrap: &self.bootstrap,
-                env_vars: &self.env_vars,
-                context,
-            },
-        );
+        }
     }
 }

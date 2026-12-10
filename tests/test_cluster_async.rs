@@ -9,8 +9,11 @@
 
 #![cfg(all(unix, feature = "async-api"))]
 
+use std::sync::Arc;
+
 use color_eyre::eyre::{Result, ensure};
-use pg_embedded_setup_unpriv::{ScopedEnv, TestCluster, test_support::scoped_env};
+use ortho_config::EnvSource;
+use pg_embedded_setup_unpriv::TestCluster;
 use rstest::rstest;
 
 #[path = "support/cap_fs_bootstrap.rs"]
@@ -25,18 +28,19 @@ mod serial;
 use sandbox::TestSandbox;
 use serial::{ScenarioLocalGuard, local_serial_guard};
 
-async fn start_sandboxed_cluster() -> Result<(TestCluster, TestSandbox, ScopedEnv)> {
+async fn start_sandboxed_cluster() -> Result<(TestCluster, TestSandbox)> {
     let sandbox = TestSandbox::new("test-cluster-async")?;
     sandbox.reset()?;
-    let env_vars = sandbox.env_without_timezone();
-    let runtime_dir = sandbox.with_env(env_vars.clone(), || std::env::var("PG_RUNTIME_DIR").ok());
+    let injected = sandbox.with_env(sandbox.env_without_timezone(), |env| env);
+    let runtime_dir = injected
+        .get("PG_RUNTIME_DIR")
+        .and_then(|value| value.into_string().ok());
     ensure!(
         runtime_dir.as_deref() == Some(sandbox.install_dir().as_str()),
         "PG_RUNTIME_DIR should match sandbox install dir"
     );
-    let env_guard = scoped_env(env_vars);
-    let cluster = TestCluster::start_async().await?;
-    Ok((cluster, sandbox, env_guard))
+    let cluster = TestCluster::start_async_with_env(Arc::new(injected)).await?;
+    Ok((cluster, sandbox))
 }
 
 /// Verifies that `start_async()` can be called from within an async context.
@@ -49,7 +53,7 @@ async fn start_async_succeeds_in_async_context(
     local_serial_guard: ScenarioLocalGuard,
 ) -> Result<()> {
     let _guard = local_serial_guard;
-    let (cluster, _sandbox, _env_guard) = start_sandboxed_cluster().await?;
+    let (cluster, _sandbox) = start_sandboxed_cluster().await?;
 
     // Verify the cluster is functional by checking settings.
     let settings = cluster.settings();
@@ -68,7 +72,7 @@ async fn start_async_succeeds_in_async_context(
 #[tokio::test(flavor = "current_thread")]
 async fn stop_async_cleans_up_resources(local_serial_guard: ScenarioLocalGuard) -> Result<()> {
     let _guard = local_serial_guard;
-    let (cluster, _sandbox, _env_guard) = start_sandboxed_cluster().await?;
+    let (cluster, _sandbox) = start_sandboxed_cluster().await?;
 
     // Stop should succeed.
     cluster.stop_async().await?;
@@ -83,7 +87,7 @@ async fn async_cluster_provides_connection_metadata(
     local_serial_guard: ScenarioLocalGuard,
 ) -> Result<()> {
     let _guard = local_serial_guard;
-    let (cluster, _sandbox, _env_guard) = start_sandboxed_cluster().await?;
+    let (cluster, _sandbox) = start_sandboxed_cluster().await?;
 
     let connection = cluster.connection();
     let metadata = connection.metadata();
@@ -105,7 +109,7 @@ async fn async_cluster_provides_connection_metadata(
 #[tokio::test(flavor = "current_thread")]
 async fn async_cluster_provides_database_url(local_serial_guard: ScenarioLocalGuard) -> Result<()> {
     let _guard = local_serial_guard;
-    let (cluster, _sandbox, _env_guard) = start_sandboxed_cluster().await?;
+    let (cluster, _sandbox) = start_sandboxed_cluster().await?;
 
     let url = cluster.connection().database_url("test_db");
 
@@ -130,7 +134,7 @@ async fn async_drop_without_stop_does_not_panic(
     local_serial_guard: ScenarioLocalGuard,
 ) -> Result<()> {
     let _guard = local_serial_guard;
-    let (cluster, _sandbox, _env_guard) = start_sandboxed_cluster().await?;
+    let (cluster, _sandbox) = start_sandboxed_cluster().await?;
 
     // Use the cluster briefly to ensure it's functional.
     let _port = cluster.settings().port;

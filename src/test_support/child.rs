@@ -1,35 +1,32 @@
-//! Runs a scoped-environment test body in a child copy of the test binary.
+//! Runs a process-environment test body in a child copy of the test binary.
 //!
-//! These tests exercise the library's own process-environment scope, so they
-//! must change the real process environment. Running each body in a child
-//! process keeps those changes (and the `ENV_LOCK` they hold) out of the
-//! parent test process, so the tests need no `#[serial]` marker and cannot
-//! disturb any other test running in parallel.
+//! A test of code that writes the process environment must change the real
+//! environment. Running the body in a child process keeps those changes out of
+//! the parent test process, so no lock or serial marker is needed and other
+//! tests can run in parallel.
 
 use std::{env, io::Write, process::Command, thread};
 
 /// Names the variable whose presence makes the test binary act as the child.
-const CHILD_MARKER: &str = "ENV_SCOPE_TEST_CHILD";
+const CHILD_MARKER: &str = "PG_EMBED_TEST_CHILD";
 
 /// Line the child prints once its body has returned, so the parent can tell a
 /// body that ran from a filter that matched no test.
-const CHILD_DONE: &str = "ENV_SCOPE_TEST_CHILD: body returned";
+const CHILD_DONE: &str = "PG_EMBED_TEST_CHILD: body returned";
 
 /// Run `body` in a child process, or run it here when this is the child.
 ///
 /// In the parent this re-runs the current test, by its full libtest name, in a
 /// child process and fails unless the child exits successfully after running
 /// `body`; it returns `None`. In the child it runs `body` and returns its
-/// result, so an `Err` or a panic fails the child and therefore the parent.
-///
-/// The parent's own environment must not hold `ENV_SCOPE_TEST_CHILD`: with it
-/// set, the body runs in the parent instead of a child.
+/// result, so a panic in `body` fails the child and therefore the parent.
 ///
 /// # Panics
 ///
 /// Panics in the parent when the child cannot be spawned, fails, or never
 /// reaches the end of `body`.
-pub(super) fn in_child_process<T>(body: impl FnOnce() -> T) -> Option<T> {
+#[doc(hidden)]
+pub fn in_child_process<T>(body: impl FnOnce() -> T) -> Option<T> {
     if env::var_os(CHILD_MARKER).is_some() {
         let result = body();
         let written = writeln!(std::io::stdout().lock(), "{CHILD_DONE}");
@@ -65,20 +62,13 @@ fn rerun_in_child(name: &str) -> Result<(), String> {
 }
 
 /// Full libtest name of the passing test below.
-const PASSING_NAME: &str = "env::tests::child::tests::a_passing_child_is_reported_as_success";
+#[cfg(test)]
+const PASSING_NAME: &str = "test_support::child::tests::a_passing_child_is_reported_as_success";
 
 #[cfg(test)]
 mod tests {
-    //! Checks, through `in_child_process` itself, that a panicking child, an
-    //! `Err` result and a filter that matches no test each fail the parent.
-    //!
-    //! Each of the panic and `Err` cases is `#[should_panic]` on the helper's
-    //! own message; the unmatched-filter case calls `rerun_in_child` directly,
-    //! because the helper derives the test name from its own thread. In
-    //! the child the body fails with a different message, so the child fails
-    //! too, and the parent's `in_child_process` is what raises the expected
-    //! panic; a helper that stopped failing the parent would make the parent
-    //! test fail for not panicking.
+    //! Checks, through `in_child_process` itself, that a panicking child and a
+    //! filter that matches no test each fail the parent.
 
     use super::*;
 
@@ -91,32 +81,13 @@ mod tests {
         assert_eq!(rerun_in_child(PASSING_NAME), Ok(()));
     }
 
-    /// The helper, not just `rerun_in_child`, names the test thread it reruns.
-    #[test]
-    fn the_rerun_uses_the_libtest_thread_name() {
-        let current = thread::current();
-        assert_eq!(
-            current.name(),
-            Some("env::tests::child::tests::the_rerun_uses_the_libtest_thread_name")
-        );
-    }
-
     #[test]
     #[should_panic(expected = "the child run of the test failed")]
     fn a_panicking_child_fails_the_parent() { in_child_process(|| panic!("the body panicked")); }
 
     #[test]
-    #[should_panic(expected = "the child run of the test failed")]
-    fn an_err_result_in_the_child_fails_the_parent() {
-        let outcome = in_child_process(|| Err::<(), &str>("the body returned an error"));
-        // Only the child reaches this line: surface its `Err` as a failure
-        // whose message differs from the parent's.
-        assert_eq!(outcome, Some(Ok(())), "the body returned an error");
-    }
-
-    #[test]
     fn a_filter_that_matches_no_test_is_reported_as_failure() {
-        let outcome = rerun_in_child("env::tests::child::tests::no_such_test");
+        let outcome = rerun_in_child("test_support::child::tests::no_such_test");
         assert!(outcome.is_err(), "no matching test must fail: {outcome:?}");
     }
 }

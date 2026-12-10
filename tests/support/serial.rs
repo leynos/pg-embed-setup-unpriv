@@ -1,20 +1,21 @@
 //! Serialization guard shared by behavioural test suites.
 //!
-//! Acquire this guard **before** calling environment helpers such as
-//! [`crate::test_support::with_scoped_env`] to maintain the lock-ordering
-//! contract used throughout the integration scenarios (process lock, scenario
-//! mutex, then environment mutex). Following this order prevents deadlocks when
-//! multiple suites mutate process-wide state.
+//! The guard serializes scenarios that share cluster directories and the
+//! PostgreSQL binary cache. Environment configuration is injected into each
+//! call, so the guard no longer orders an environment mutex.
 
 #[cfg(unix)]
 use std::fs::OpenOptions;
 #[cfg(unix)]
 use std::os::unix::io::AsRawFd;
 #[cfg(unix)]
-use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::path::PathBuf;
 #[cfg(unix)]
 use std::time::{Duration, Instant};
+use std::{
+    path::Path,
+    sync::{Mutex, MutexGuard},
+};
 
 use rstest::fixture;
 
@@ -220,7 +221,16 @@ fn acquire_locked_file(
 pub fn acquire_process_lock() -> ProcessLock {
     let target_dir =
         std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| PathBuf::from("target"), PathBuf::from);
-    if let Err(err) = std::fs::create_dir_all(&target_dir) {
+    acquire_process_lock_at(&target_dir)
+}
+
+/// Takes the cross-process scenario lock under an explicit target directory.
+///
+/// Prefer this over [`acquire_process_lock`] in tests: it selects the lock
+/// without changing the process environment.
+#[cfg(unix)]
+pub fn acquire_process_lock_at(target_dir: &Path) -> ProcessLock {
+    if let Err(err) = std::fs::create_dir_all(target_dir) {
         panic!(
             "failed to create target dir for scenario lock at {}: {err}",
             target_dir.display()
@@ -235,7 +245,12 @@ pub fn acquire_process_lock() -> ProcessLock {
 }
 
 #[cfg(not(unix))]
-fn acquire_process_lock() -> ProcessLock { non_unix::acquire_process_lock() }
+pub fn acquire_process_lock() -> ProcessLock { non_unix::acquire_process_lock() }
+
+#[cfg(not(unix))]
+pub fn acquire_process_lock_at(target_dir: &Path) -> ProcessLock {
+    non_unix::acquire_process_lock_at(target_dir)
+}
 
 #[cfg(test)]
 mod tests {
@@ -331,9 +346,7 @@ mod tests {
     fn acquire_process_lock_places_lock_file_in_cargo_target_dir(
         serial_guard: ScenarioSerialGuard,
     ) {
-        use std::{env, ffi::OsString, fs};
-
-        use pg_embedded_setup_unpriv::test_support::scoped_env;
+        use std::{env, fs};
 
         let _guard = serial_guard;
 
@@ -344,13 +357,7 @@ mod tests {
         fs::create_dir_all(&tmp_dir)
             .expect("failed to create temporary CARGO_TARGET_DIR for acquire_process_lock test");
 
-        // Set CARGO_TARGET_DIR to our test directory using the shared scoped_env
-        // helper, which restores the original value when the guard is dropped.
-        let _env_guard = scoped_env(vec![(
-            OsString::from("CARGO_TARGET_DIR"),
-            Some(tmp_dir.clone().into_os_string()),
-        )]);
-        let _lock = acquire_process_lock();
+        let _lock = acquire_process_lock_at(&tmp_dir);
 
         let entries: Vec<_> = fs::read_dir(&tmp_dir)
             .expect("failed to read temporary CARGO_TARGET_DIR for acquire_process_lock test")

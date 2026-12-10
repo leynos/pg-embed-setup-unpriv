@@ -11,7 +11,7 @@
 use std::time::Duration;
 
 use camino::Utf8PathBuf;
-use color_eyre::eyre::Context;
+use ortho_config::EnvSource;
 use postgresql_embedded::Settings;
 
 use super::{
@@ -19,10 +19,10 @@ use super::{
     env::{
         DEFAULT_SHUTDOWN_TIMEOUT,
         EXPLICIT_WORKER_SOURCE,
-        resolve_explicit_worker,
-        shutdown_timeout_from_env,
+        resolve_explicit_worker_with,
+        shutdown_timeout_from_env_with,
         validate_explicit_shutdown_timeout,
-        worker_binary_from_env,
+        worker_binary_from_env_with,
     },
     mode::{ExecutionMode, ExecutionPrivileges, determine_execution_mode},
 };
@@ -30,6 +30,7 @@ use crate::{
     PgEnvCfg,
     RuntimePreflight,
     TestBootstrapConfig,
+    cache::resolve_cache_dir_with_env,
     error::{BootstrapError, BootstrapResult},
 };
 
@@ -42,15 +43,15 @@ struct LaunchPlan {
 
 impl LaunchPlan {
     /// Resolves the worker binary, the execution mode it implies and the shutdown timeout
-    /// from the process environment.
-    fn resolve(privileges: ExecutionPrivileges) -> BootstrapResult<Self> {
-        let worker_binary = worker_binary_from_env(privileges)?;
+    /// from `env`.
+    fn resolve(privileges: ExecutionPrivileges, env: &dyn EnvSource) -> BootstrapResult<Self> {
+        let worker_binary = worker_binary_from_env_with(privileges, env)?;
         let execution_mode = determine_execution_mode(
             privileges,
             worker_binary.as_ref(),
             AMBIENT_MISSING_WORKER_HINT,
         )?;
-        let shutdown_timeout = shutdown_timeout_from_env()?;
+        let shutdown_timeout = shutdown_timeout_from_env_with(env)?;
         Ok(Self {
             worker_binary,
             execution_mode,
@@ -110,32 +111,44 @@ pub(super) struct ResolvedInputs {
     pub(super) worker_binary: Option<Utf8PathBuf>,
     pub(super) execution_mode: ExecutionMode,
     pub(super) shutdown_timeout: Duration,
+    pub(super) binary_cache_dir: Utf8PathBuf,
+    pub(super) orphan_watcher_enabled: bool,
     pub(super) runtime_preflight: RuntimePreflight,
 }
 
 /// Resolves the inputs for `source`, dispatching to the matching reader.
+///
+/// The configuration itself is loaded by the caller, so one resolver serves
+/// both the process environment and an injected source: `cfg` is the loaded
+/// configuration and `env` supplies every remaining launch input.
 pub(super) fn resolve_inputs(
     kind: BootstrapKind,
+    cfg: PgEnvCfg,
     source: ConfigSource,
     privileges: ExecutionPrivileges,
+    env: &dyn EnvSource,
 ) -> BootstrapResult<ResolvedInputs> {
     match source {
-        ConfigSource::Ambient => resolve_ambient_inputs(kind, privileges),
-        ConfigSource::Explicit(config) => resolve_explicit_inputs(kind, &config, privileges),
+        ConfigSource::Ambient => resolve_ambient_inputs(kind, cfg, privileges, env),
+        ConfigSource::Explicit(config) => resolve_explicit_inputs(kind, &config, privileges, env),
     }
 }
 
-/// Resolves inputs from the process environment, preserving the historical
-/// read order so error precedence does not change.
+/// Resolves inputs from `env` under ambient precedence.
 fn resolve_ambient_inputs(
     kind: BootstrapKind,
+    cfg: PgEnvCfg,
     privileges: ExecutionPrivileges,
+    env: &dyn EnvSource,
 ) -> BootstrapResult<ResolvedInputs> {
-    let cfg = PgEnvCfg::load().context("failed to load configuration via OrthoConfig")?;
-    let settings = build_settings(kind, &cfg)?;
-    let launch = LaunchPlan::resolve(privileges)?;
+    let settings = build_settings(kind, &cfg, env)?;
+    let launch = LaunchPlan::resolve(privileges, env)?;
+    let binary_cache_dir = resolve_binary_cache_dir(&cfg, env);
+    let orphan_watcher_enabled = resolve_orphan_watcher_enabled(env);
 
     Ok(ResolvedInputs {
+        binary_cache_dir,
+        orphan_watcher_enabled,
         cfg,
         settings,
         worker_binary: launch.worker_binary,
@@ -145,22 +158,24 @@ fn resolve_ambient_inputs(
     })
 }
 
-/// Resolves inputs from an explicit configuration without reading the ambient
-/// variables the explicit path replaces.
+/// Resolves inputs from an explicit configuration without reading the
+/// configuration variables the explicit path replaces.
 fn resolve_explicit_inputs(
     kind: BootstrapKind,
     config: &TestBootstrapConfig,
     privileges: ExecutionPrivileges,
+    env: &dyn EnvSource,
 ) -> BootstrapResult<ResolvedInputs> {
     let cfg = config.cfg().clone();
-    let mut settings = build_settings(kind, &cfg)?;
+    let mut settings = build_settings(kind, &cfg, env)?;
     if let Some(url) = config.releases_url() {
         settings.releases_url = validate_releases_url(url)?;
     }
-    let worker_binary = resolve_explicit_worker(
+    let worker_binary = resolve_explicit_worker_with(
         privileges,
         config.worker_binary().cloned(),
         EXPLICIT_WORKER_SOURCE,
+        env,
     )?;
     let execution_mode = determine_execution_mode(
         privileges,
@@ -171,9 +186,13 @@ fn resolve_explicit_inputs(
         Some(timeout) => validate_explicit_shutdown_timeout(timeout)?,
         None => DEFAULT_SHUTDOWN_TIMEOUT,
     };
+    let binary_cache_dir = resolve_binary_cache_dir(&cfg, env);
+    let orphan_watcher_enabled = resolve_orphan_watcher_enabled(env);
 
     Ok(ResolvedInputs {
         cfg,
+        binary_cache_dir,
+        orphan_watcher_enabled,
         settings,
         worker_binary,
         execution_mode,
@@ -182,10 +201,34 @@ fn resolve_explicit_inputs(
     })
 }
 
-fn build_settings(kind: BootstrapKind, cfg: &PgEnvCfg) -> BootstrapResult<Settings> {
+fn build_settings(
+    kind: BootstrapKind,
+    cfg: &PgEnvCfg,
+    env: &dyn EnvSource,
+) -> BootstrapResult<Settings> {
     match kind {
-        BootstrapKind::Default => Ok(cfg.to_settings()?),
-        BootstrapKind::Test => Ok(cfg.to_settings_for_tests()?),
+        BootstrapKind::Default => Ok(cfg.to_settings_with_env(env)?),
+        BootstrapKind::Test => Ok(cfg.to_settings_for_tests_with_env(env)?),
+    }
+}
+
+/// Materializes the binary cache directory before any lifecycle begins.
+fn resolve_binary_cache_dir(cfg: &PgEnvCfg, env: &dyn EnvSource) -> Utf8PathBuf {
+    cfg.binary_cache_dir
+        .clone()
+        .unwrap_or_else(|| resolve_cache_dir_with_env(env))
+}
+
+/// Materializes the orphan-watcher choice before any lifecycle begins.
+fn resolve_orphan_watcher_enabled(env: &dyn EnvSource) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        crate::bootstrap::watcher_enabled(env)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = env;
+        true
     }
 }
 
