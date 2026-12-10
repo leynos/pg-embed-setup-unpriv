@@ -181,11 +181,38 @@ fn a_truncated_body_records_body_read_failed(
     Ok(())
 }
 
-/// A destination that cannot be written records the write failure.
+/// How the test writer refuses the body.
+#[derive(Debug, Clone, Copy)]
+enum WriterFailure {
+    /// Every write returns an error.
+    Error,
+    /// Every write claims zero bytes were written.
+    Zero,
+}
+
+/// A writer that fails in the way its variant names.
+struct FailingWriter(WriterFailure);
+
+impl std::io::Write for FailingWriter {
+    fn write(&mut self, _buffer: &[u8]) -> std::io::Result<usize> {
+        match self.0 {
+            WriterFailure::Error => Err(std::io::Error::other("destination full")),
+            WriterFailure::Zero => Ok(0),
+        }
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+}
+
+/// A destination that cannot be written records the write failure, while the
+/// error text keeps the original body-read wording.
 #[rstest]
 #[serial(metrics_recorder)]
+#[case::error(WriterFailure::Error)]
+#[case::zero(WriterFailure::Zero)]
 fn a_failing_writer_records_body_write_failed(
     #[from(metrics_capture)] capture: MetricsCapture,
+    #[case] kind: WriterFailure,
 ) -> Result<()> {
     let bytes = fixture_archive()?;
     let cap = u64::try_from(bytes.len())
@@ -196,13 +223,13 @@ fn a_failing_writer_records_body_write_failed(
         &url,
         ExtensionDownloadTargetMetric::Archive,
         cap,
-        &mut FailingWriter,
+        &mut FailingWriter(kind),
     )
     .err()
     .ok_or_else(|| eyre!("the writer must fail"))?;
     ensure!(
-        err.to_string().contains("body write failed"),
-        "unexpected message: {err}"
+        err.to_string().contains("body read failed"),
+        "the original read-failure message is kept: {err}"
     );
     let seen = download_metrics(&capture.drain());
     let expected = archive_download(ExtensionDownloadOutcomeMetric::BodyWriteFailed, 1);
@@ -211,17 +238,6 @@ fn a_failing_writer_records_body_write_failed(
         "expected {expected:?}, got {seen:?}"
     );
     Ok(())
-}
-
-/// A writer that refuses every byte.
-struct FailingWriter;
-
-impl std::io::Write for FailingWriter {
-    fn write(&mut self, _buffer: &[u8]) -> std::io::Result<usize> {
-        Err(std::io::Error::other("destination full"))
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
 }
 
 /// One status a retry-sequence property server can return.

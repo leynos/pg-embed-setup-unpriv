@@ -193,7 +193,9 @@ pub(super) fn http_get_with_outcome(
             )
         }
         Err(err) if copy_writer.failed => (
-            Err(eyre!("body write failed: {err}")),
+            // The message stays as it was before the metric existed; the
+            // label, not the text, distinguishes the side.
+            Err(eyre!("body read failed: {err}")),
             ExtensionDownloadOutcomeMetric::BodyWriteFailed,
             attempts,
         ),
@@ -217,7 +219,12 @@ struct ProbeWriter<'a> {
 impl Write for ProbeWriter<'_> {
     fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
         let result = self.inner.write(buffer);
-        if matches!(&result, Err(err) if err.kind() != io::ErrorKind::Interrupted) {
+        let failed = match &result {
+            Err(err) => err.kind() != io::ErrorKind::Interrupted,
+            Ok(0) => !buffer.is_empty(),
+            Ok(_) => false,
+        };
+        if failed {
             self.failed = true;
         }
         result

@@ -106,7 +106,9 @@ pub enum ExtensionDownloadOutcomeMetric {
     /// cut short of its advertised length.
     BodyReadFailed,
     /// The response body could not be written to the destination, as when the
-    /// temporary filesystem is full.
+    /// temporary filesystem is full or the writer reports a zero-byte write.
+    /// The error text keeps the original `body read failed` wording for
+    /// compatibility; this label, not the text, distinguishes the side.
     BodyWriteFailed,
 }
 
