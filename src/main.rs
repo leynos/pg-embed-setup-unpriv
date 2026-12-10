@@ -2,7 +2,7 @@
 //! directory via `initdb`, and prepares a platform-appropriate test cluster.
 //!
 //! The server is **not** started — the installation is left ready for
-//! subsequent use by [`TestCluster`](pg_embedded_setup_unpriv::TestCluster) or
+//! subsequent use by [`TestCluster`](pgtestkit::TestCluster) or
 //! other tools. Configuration is provided via environment variables parsed by
 //! [`OrthoConfig`](https://github.com/leynos/ortho-config). The binary exits
 //! with status code `0` on success and `1` on error.
@@ -30,6 +30,6 @@ struct Cli;
 
 fn main() -> color_eyre::eyre::Result<()> {
     let _cli = Cli::parse();
-    pg_embedded_setup_unpriv::run().map_err(|err| color_eyre::eyre::eyre!(err))?;
+    pgtestkit::run().map_err(|err| color_eyre::eyre::eyre!(err))?;
     Ok(())
 }

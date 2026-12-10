@@ -6,7 +6,7 @@
     }
   },
   "repository": {
-    "full_name": "leynos/pg-embedded-setup-unpriv"
+    "full_name": "leynos/pgtestkit"
   },
   "sender": {
     "login": "local-tester"

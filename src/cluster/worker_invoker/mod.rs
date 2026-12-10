@@ -214,8 +214,8 @@ impl<'a> WorkerInvoker<'a> {
     ///
     /// # Examples
     /// ```ignore
-    /// use pg_embedded_setup_unpriv::{ExecutionPrivileges, WorkerInvoker};
-    /// use pg_embedded_setup_unpriv::test_support::{dummy_settings, test_runtime};
+    /// use pgtestkit::{ExecutionPrivileges, WorkerInvoker};
+    /// use pgtestkit::test_support::{dummy_settings, test_runtime};
     ///
     /// # fn demo() -> color_eyre::eyre::Result<()> {
     /// let runtime = test_runtime()?;
@@ -248,10 +248,10 @@ impl<'a> WorkerInvoker<'a> {
     ///
     /// # Examples
     /// ```ignore
-    /// use pg_embedded_setup_unpriv::{ExecutionPrivileges, WorkerInvoker, WorkerOperation};
-    /// use pg_embedded_setup_unpriv::test_support::{dummy_settings, test_runtime};
+    /// use pgtestkit::{ExecutionPrivileges, WorkerInvoker, WorkerOperation};
+    /// use pgtestkit::test_support::{dummy_settings, test_runtime};
     ///
-    /// # fn demo() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+    /// # fn demo() -> pgtestkit::BootstrapResult<()> {
     /// let runtime = test_runtime()?;
     /// let bootstrap = dummy_settings(ExecutionPrivileges::Unprivileged);
     /// let env = bootstrap.environment.to_env();

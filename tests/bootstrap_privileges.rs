@@ -12,7 +12,7 @@
 
 use color_eyre::eyre::{Result, ensure, eyre};
 use nix::unistd::geteuid;
-use pg_embedded_setup_unpriv::{ExecutionPrivileges, detect_execution_privileges, nobody_uid};
+use pgtestkit::{ExecutionPrivileges, detect_execution_privileges, nobody_uid};
 use rstest_bdd_macros::{given, scenario, then, when};
 
 #[path = "support/bootstrap_sandbox.rs"]

@@ -3,30 +3,31 @@
 ## Who should read this
 
 Read this guide if a project depends on `pg-embed-setup-unpriv` 0.8.0 and is
-moving to 0.9.0.
+moving to `pgtestkit` 0.9.0. `pgtestkit` is the same project under a new name,
+and v0.9.0 is its first release.
 
-For most projects the move is one line: raise the version requirement
-([task 5](#5-raise-the-dependency-requirement)). Test code that uses
-`TestCluster` or the `rstest` fixtures compiles and behaves as before. The
-other tasks matter only to a project that sets `PG_CONFIG_PATH`, uses nested
-`PG_` environment names, chains configuration files with `extends`, depends on
-`ortho_config` itself, or forwards metrics by variant name.
+For most projects the move is a rename: change the dependency and the crate
+path in `use` lines ([task 5](#5-move-the-dependency-to-pgtestkit)). Test code
+that uses `TestCluster` or the `rstest` fixtures then compiles and behaves as
+before. The other tasks matter only to a project that sets `PG_CONFIG_PATH`,
+uses nested `PG_` environment names, chains configuration files with `extends`,
+depends on `ortho_config` itself, or forwards metrics by variant name.
 
-This is also the last release under this name; see
-[Moving to `pgtestkit`](#moving-to-pgtestkit).
+[Moving from `pg-embed-setup-unpriv`](#moving-from-pg-embed-setup-unpriv) lists
+every name that changes, and the ones that do not.
 
 ## Impact at a glance
 
 Find the rows that describe the project, and skip the rest.
 
-| Applies when                                | What to do                                     | Task                                             |
-| ------------------------------------------- | ---------------------------------------------- | ------------------------------------------------ |
-| Always                                      | Raise the requirement to `0.9.0`.              | [5](#5-raise-the-dependency-requirement)         |
-| `PG_CONFIG_PATH` is set                     | Point it at a readable file, or unset it.      | [1](#1-make-an-explicit-pg_config_path-readable) |
-| A `PG_` name is both a scalar and an object | Remove or rename one of the two variables.     | [2](#2-remove-scalarobject-environment-overlaps) |
-| A configuration file uses `extends`         | Keep each chain at 64 files or fewer.          | [3](#3-keep-extends-chains-within-64-files)      |
-| The project uses `ortho_config` itself      | Move its requirement to 0.12.                  | [4](#4-move-a-pinned-ortho_config-to-012)        |
-| A metrics recorder matches variants by name | Add arms for the five new variants, if wanted. | [New extension metrics](#new-extension-metrics)  |
+| Applies when                                | What to do                                               | Task                                             |
+| ------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------ |
+| Always                                      | Depend on `pgtestkit` `0.9.0` and rename the crate path. | [5](#5-move-the-dependency-to-pgtestkit)         |
+| `PG_CONFIG_PATH` is set                     | Point it at a readable file, or unset it.                | [1](#1-make-an-explicit-pg_config_path-readable) |
+| A `PG_` name is both a scalar and an object | Remove or rename one of the two variables.               | [2](#2-remove-scalarobject-environment-overlaps) |
+| A configuration file uses `extends`         | Keep each chain at 64 files or fewer.                    | [3](#3-keep-extends-chains-within-64-files)      |
+| The project uses `ortho_config` itself      | Move its requirement to 0.12.                            | [4](#4-move-a-pinned-ortho_config-to-012)        |
+| A metrics recorder matches variants by name | Add arms for the five new variants, if wanted.           | [New extension metrics](#new-extension-metrics)  |
 
 _Table 1: What to do when moving from v0.8.0 to v0.9.0, by circumstance._
 
@@ -111,7 +112,13 @@ ortho_config = "0.11.0"
 ortho_config = "0.12.0"
 ```
 
-## 5. Raise the dependency requirement
+## 5. Move the dependency to `pgtestkit`
+
+Replace the `pg-embed-setup-unpriv` requirement with `pgtestkit`, then change
+the crate path in each `use` line from `pg_embedded_setup_unpriv` to
+`pgtestkit`. A project that runs the setup binary changes that command name too;
+[Moving from `pg-embed-setup-unpriv`](#moving-from-pg-embed-setup-unpriv) has
+the full list.
 
 ### Before: dependency requirement
 
@@ -126,7 +133,7 @@ pg-embed-setup-unpriv = "0.8.0"
 <!-- tested-example: migration-dependency-after -->
 
 ```toml
-pg-embed-setup-unpriv = "0.9.0"
+pgtestkit = "0.9.0"
 ```
 
 ## New extension metrics
@@ -154,30 +161,37 @@ individually can add the five new arms. See the metrics section of
 [`docs/extensions.md`](extensions.md#metrics) and the Observability section of
 [`docs/users-guide.md`](users-guide.md#observability) for the event boundaries.
 
-## Moving to `pgtestkit`
+## Moving from `pg-embed-setup-unpriv`
 
-v0.9.0 is the final release published as `pg-embed-setup-unpriv`. The name will
-not be used after it. The project continues as `pgtestkit`, whose first release
-is also v0.9.0 and carries the same code under the new name. Every later
-release is published only as `pgtestkit`, from
-<https://github.com/leynos/pgtestkit>.
+`pgtestkit` is the new name of `pg-embed-setup-unpriv`. v0.9.0 is the first
+release published as `pgtestkit`, from <https://github.com/leynos/pgtestkit>.
+The old name had one final release, also v0.9.0, carrying the same code; it
+will not be used again, and every later release is published only as
+`pgtestkit`.
 
-A project can take this release now and rename later, or move straight to
-`pgtestkit` 0.9.0. Three names change:
+Three names change:
 
-| What changes    | `pg-embed-setup-unpriv` 0.9.0 | `pgtestkit` 0.9.0 |
-| --------------- | ----------------------------- | ----------------- |
-| Cargo package   | `pg-embed-setup-unpriv`       | `pgtestkit`       |
-| Rust crate path | `pg_embedded_setup_unpriv`    | `pgtestkit`       |
-| Setup binary    | `pg_embedded_setup_unpriv`    | `pgtestkit`       |
+| What changes    | `pg-embed-setup-unpriv`    | `pgtestkit` |
+| --------------- | -------------------------- | ----------- |
+| Cargo package   | `pg-embed-setup-unpriv`    | `pgtestkit` |
+| Rust crate path | `pg_embedded_setup_unpriv` | `pgtestkit` |
+| Setup binary    | `pg_embedded_setup_unpriv` | `pgtestkit` |
 
-_Table 2: Names that change between the two v0.9.0 releases._
+_Table 2: Names that change with the move to `pgtestkit`._
+
+In practice that is the dependency line in `Cargo.toml`, each
+`use pg_embedded_setup_unpriv::…` line, and any script or CI step that runs or
+installs the setup binary, such as `cargo binstall`.
 
 Everything else keeps its name: the `pg_worker` binary, every `PG_*`
 environment variable including `PG_EMBEDDED_WORKER`, the `.pg.toml` file, the
 `pg_embed::observability` log target, and the cache and data directory layouts.
-A project that has finished the tasks in this guide therefore has nothing
-further to change in its configuration when it renames.
+Existing configuration, caches and CI environment therefore carry over
+untouched.
+
+A project that cannot rename yet can take `pg-embed-setup-unpriv` 0.9.0 first.
+It has the same behaviour, so the other tasks in this guide can be finished
+there and the rename done afterwards.
 
 ## What does not need to change
 
@@ -194,9 +208,10 @@ and how deep an `extends` chain may grow.
 - [ ] Remove scalar/object environment overlaps.
 - [ ] Keep each `extends` chain at 64 files or fewer.
 - [ ] Move any project-level `ortho_config` pin to 0.12.0.
-- [ ] Raise the `pg-embed-setup-unpriv` requirement to `0.9.0`.
+- [ ] Replace the `pg-embed-setup-unpriv` requirement with `pgtestkit` `0.9.0`.
+- [ ] Change `pg_embedded_setup_unpriv` to `pgtestkit` in `use` lines and
+      commands.
 - [ ] Review whether your recorder maps the five new extension metrics by name.
-- [ ] Plan the move to `pgtestkit` for the release after this one.
 
 ## Common errors and fixes
 

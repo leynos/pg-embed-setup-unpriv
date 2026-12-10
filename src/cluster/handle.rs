@@ -23,7 +23,7 @@
 //! ```no_run
 //! use std::sync::OnceLock;
 //!
-//! use pg_embedded_setup_unpriv::{ClusterHandle, TestCluster};
+//! use pgtestkit::{ClusterHandle, TestCluster};
 //!
 //! static SHARED: OnceLock<ClusterHandle> = OnceLock::new();
 //!
@@ -70,12 +70,12 @@ use crate::{
 /// a handle and guard pair:
 ///
 /// ```no_run
-/// use pg_embedded_setup_unpriv::TestCluster;
+/// use pgtestkit::TestCluster;
 ///
 /// let (handle, guard) = TestCluster::new_split()?;
 /// // handle: ClusterHandle (Send + Sync)
 /// // guard: ClusterGuard (!Send, manages lifecycle)
-/// # Ok::<(), pg_embedded_setup_unpriv::BootstrapError>(())
+/// # Ok::<(), pgtestkit::BootstrapError>(())
 /// ```
 #[derive(Debug, Clone)]
 pub struct ClusterHandle {
@@ -103,11 +103,11 @@ impl ClusterHandle {
     /// # Examples
     ///
     /// ```no_run
-    /// use pg_embedded_setup_unpriv::TestCluster;
+    /// use pgtestkit::TestCluster;
     ///
     /// let (handle, _guard) = TestCluster::new_split()?;
     /// let url = handle.settings().url("my_database");
-    /// # Ok::<(), pg_embedded_setup_unpriv::BootstrapError>(())
+    /// # Ok::<(), pgtestkit::BootstrapError>(())
     /// ```
     #[must_use]
     pub const fn settings(&self) -> &Settings { &self.bootstrap.settings }
@@ -117,11 +117,11 @@ impl ClusterHandle {
     /// # Examples
     ///
     /// ```no_run
-    /// use pg_embedded_setup_unpriv::TestCluster;
+    /// use pgtestkit::TestCluster;
     ///
     /// let (handle, _guard) = TestCluster::new_split()?;
     /// let env = handle.environment();
-    /// # Ok::<(), pg_embedded_setup_unpriv::BootstrapError>(())
+    /// # Ok::<(), pgtestkit::BootstrapError>(())
     /// ```
     #[must_use]
     pub const fn environment(&self) -> &TestBootstrapEnvironment { &self.bootstrap.environment }
@@ -131,11 +131,11 @@ impl ClusterHandle {
     /// # Examples
     ///
     /// ```no_run
-    /// use pg_embedded_setup_unpriv::TestCluster;
+    /// use pgtestkit::TestCluster;
     ///
     /// let (handle, _guard) = TestCluster::new_split()?;
     /// let bootstrap = handle.bootstrap();
-    /// # Ok::<(), pg_embedded_setup_unpriv::BootstrapError>(())
+    /// # Ok::<(), pgtestkit::BootstrapError>(())
     /// ```
     #[must_use]
     pub const fn bootstrap(&self) -> &TestBootstrapSettings { &self.bootstrap }
@@ -147,13 +147,13 @@ impl ClusterHandle {
     /// # Examples
     ///
     /// ```no_run
-    /// use pg_embedded_setup_unpriv::TestCluster;
+    /// use pgtestkit::TestCluster;
     ///
     /// let (handle, _guard) = TestCluster::new_split()?;
     /// for extension in handle.installed_extensions() {
     ///     println!("{} {}", extension.name, extension.version);
     /// }
-    /// # Ok::<(), pg_embedded_setup_unpriv::BootstrapError>(())
+    /// # Ok::<(), pgtestkit::BootstrapError>(())
     /// ```
     #[must_use]
     pub fn installed_extensions(&self) -> &[InstalledExtension] {
@@ -165,7 +165,7 @@ impl ClusterHandle {
     /// # Examples
     ///
     /// ```no_run
-    /// use pg_embedded_setup_unpriv::TestCluster;
+    /// use pgtestkit::TestCluster;
     ///
     /// let (handle, _guard) = TestCluster::new_split()?;
     /// let metadata = handle.connection().metadata();
@@ -175,7 +175,7 @@ impl ClusterHandle {
     ///     metadata.host(),
     ///     metadata.port(),
     /// );
-    /// # Ok::<(), pg_embedded_setup_unpriv::BootstrapError>(())
+    /// # Ok::<(), pgtestkit::BootstrapError>(())
     /// ```
     #[must_use]
     pub fn connection(&self) -> TestClusterConnection {
@@ -317,7 +317,7 @@ impl ClusterHandle {
     /// ```no_run
     /// use std::sync::OnceLock;
     ///
-    /// use pg_embedded_setup_unpriv::{ClusterHandle, TestCluster};
+    /// use pgtestkit::{ClusterHandle, TestCluster};
     ///
     /// static SHARED: OnceLock<ClusterHandle> = OnceLock::new();
     ///

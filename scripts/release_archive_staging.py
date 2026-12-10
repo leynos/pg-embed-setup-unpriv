@@ -24,7 +24,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Protocol
 
-PACKAGE_NAME = "pg-embed-setup-unpriv"
+PACKAGE_NAME = "pgtestkit"
 PATH_SEPARATORS = frozenset({"/", "\\"})
 CHECKSUM_SUFFIX = ".sha256"
 
@@ -176,7 +176,7 @@ def archive_stem(target: str, version: str) -> str:
     Examples
     --------
     >>> archive_stem("x86_64-unknown-linux-gnu", "0.5.1")
-    'pg-embed-setup-unpriv-x86_64-unknown-linux-gnu-v0.5.1'
+    'pgtestkit-x86_64-unknown-linux-gnu-v0.5.1'
     """
     _validate_path_component(target, "target")
     _validate_path_component(version, "version")

@@ -13,7 +13,7 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use pg_embedded_setup_unpriv::observability::{
+use pgtestkit::observability::{
     ExtensionArchiveOutcomeMetric,
     ExtensionCacheStateMetric,
     ExtensionDownloadMetric,

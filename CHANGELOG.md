@@ -5,12 +5,21 @@ All notable changes to this crate are recorded here. The format follows
 
 ## 0.9.0
 
-This is the final release published as `pg-embed-setup-unpriv`. The name will
-not be used after it: every later release is published as
-[`pgtestkit`](https://crates.io/crates/pgtestkit), whose v0.9.0 carries the
-same code under the new name. The
-[v0.9.0 migration guide](docs/v0-9-0-migration-guide.md#moving-to-pgtestkit)
-lists the three names that change.
+This is the first release published as `pgtestkit`. The project was previously
+published as `pg-embed-setup-unpriv`, which had one final release, also v0.9.0,
+with the same code; that name will not be used again.
+
+### Renamed
+
+- The Cargo package is `pgtestkit` (it was `pg-embed-setup-unpriv`).
+- The Rust crate path and the setup binary are `pgtestkit` (both were
+  `pg_embedded_setup_unpriv`).
+- The repository is <https://github.com/leynos/pgtestkit>.
+- The `pg_worker` binary, the `PG_*` environment variables, `.pg.toml`, the
+  `pg_embed::observability` log target and the cache and data directory layouts
+  keep their names. The
+  [v0.9.0 migration guide](docs/v0-9-0-migration-guide.md#moving-from-pg-embed-setup-unpriv)
+  lists what to change.
 
 ### Breaking changes
 
@@ -56,25 +65,6 @@ actions these changes require.
   compile-time requirement for a caller of `PgEnvCfg::load_with_env` with its
   own environment source, or of `OrthoConfig` trait methods on `PgEnvCfg`. The
   `json5`, `yaml`, and `toml` features remain enabled.
-
-### Release process
-
-- The `Release` workflow now publishes the crate to crates.io through Trusted
-  Publishing, in place of a manual `cargo publish` with a stored token. A tag
-  push packages a release candidate, publishes it with lading under a
-  short-lived credential that one job holds, and compares what crates.io serves
-  with the candidate before the GitHub release becomes public. The release also
-  carries the crate archive and its `.sha256` sidecar beside the
-  `cargo binstall` archives. See [Releasing the crate](docs/releasing.md) and
-  [ADR 007](docs/adrs/adr-0007-publish-through-trusted-publishing.md).
-- The `Release` workflow no longer accepts a manual dispatch. A tag push is its
-  only trigger, and an interrupted release is completed by re-running the
-  failed jobs of the same run.
-- Every pull request now runs a `Release dry run` workflow, which packages the
-  crate as a release would without holding any credential.
-- `make all` gains `test-release-scripts`, which tests the release scripts on
-  Python 3.14 through `uv`. `make package-crates` and `make publish-check`
-  package the crate and rehearse its publication locally.
 
 ## 0.8.0
 

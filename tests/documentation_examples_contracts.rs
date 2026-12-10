@@ -14,7 +14,7 @@ use std::collections::BTreeSet;
 use cap_std::{ambient_authority, fs::Dir};
 use color_eyre::eyre::{Context, ContextCompat, Result, bail, ensure};
 use documentation_examples::{DocumentedExample, documented_example, load_documented_examples};
-use pg_embedded_setup_unpriv::PgEnvCfg;
+use pgtestkit::PgEnvCfg;
 
 /// The package name the previous release was published under.
 ///
@@ -262,7 +262,7 @@ fn assert_extension_environment(example: &DocumentedExample) -> Result<()> {
 /// and gives both steps the same version and cache.
 fn assert_ci_example(example: &DocumentedExample) -> Result<()> {
     assert_known_variables(example)?;
-    let binary = std::path::Path::new(env!("CARGO_BIN_EXE_pg_embedded_setup_unpriv"))
+    let binary = std::path::Path::new(env!("CARGO_BIN_EXE_pgtestkit"))
         .file_stem()
         .and_then(|stem| stem.to_str())
         .context("the setup binary has a UTF-8 name")?;

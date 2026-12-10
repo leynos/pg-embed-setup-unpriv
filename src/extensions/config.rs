@@ -31,7 +31,7 @@ const CACHE_SUBDIR: &str = "pg-embedded/extensions";
 /// # Examples
 ///
 /// ```
-/// use pg_embedded_setup_unpriv::extensions::resolve_extension_cache_dir;
+/// use pgtestkit::extensions::resolve_extension_cache_dir;
 ///
 /// assert!(!resolve_extension_cache_dir().as_str().is_empty());
 /// ```
@@ -84,7 +84,7 @@ impl ExtensionRequest {
     /// # Examples
     ///
     /// ```
-    /// use pg_embedded_setup_unpriv::{PgEnvCfg, extensions::ExtensionRequest};
+    /// use pgtestkit::{PgEnvCfg, extensions::ExtensionRequest};
     ///
     /// let cfg = PgEnvCfg {
     ///     extensions: Some("vector, vector".into()),
@@ -93,7 +93,7 @@ impl ExtensionRequest {
     /// };
     /// let request = ExtensionRequest::from_config(&cfg)?.expect("names were declared");
     /// assert_eq!(request.names.len(), 1, "duplicates collapse in order");
-    /// # Ok::<(), pg_embedded_setup_unpriv::BootstrapError>(())
+    /// # Ok::<(), pgtestkit::BootstrapError>(())
     /// ```
     pub fn from_config(cfg: &PgEnvCfg) -> BootstrapResult<Option<Self>> {
         let names = parse_names(cfg.extensions.as_deref().unwrap_or_default())?;

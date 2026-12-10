@@ -11,7 +11,7 @@ use std::{path::PathBuf, thread, time::Duration};
 
 use camino::Utf8PathBuf;
 use color_eyre::eyre::{Context, Result, ensure, eyre};
-use pg_embedded_setup_unpriv::{
+use pgtestkit::{
     BootstrapResult,
     ClusterGuard,
     ClusterHandle,

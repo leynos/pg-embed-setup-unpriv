@@ -88,7 +88,7 @@ pub mod worker_process_test_api {
         /// # use std::time::Duration;
         /// # use camino::Utf8Path;
         /// # use postgresql_embedded::Settings;
-        /// # use pg_embedded_setup_unpriv::{
+        /// # use pgtestkit::{
         /// #     WorkerOperation,
         /// #     worker_process_test_api::{WorkerRequest, WorkerRequestArgs},
         /// # };
@@ -289,7 +289,7 @@ use crate::error::{ConfigError, ConfigResult};
 ///
 /// ```no_run
 /// use camino::Utf8Path;
-/// use pg_embedded_setup_unpriv::ambient_dir_and_path;
+/// use pgtestkit::ambient_dir_and_path;
 ///
 /// # fn main() -> color_eyre::Result<()> {
 /// let (dir, relative) = ambient_dir_and_path(Utf8Path::new("./data"))?;
@@ -329,7 +329,7 @@ fn is_blank(value: &serde_json::Value) -> bool {
 ///
 /// # Examples
 /// ```
-/// use pg_embedded_setup_unpriv::PgEnvCfg;
+/// use pgtestkit::PgEnvCfg;
 ///
 /// let cfg = PgEnvCfg::default();
 /// assert!(cfg.port.is_none());
@@ -424,7 +424,7 @@ impl PgEnvCfg {
     /// use std::sync::Arc;
     ///
     /// use ortho_config::MapEnv;
-    /// use pg_embedded_setup_unpriv::PgEnvCfg;
+    /// use pgtestkit::PgEnvCfg;
     ///
     /// // A fresh directory is the working directory and every discovery
     /// // location, so no file on the host takes part.
@@ -446,7 +446,7 @@ impl PgEnvCfg {
     where
         E: EnvSource + ScanEnvSource + 'static,
     {
-        let args = [OsString::from("pg-embedded-setup-unpriv")];
+        let args = [OsString::from("pgtestkit")];
         if composed_no_source(Self::compose_layers_from_iter_with_env(
             args.clone(),
             Arc::clone(&env),
@@ -470,11 +470,11 @@ impl PgEnvCfg {
     ///
     /// # Examples
     /// ```no_run
-    /// use pg_embedded_setup_unpriv::PgEnvCfg;
+    /// use pgtestkit::PgEnvCfg;
     ///
     /// let cfg = PgEnvCfg::default();
     /// let settings = cfg.to_settings()?;
-    /// # Ok::<(), pg_embedded_setup_unpriv::Error>(())
+    /// # Ok::<(), pgtestkit::Error>(())
     /// ```
     ///
     /// # Returns
@@ -491,11 +491,11 @@ impl PgEnvCfg {
     ///
     /// # Examples
     /// ```no_run
-    /// use pg_embedded_setup_unpriv::PgEnvCfg;
+    /// use pgtestkit::PgEnvCfg;
     ///
     /// let cfg = PgEnvCfg::default();
     /// let settings = cfg.to_settings_for_tests()?;
-    /// # Ok::<(), pg_embedded_setup_unpriv::Error>(())
+    /// # Ok::<(), pgtestkit::Error>(())
     /// ```
     ///
     /// # Errors
@@ -510,11 +510,11 @@ impl PgEnvCfg {
     ///
     /// # Examples
     /// ```no_run
-    /// use pg_embedded_setup_unpriv::PgEnvCfg;
+    /// use pgtestkit::PgEnvCfg;
     ///
     /// let cfg = PgEnvCfg::default();
     /// let settings = cfg.to_settings_with_context(true)?;
-    /// # Ok::<(), pg_embedded_setup_unpriv::Error>(())
+    /// # Ok::<(), pgtestkit::Error>(())
     /// ```
     ///
     /// # Errors

@@ -5,11 +5,7 @@ use std::{cell::RefCell, ffi::OsString, fs};
 
 use camino::Utf8PathBuf;
 use color_eyre::eyre::{Context, Report, Result, ensure, eyre};
-use pg_embedded_setup_unpriv::{
-    BootstrapResult,
-    bootstrap_for_tests,
-    test_support::capture_debug_logs,
-};
+use pgtestkit::{BootstrapResult, bootstrap_for_tests, test_support::capture_debug_logs};
 use rstest::fixture;
 use rstest_bdd_macros::{given, scenario, then, when};
 

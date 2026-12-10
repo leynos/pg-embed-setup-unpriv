@@ -1,11 +1,11 @@
-# pg_embedded_setup_unpriv
+# pgtestkit
 
 [![Ask DeepWiki][dw]][deepwiki] [![Crates.io Version][crates]][package]
 
 [dw]: https://deepwiki.com/badge.svg
-[deepwiki]: https://deepwiki.com/leynos/pg-embed-setup-unpriv
-[crates]: https://img.shields.io/crates/v/pg-embed-setup-unpriv "crates.io package"
-[package]: https://crates.io/crates/pg-embed-setup-unpriv
+[deepwiki]: https://deepwiki.com/leynos/pgtestkit
+[crates]: https://img.shields.io/crates/v/pgtestkit "crates.io package"
+[package]: https://crates.io/crates/pgtestkit
 
 *Zero-configuration PostgreSQL test fixtures for Rust—whether you're root or
 not.*
@@ -16,18 +16,16 @@ environment variables, and no clean-up code.
 
 A [df12 Productions](https://df12.studio/) project.
 
-> **This crate is becoming `pgtestkit`.** v0.9.0 is the final release
-> published as `pg-embed-setup-unpriv`, and the name will not be used after
-> it. Every later release is published as
-> [`pgtestkit`](https://crates.io/crates/pgtestkit), from
-> <https://github.com/leynos/pgtestkit>. `pgtestkit` v0.9.0 carries the same
-> code under the new name, so new projects should start there. The
-> [migration guide](docs/v0-9-0-migration-guide.md#moving-to-pgtestkit) lists
-> the three names to change.
+> **Formerly `pg-embed-setup-unpriv`.** v0.9.0 is the first release published as
+> `pgtestkit`. The old name had one final release, also v0.9.0, and will not
+> be used again. Moving an existing project means changing three names, which
+> the
+> [migration guide](docs/v0-9-0-migration-guide.md#moving-from-pg-embed-setup-unpriv)
+> lists.
 
 ______________________________________________________________________
 
-## Why pg_embedded_setup_unpriv?
+## Why pgtestkit?
 
 Integration tests against PostgreSQL should be straightforward, but
 environments vary: CI containers often run as root, developer laptops do not,
@@ -57,7 +55,7 @@ Add the crate and `rstest` to `Cargo.toml` as test-only dependencies:
 
 ```toml
 [dev-dependencies]
-pg-embed-setup-unpriv = "0.9.0"
+pgtestkit = "0.9.0"
 rstest = "0.28"
 ```
 
@@ -68,7 +66,7 @@ Create `tests/database.rs`:
 <!-- tested-example: readme-basic-usage -->
 
 ```rust,test_harness,no_run
-use pg_embedded_setup_unpriv::{test_support::test_cluster, TestCluster};
+use pgtestkit::{test_support::test_cluster, TestCluster};
 use rstest::rstest;
 
 #[rstest]
@@ -119,7 +117,7 @@ ______________________________________________________________________
   server starts.
 - **Observability**: Tracing spans and bounded metrics describe each lifecycle
   step, with sensitive values redacted.
-- **Command-line helper**: `cargo binstall pg-embed-setup-unpriv` installs
+- **Command-line helper**: `cargo binstall pgtestkit` installs
   prebuilt binaries for Linux, macOS, and Windows that prepare a cluster or
   warm a CI cache from a shell.
 
@@ -141,8 +139,8 @@ ______________________________________________________________________
 
 - [Users' guide](docs/users-guide.md) — from a first test to faster suites,
   configuration, extensions, and troubleshooting
-- [Migration guide](docs/v0-9-0-migration-guide.md) — moving from v0.8.0 to
-  v0.9.0
+- [Migration guide](docs/v0-9-0-migration-guide.md) — moving from
+  `pg-embed-setup-unpriv` v0.8.0 to `pgtestkit` v0.9.0
 - [Developers' guide](docs/developers-guide.md) — contributing and development
 - [Roadmap](docs/roadmap.md) — planned features and progress
 

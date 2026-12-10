@@ -7,18 +7,18 @@ use color_eyre::eyre::{ensure, eyre};
 #[cfg(unix)]
 use nix::unistd::geteuid;
 #[cfg(all(unix, feature = "privileged-tests", privileged_unix_platform,))]
-use pg_embedded_setup_unpriv::Error as PgEmbeddedError;
-use pg_embedded_setup_unpriv::PgEnvCfg;
+use pgtestkit::Error as PgEmbeddedError;
+use pgtestkit::PgEnvCfg;
 #[cfg(all(
     unix,
     any(feature = "privileged-tests", feature = "cluster-unit-tests"),
     privileged_unix_platform,
 ))]
-use pg_embedded_setup_unpriv::nobody_uid;
+use pgtestkit::nobody_uid;
 #[cfg(unix)]
-use pg_embedded_setup_unpriv::{ExecutionPrivileges, detect_execution_privileges};
+use pgtestkit::{ExecutionPrivileges, detect_execution_privileges};
 #[cfg(all(unix, feature = "cluster-unit-tests", privileged_unix_platform,))]
-use pg_embedded_setup_unpriv::{make_data_dir_private, make_dir_accessible};
+use pgtestkit::{make_data_dir_private, make_dir_accessible};
 use postgresql_embedded::VersionReq;
 use rstest::{fixture, rstest};
 
@@ -27,8 +27,8 @@ use rstest::{fixture, rstest};
     deprecated,
     reason = "Tests assert the deprecated helper surfaces its failure path"
 )]
-fn invoke_deprecated_with_temp_euid() -> pg_embedded_setup_unpriv::Result<()> {
-    pg_embedded_setup_unpriv::with_temp_euid(nobody_uid(), || Ok(()))
+fn invoke_deprecated_with_temp_euid() -> pgtestkit::Result<()> {
+    pgtestkit::with_temp_euid(nobody_uid(), || Ok(()))
 }
 
 /// Tests that a `PgEnvCfg` with specific settings is correctly converted to a `settings` object,
@@ -185,7 +185,7 @@ fn max_connections_below_floor_is_rejected(#[case] limit: u32) -> color_eyre::Re
 #[test]
 fn max_connections_at_floor_is_accepted() -> color_eyre::Result<()> {
     let cfg = PgEnvCfg {
-        max_connections: Some(pg_embedded_setup_unpriv::MIN_MAX_CONNECTIONS),
+        max_connections: Some(pgtestkit::MIN_MAX_CONNECTIONS),
         ..PgEnvCfg::default()
     };
     let settings = cfg.to_settings()?;

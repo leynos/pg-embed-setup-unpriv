@@ -54,7 +54,7 @@ pub use password::{PasswordReuseOutcome, reuse_existing_password, stored_cluster
 /// ```
 /// use camino::Utf8Path;
 ///
-/// let (install, data) = pg_embedded_setup_unpriv::default_paths_under(Utf8Path::new("/srv/pg"));
+/// let (install, data) = pgtestkit::default_paths_under(Utf8Path::new("/srv/pg"));
 /// assert_eq!(install.as_str(), "/srv/pg/install");
 /// assert_eq!(data.as_str(), "/srv/pg/data");
 /// ```

@@ -8,7 +8,7 @@ use std::{
 };
 
 use color_eyre::eyre::{Context, Result, ensure, eyre};
-use pg_embedded_setup_unpriv::{TemporaryDatabase, TestCluster, find_timezone_dir};
+use pgtestkit::{TemporaryDatabase, TestCluster, find_timezone_dir};
 
 use super::{cluster_skip::cluster_skip_message, env::ScopedEnvVars, sandbox::TestSandbox};
 
@@ -17,7 +17,7 @@ const BOOTSTRAP_RETRY_DELAY: Duration = Duration::from_millis(250);
 
 struct BootstrapOutcome {
     cluster: Option<TestCluster>,
-    error: Option<pg_embedded_setup_unpriv::BootstrapError>,
+    error: Option<pgtestkit::BootstrapError>,
 }
 
 impl BootstrapOutcome {
@@ -28,7 +28,7 @@ impl BootstrapOutcome {
         }
     }
 
-    const fn failure(error: Option<pg_embedded_setup_unpriv::BootstrapError>) -> Self {
+    const fn failure(error: Option<pgtestkit::BootstrapError>) -> Self {
         Self {
             cluster: None,
             error,
@@ -168,7 +168,7 @@ pub fn borrow_world(world: &DatabaseWorldFixture) -> Result<&RefCell<DatabaseWor
 /// Returns an error if the world failed to initialize.
 pub fn execute_db_op<F>(world: &DatabaseWorldFixture, op: F, is_create: bool) -> Result<()>
 where
-    F: FnOnce(&TestCluster) -> pg_embedded_setup_unpriv::BootstrapResult<()>,
+    F: FnOnce(&TestCluster) -> pgtestkit::BootstrapResult<()>,
 {
     let world_cell = borrow_world(world)?;
     if world_cell.borrow().is_skipped() {
@@ -320,7 +320,7 @@ fn try_bootstrap_attempt(
     world_cell: &RefCell<DatabaseWorld>,
     vars: &ScopedEnvVars,
     attempt: usize,
-    last_error: &mut Option<pg_embedded_setup_unpriv::BootstrapError>,
+    last_error: &mut Option<pgtestkit::BootstrapError>,
 ) -> Result<Option<TestCluster>> {
     reset_sandbox(world_cell)?;
     let result = {
@@ -341,7 +341,7 @@ fn try_bootstrap_attempt(
     }
 }
 
-fn log_bootstrap_retry(attempt: usize, err: &pg_embedded_setup_unpriv::BootstrapError) {
+fn log_bootstrap_retry(attempt: usize, err: &pgtestkit::BootstrapError) {
     tracing::trace!(
         attempt = attempt + 1,
         total_attempts = BOOTSTRAP_RETRY_ATTEMPTS,

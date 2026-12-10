@@ -6,7 +6,7 @@
 //!
 //! # Example
 //! ```ignore
-//! use pg_embedded_setup_unpriv::ScopedEnv;
+//! use pgtestkit::ScopedEnv;
 //!
 //! # fn main() {
 //! let guard = ScopedEnv::apply(&[(

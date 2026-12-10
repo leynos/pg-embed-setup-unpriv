@@ -21,7 +21,7 @@ fn empty() -> TempDir {
 
 /// Build a command for the setup binary with an isolated environment.
 fn isolated_command(empty: &Path) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_pg_embedded_setup_unpriv"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_pgtestkit"));
     command
         .current_dir(empty)
         .env_clear()

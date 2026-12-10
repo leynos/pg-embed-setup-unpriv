@@ -34,7 +34,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use pg_embedded_setup_unpriv::{ScopedEnv, test_support::scoped_env};
+use pgtestkit::{ScopedEnv, test_support::scoped_env};
 
 /// Printed before the child blocks, so the parent releases on a signal
 /// rather than on a guessed startup delay.
@@ -46,7 +46,7 @@ const READY: &str = "LOCK-WAIT-CHILD: ready";
 const WAITED: &str = "LOCK-WAIT-CHILD: waited";
 
 /// The lock file `acquire_process_lock` creates in `CARGO_TARGET_DIR`.
-const LOCK_FILE: &str = "pg-embed-setup-unpriv.serial.lock";
+const LOCK_FILE: &str = "pgtestkit.serial.lock";
 
 /// How long the parent waits for any one child signal or exit.
 ///

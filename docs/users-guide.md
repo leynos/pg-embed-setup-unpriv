@@ -1,16 +1,16 @@
-# pg_embedded_setup_unpriv users' guide
+# pgtestkit users' guide
 
-`pg_embedded_setup_unpriv` gives a Rust test suite a real PostgreSQL server
-without a container runtime, a separately installed server, or a page of
-environment variables. A test asks for a cluster; the library downloads
-PostgreSQL once, starts it, and stops it again when the test ends. The same
-test code works as an ordinary user on a laptop and as `root` in a CI container.
+`pgtestkit` gives a Rust test suite a real PostgreSQL server without a
+container runtime, a separately installed server, or a page of environment
+variables. A test asks for a cluster; the library downloads PostgreSQL once,
+starts it, and stops it again when the test ends. The same test code works as
+an ordinary user on a laptop and as `root` in a CI container.
 
 The crate has two parts:
 
 - a **library** that starts and stops clusters from test code, through the
   `TestCluster` guard and ready-made `rstest` fixtures; and
-- a **command-line helper**, `pg_embedded_setup_unpriv`, that prepares a
+- a **command-line helper**, `pgtestkit`, that prepares a
   PostgreSQL installation and data directory ahead of time, for example to warm
   a CI cache.
 
@@ -87,7 +87,7 @@ dependencies:
 
 ```toml
 [dev-dependencies]
-pg-embed-setup-unpriv = "0.9.0"
+pgtestkit = "0.9.0"
 rstest = "0.28"
 ```
 
@@ -98,7 +98,7 @@ Create `tests/database.rs`:
 <!-- tested-example: guide-first-test -->
 
 ```rust,test_harness,no_run
-use pg_embedded_setup_unpriv::{test_support::test_cluster, TestCluster};
+use pgtestkit::{test_support::test_cluster, TestCluster};
 use rstest::rstest;
 
 #[rstest]
@@ -145,8 +145,8 @@ _Table 2: First-run failures and their remedies._
 ### Using the `rstest` fixture
 
 The first test above is the whole pattern. The
-`pg_embedded_setup_unpriv::test_support::test_cluster` fixture constructs a
-`TestCluster` guard on demand: import the fixture so it is in scope, declare a
+`pgtestkit::test_support::test_cluster` fixture constructs a `TestCluster`
+guard on demand: import the fixture so it is in scope, declare a
 `test_cluster: TestCluster` parameter inside an `#[rstest]` function, and the
 macro injects the running cluster. The value gives access to the connection
 details, as here, where a test reads the port the server chose:
@@ -154,7 +154,7 @@ details, as here, where a test reads the port the server chose:
 <!-- tested-example: guide-rstest-fixture -->
 
 ```rust,test_harness,no_run
-use pg_embedded_setup_unpriv::{test_support::test_cluster, TestCluster};
+use pgtestkit::{test_support::test_cluster, TestCluster};
 use rstest::rstest;
 
 #[rstest]
@@ -175,7 +175,7 @@ crate, so behaviour tests can stay declarative:
 <!-- tested-example: guide-rstest-bdd-scenario -->
 
 ```rust,test_harness,no_run
-use pg_embedded_setup_unpriv::{test_support::test_cluster, TestCluster};
+use pgtestkit::{test_support::test_cluster, TestCluster};
 use rstest_bdd_macros::scenario;
 
 #[scenario(path = "tests/features/test_cluster_fixture.feature", index = 0)]
@@ -201,17 +201,17 @@ known transient condition into a soft skip.
 
 ## Resource Acquisition Is Initialization (RAII) test clusters
 
-`pg_embedded_setup_unpriv::TestCluster` wraps `bootstrap_for_tests()` with a
-Resource Acquisition Is Initialization (RAII) lifecycle. Constructing the guard
-starts PostgreSQL using the discovered settings, applies the environment
-produced by the bootstrap helper, and exposes the configuration to callers.
-Dropping the guard stops the instance and restores the prior process
-environment, so subsequent tests start from a clean slate.
+`pgtestkit::TestCluster` wraps `bootstrap_for_tests()` with a Resource
+Acquisition Is Initialization (RAII) lifecycle. Constructing the guard starts
+PostgreSQL using the discovered settings, applies the environment produced by
+the bootstrap helper, and exposes the configuration to callers. Dropping the
+guard stops the instance and restores the prior process environment, so
+subsequent tests start from a clean slate.
 
 <!-- tested-example: guide-raii-cluster -->
 
 ```rust,no_run
-use pg_embedded_setup_unpriv::{BootstrapResult, TestCluster};
+use pgtestkit::{BootstrapResult, TestCluster};
 
 fn exercise_cluster() -> BootstrapResult<()> {
     let cluster = TestCluster::new()?;
@@ -233,9 +233,9 @@ skip cleanup for debugging:
 <!-- tested-example: guide-cleanup-mode -->
 
 ```rust,no_run
-use pg_embedded_setup_unpriv::{CleanupMode, TestCluster};
+use pgtestkit::{CleanupMode, TestCluster};
 
-fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+fn main() -> pgtestkit::BootstrapResult<()> {
     let cluster = TestCluster::new()?.with_cleanup_mode(CleanupMode::Full);
     drop(cluster);
     Ok(())
@@ -268,7 +268,7 @@ Enable the feature in your `Cargo.toml`:
 
 ```toml
 [dev-dependencies]
-pg-embed-setup-unpriv = { version = "0.9.0", features = ["async-api"] }
+pgtestkit = { version = "0.9.0", features = ["async-api"] }
 ```
 
 The test project also needs its own `tokio` dev-dependency with the `macros` and
@@ -278,7 +278,7 @@ The test project also needs its own `tokio` dev-dependency with the `macros` and
 <!-- tested-example: guide-async-cluster -->
 
 ```rust,test_harness,no_run
-use pg_embedded_setup_unpriv::{BootstrapResult, TestCluster};
+use pgtestkit::{BootstrapResult, TestCluster};
 
 #[tokio::test]
 async fn test_async_database_operations() -> BootstrapResult<()> {
@@ -339,7 +339,7 @@ eliminating per-test bootstrap overhead.
 <!-- tested-example: guide-shared-fixture -->
 
 ```rust,test_harness,no_run
-use pg_embedded_setup_unpriv::{
+use pgtestkit::{
     test_support::shared_test_cluster, BootstrapResult, TestCluster,
 };
 use rstest::rstest;
@@ -378,9 +378,9 @@ For programmatic access without `rstest`, use `shared_cluster()` directly:
 <!-- tested-example: guide-shared-cluster -->
 
 ```rust,no_run
-use pg_embedded_setup_unpriv::test_support::shared_cluster;
+use pgtestkit::test_support::shared_cluster;
 
-fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+fn main() -> pgtestkit::BootstrapResult<()> {
     let cluster = shared_cluster()?;
 
     // Multiple calls return the same instance
@@ -401,7 +401,7 @@ A third fixture, `shared_test_cluster_handle`, yields a
 | `test_cluster`        | Tests that modify cluster-level settings or state |
 | `shared_test_cluster` | Tests that only need database-level isolation     |
 
-_Table 3: Fixture selection for `pg-embed-setup-unpriv` test clusters._
+_Table 3: Fixture selection for `pgtestkit` test clusters._
 
 The shared cluster is particularly effective when combined with template
 databases (see "Database lifecycle management" below) to reduce per-test
@@ -423,9 +423,9 @@ optional for consumers.
 
 ```rust,no_run
 use diesel::prelude::*;
-use pg_embedded_setup_unpriv::TestCluster;
+use pgtestkit::TestCluster;
 
-fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+fn main() -> pgtestkit::BootstrapResult<()> {
     let cluster = TestCluster::new()?;
     let connection = cluster.connection();
     let url = connection.database_url("postgres");
@@ -456,9 +456,9 @@ interference.
 <!-- tested-example: guide-database-lifecycle -->
 
 ```rust,no_run
-use pg_embedded_setup_unpriv::TestCluster;
+use pgtestkit::TestCluster;
 
-fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+fn main() -> pgtestkit::BootstrapResult<()> {
     let cluster = TestCluster::new()?;
     let conn = cluster.connection();
 
@@ -482,9 +482,9 @@ connection methods:
 <!-- tested-example: guide-database-lifecycle-cluster -->
 
 ```rust,no_run
-use pg_embedded_setup_unpriv::TestCluster;
+use pgtestkit::TestCluster;
 
-fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+fn main() -> pgtestkit::BootstrapResult<()> {
     let cluster = TestCluster::new()?;
 
     // These delegate to cluster.connection().create_database(...) etc.
@@ -513,9 +513,9 @@ database.
 <!-- tested-example: guide-template-clone -->
 
 ```rust,no_run
-use pg_embedded_setup_unpriv::TestCluster;
+use pgtestkit::TestCluster;
 
-fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+fn main() -> pgtestkit::BootstrapResult<()> {
     let cluster = TestCluster::new()?;
 
     // Create a template database and apply migrations
@@ -559,9 +559,9 @@ in every case.
 <!-- tested-example: guide-ensure-template -->
 
 ```rust,no_run
-use pg_embedded_setup_unpriv::TestCluster;
+use pgtestkit::TestCluster;
 
-fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+fn main() -> pgtestkit::BootstrapResult<()> {
     let cluster = TestCluster::new()?;
 
     // Only creates and migrates if the template doesn't exist
@@ -583,9 +583,9 @@ change, use the `hash_directory` helper to generate a content-based hash:
 <!-- tested-example: guide-hash-directory -->
 
 ```rust,no_run
-use pg_embedded_setup_unpriv::test_support::hash_directory;
+use pgtestkit::test_support::hash_directory;
 
-fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+fn main() -> pgtestkit::BootstrapResult<()> {
     let hash = hash_directory("migrations")?;
     let template_name = format!("template_{}", &hash[..8]);
     // Template name changes when any migration file changes
@@ -643,7 +643,7 @@ prevent name collisions:
 <!-- tested-example: guide-explicit-cleanup -->
 
 ```rust,no_run
-use pg_embedded_setup_unpriv::test_support::shared_cluster;
+use pgtestkit::test_support::shared_cluster;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -657,7 +657,7 @@ fn unique_database_name() -> String {
     format!("shared_db_{}_{timestamp}_{id}", std::process::id())
 }
 
-fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+fn main() -> pgtestkit::BootstrapResult<()> {
     let cluster = shared_cluster()?;
     let db_name = unique_database_name();
     cluster.create_database(db_name.as_str())?;
@@ -690,7 +690,7 @@ cleanup; use `force_drop()` if sessions remain open.
 <!-- tested-example: guide-temporary-database -->
 
 ```rust,no_run
-use pg_embedded_setup_unpriv::test_support::shared_cluster;
+use pgtestkit::test_support::shared_cluster;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -704,7 +704,7 @@ fn unique_database_name() -> String {
     format!("shared_db_{}_{timestamp}_{id}", std::process::id())
 }
 
-fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+fn main() -> pgtestkit::BootstrapResult<()> {
     let cluster = shared_cluster()?;
     let db_name = unique_database_name();
 
@@ -726,9 +726,9 @@ For template-based workflows, use `temporary_database_from_template`:
 <!-- tested-example: guide-temporary-database-from-template -->
 
 ```rust,no_run
-use pg_embedded_setup_unpriv::TestCluster;
+use pgtestkit::TestCluster;
 
-fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+fn main() -> pgtestkit::BootstrapResult<()> {
     let cluster = TestCluster::new()?;
 
     // Ensure the template exists
@@ -826,7 +826,7 @@ URL, then pass it to the `*_with` constructors:
 ```rust,no_run
 use std::time::Duration;
 
-use pg_embedded_setup_unpriv::{
+use pgtestkit::{
     BootstrapResult,
     PgEnvCfg,
     TestBootstrapConfig,
@@ -909,13 +909,13 @@ configurations.
 <!-- tested-example: guide-shared-explicit-configuration -->
 
 ```rust,no_run
-use pg_embedded_setup_unpriv::{
+use pgtestkit::{
     PgEnvCfg,
     TestBootstrapConfig,
     test_support::shared_cluster_handle_with,
 };
 
-fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+fn main() -> pgtestkit::BootstrapResult<()> {
     let config = TestBootstrapConfig::new(PgEnvCfg::default());
     let handle = shared_cluster_handle_with(config)?;
     assert!(handle.database_exists("postgres")?);
@@ -936,9 +936,9 @@ each source its own `binary_cache_dir` in the explicit `PgEnvCfg`.
 A cluster started for a test is thrown away, so it does not pay for durability.
 `TestCluster`, `shared_cluster_handle()` and `bootstrap_for_tests()` run
 `initdb --no-sync` and start the server with `fsync`, `synchronous_commit` and
-`full_page_writes` off. The setup-only `run` function and the
-`pg_embedded_setup_unpriv` binary build clusters meant to outlive the process
-and keep PostgreSQL's durable defaults.
+`full_page_writes` off. The setup-only `run` function and the `pgtestkit`
+binary build clusters meant to outlive the process and keep PostgreSQL's
+durable defaults.
 
 - **Why.** `initdb` syncs its whole data directory, and on a loaded or
   shared-disk host that dominated cluster start times: a single `initdb` took
@@ -979,9 +979,9 @@ Extension names can also be parsed through the standard Rust parsing API:
 <!-- tested-example: guide-extension-name -->
 
 ```rust
-use pg_embedded_setup_unpriv::extensions::ExtensionName;
+use pgtestkit::extensions::ExtensionName;
 
-fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+fn main() -> pgtestkit::BootstrapResult<()> {
     let name: ExtensionName = "vector".parse()?;
     assert_eq!(name.as_str(), "vector");
     assert!("Vector".parse::<ExtensionName>().is_err());
@@ -1001,9 +1001,9 @@ archive rules and the failure modes.
 
 ## Bootstrap for test suites
 
-Invoke `pg_embedded_setup_unpriv::bootstrap_for_tests()` in integration suites
-when both the prepared filesystem layout and the resulting settings are needed.
-The helper performs the same orchestration as the CLI entry point but returns a
+Invoke `pgtestkit::bootstrap_for_tests()` in integration suites when both the
+prepared filesystem layout and the resulting settings are needed. The helper
+performs the same orchestration as the CLI entry point but returns a
 `TestBootstrapSettings` struct containing the final
 `postgresql_embedded::Settings` and the environment variables required to
 exercise the cluster.
@@ -1013,7 +1013,7 @@ exercise the cluster.
 ```rust,no_run
 use std::process::Command;
 
-use pg_embedded_setup_unpriv::{BootstrapResult, bootstrap_for_tests};
+use pgtestkit::{BootstrapResult, bootstrap_for_tests};
 
 /// Build a command that sees the environment the bootstrap prepared.
 fn command_for_cluster(program: &str) -> BootstrapResult<Command> {
@@ -1051,14 +1051,14 @@ configuration map before starting the cluster.
 
 ## Prepare a cluster from the command line
 
-The library is all a test suite needs. The `pg_embedded_setup_unpriv` binary
-does the same preparation from a shell, without starting a server. Use it to
-stage PostgreSQL before handing control to less-privileged workers, or to
+The library is all a test suite needs. The `pgtestkit` binary does the same
+preparation from a shell, without starting a server. Use it to stage PostgreSQL
+before handing control to less-privileged workers, or to
 [warm the caches](#warm-the-caches-before-the-tests-run) in a CI step so the
 tests need no network.
 
-Tagged releases publish both CLI binaries, `pg_embedded_setup_unpriv` and
-`pg_worker`, in `cargo binstall` archives for:
+Tagged releases publish both CLI binaries, `pgtestkit` and `pg_worker`, in
+`cargo binstall` archives for:
 
 | Operating system | Targets                                                 |
 | ---------------- | ------------------------------------------------------- |
@@ -1073,7 +1073,7 @@ Install the host release with:
 <!-- tested-example: guide-binstall -->
 
 ```bash
-cargo binstall pg-embed-setup-unpriv
+cargo binstall pgtestkit
 ```
 
 1. Choose directories for the staged PostgreSQL distribution and the cluster’s
@@ -1193,7 +1193,7 @@ cargo binstall pg-embed-setup-unpriv
    budget. The helper accepts values between `1` and `600` seconds and reports
    an error when the override falls outside that range or cannot be parsed.
 
-3. Run the installed helper (`pg_embedded_setup_unpriv`). The command reuses an
+3. Run the installed helper (`pgtestkit`). The command reuses an
    available installation or downloads the selected PostgreSQL release when
    needed. It ensures the directories exist and applies Unix modes of `0755` to
    the installation directory and its `cache` child, and `0700` to its `run`
@@ -1353,11 +1353,11 @@ be deleted once the cluster is no longer needed.
   does, and removes the directory only after the server has exited. A server it
   cannot stop, or cannot confirm, keeps its directory, and a warning is logged.
 - **`run` and the binary keep one directory.** The setup-only `run` function
-  and the `pg_embedded_setup_unpriv` binary initialize a cluster to be used
-  after they exit, so they keep the derived `<root>/data` directory as in 0.6.0
-  rather than taking a slot that the next bootstrap would sweep. A
-  `TestCluster` in the same root claims a slot of its own and does not reuse
-  it; set `PG_DATA_DIR` to share one directory.
+  and the `pgtestkit` binary initialize a cluster to be used after they exit,
+  so they keep the derived `<root>/data` directory as in 0.6.0 rather than
+  taking a slot that the next bootstrap would sweep. A `TestCluster` in the
+  same root claims a slot of its own and does not reuse it; set `PG_DATA_DIR`
+  to share one directory.
 - **`CleanupMode::Full` shares the install tree.** Clusters run side by side
   from one install tree, so a full clean-up removes it only when no other
   cluster in the root is running from it. Otherwise it removes just its own
@@ -1433,10 +1433,10 @@ ADR 005 records the design.
 
 ## Privilege detection and idempotence
 
-`pg_embedded_setup_unpriv` detects its effective user ID at runtime. Non-root
-runs prepare directories as the invoking user. On supported Unix systems, root
-runs use a privileged setup path to prepare directories for `nobody`, then
-demote the worker before PostgreSQL lifecycle operations.
+`pgtestkit` detects its effective user ID at runtime. Non-root runs prepare
+directories as the invoking user. On supported Unix systems, root runs use a
+privileged setup path to prepare directories for `nobody`, then demote the
+worker before PostgreSQL lifecycle operations.
 
 | Directory                                           | Non-root on Unix                                                                                                           | Root-to-`nobody` on supported Unix                                                                                                               |
 | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -1526,7 +1526,7 @@ let other users interfere with the helper’s cluster lifecycle. It is exported 
 When authoring end-to-end tests that exercise PostgreSQL while the harness is
 still running as `root`, follow these steps:
 
-- Invoke `pg_embedded_setup_unpriv` before handing control to less-privileged
+- Invoke `pgtestkit` before handing control to less-privileged
   workers. This prepares file ownership, caches the binaries, and records the
   superuser password in a location accessible to `nobody`.
 - Export the `PG_EMBEDDED_WORKER` environment variable with the absolute path
@@ -1620,7 +1620,7 @@ install it, or opt out explicitly:
 <!-- tested-example: guide-skip-runtime-preflight -->
 
 ```rust
-use pg_embedded_setup_unpriv::{PgEnvCfg, RuntimePreflight, TestBootstrapConfig};
+use pgtestkit::{PgEnvCfg, RuntimePreflight, TestBootstrapConfig};
 
 let config = TestBootstrapConfig::new(PgEnvCfg::default())
     .with_runtime_preflight(RuntimePreflight::Skip);
@@ -1760,12 +1760,12 @@ that could not be downloaded is still retried.
 
 ### Warm the caches before the tests run
 
-Run the `pg_embedded_setup_unpriv` binary as a CI step before the test runner.
-It downloads and verifies the PostgreSQL archive and fills the shared binary
-cache (see [`cache.md`](cache.md)). When `PG_EXTENSIONS` is set, it also fills
-the extension cache, so the test processes then need no network. Give it
-throwaway installation and data directories, and the same cache, version and
-extension settings as the test step:
+Run the `pgtestkit` binary as a CI step before the test runner. It downloads
+and verifies the PostgreSQL archive and fills the shared binary cache (see
+[`cache.md`](cache.md)). When `PG_EXTENSIONS` is set, it also fills the
+extension cache, so the test processes then need no network. Give it throwaway
+installation and data directories, and the same cache, version and extension
+settings as the test step:
 
 <!-- tested-example: guide-ci-cache-warm -->
 
@@ -1776,7 +1776,7 @@ extension settings as the test step:
     PG_BINARY_CACHE_DIR: ${{ runner.temp }}/pg-binaries
     PG_RUNTIME_DIR: ${{ runner.temp }}/pg-warm/install
     PG_DATA_DIR: ${{ runner.temp }}/pg-warm/data
-  run: pg_embedded_setup_unpriv
+  run: pgtestkit
 - name: Test
   env:
     PG_VERSION_REQ: "=17.4.0"
@@ -1785,10 +1785,10 @@ extension settings as the test step:
 ```
 
 Install the binary at the version of the library the tests use, for example with
-`cargo binstall pg-embed-setup-unpriv@<version>`. Cache population is best
-effort: it is skipped when the cache lock cannot be taken. To prove the tests
-will not download, assert that the cache directory holds a complete entry after
-the warm step.
+`cargo binstall pgtestkit@<version>`. Cache population is best effort: it is
+skipped when the cache lock cannot be taken. To prove the tests will not
+download, assert that the cache directory holds a complete entry after the warm
+step.
 
 ## Observability
 
@@ -1828,7 +1828,7 @@ call; the `stored_cluster_password` query records nothing.
 ```rust,no_run
 use std::sync::Arc;
 
-use pg_embedded_setup_unpriv::observability::{
+use pgtestkit::observability::{
     Metric,
     MetricsRecorder,
     install_metrics_recorder,

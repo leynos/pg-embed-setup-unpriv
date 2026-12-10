@@ -19,7 +19,7 @@ use std::{env, fs, path::Path, thread, time::Duration};
 
 use cluster_skip::cluster_skip_message;
 use color_eyre::eyre::{Context, Result, eyre};
-use pg_embedded_setup_unpriv::test_support::{
+use pgtestkit::test_support::{
     PostmasterProcess,
     postmaster_process_is_running,
     read_postmaster_process,
@@ -129,7 +129,7 @@ fn shutdown_hook_lifecycle_child_entry() -> Result<()> {
         return Ok(());
     };
 
-    let (handle, guard) = match pg_embedded_setup_unpriv::TestCluster::new_split() {
+    let (handle, guard) = match pgtestkit::TestCluster::new_split() {
         Ok(pair) => pair,
         Err(err) => {
             let message = err.to_string();

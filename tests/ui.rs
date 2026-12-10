@@ -41,7 +41,7 @@ mod password_reuse_surface;
 
 #[test]
 #[cfg(windows)]
-fn password_reuse_surface_smoke_compiles() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+fn password_reuse_surface_smoke_compiles() -> pgtestkit::BootstrapResult<()> {
     password_reuse_surface::verify_surface()
 }
 
@@ -77,6 +77,6 @@ mod explicit_settings_surface;
 
 #[test]
 #[cfg(windows)]
-fn explicit_settings_surface_smoke_compiles() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+fn explicit_settings_surface_smoke_compiles() -> pgtestkit::BootstrapResult<()> {
     explicit_settings_surface::verify_surface()
 }

@@ -14,7 +14,7 @@ use std::{
 
 use color_eyre::eyre::{Result, ensure, eyre};
 use nix::unistd::geteuid;
-use pg_embedded_setup_unpriv::{BootstrapErrorKind, bootstrap_for_tests};
+use pgtestkit::{BootstrapErrorKind, bootstrap_for_tests};
 use rstest::rstest;
 
 #[path = "support/cap_fs_bootstrap.rs"]

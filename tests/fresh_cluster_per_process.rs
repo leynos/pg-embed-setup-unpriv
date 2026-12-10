@@ -14,7 +14,7 @@
 use std::{io::Write, path::Path, process::Command};
 
 use cap_std::{ambient_authority, fs::Dir};
-use pg_embedded_setup_unpriv::{BootstrapError, test_support};
+use pgtestkit::{BootstrapError, test_support};
 use rstest::rstest;
 
 /// Set in the child's environment so its test runs only when spawned.

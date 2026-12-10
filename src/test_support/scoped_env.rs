@@ -11,7 +11,7 @@ use crate::env::ScopedEnv;
 /// ```rust,no_run
 /// use std::ffi::OsString;
 ///
-/// use pg_embedded_setup_unpriv::test_support;
+/// use pgtestkit::test_support;
 ///
 /// let guard = test_support::scoped_env(vec![(
 ///     OsString::from("PGUSER"),

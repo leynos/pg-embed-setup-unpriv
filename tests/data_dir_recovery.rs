@@ -17,7 +17,7 @@ use std::{fs, time::Duration};
 use camino::Utf8PathBuf;
 use color_eyre::eyre::{Context, Result, ensure, eyre};
 use nix::unistd::{Gid, Uid, User, chown, geteuid};
-use pg_embedded_setup_unpriv::{
+use pgtestkit::{
     bootstrap_for_tests,
     test_support::worker_binary_for_tests,
     worker_process_test_api::{WorkerOperation, WorkerRequest, WorkerRequestArgs},
@@ -33,7 +33,7 @@ mod sandbox;
 #[path = "support/serial.rs"]
 mod serial;
 
-use pg_embedded_setup_unpriv::test_support::create_partial_data_dir;
+use pgtestkit::test_support::create_partial_data_dir;
 use sandbox::TestSandbox;
 use serial::{ScenarioLocalGuard, local_serial_guard};
 
@@ -135,7 +135,7 @@ fn partial_data_dir_recovery_then_fresh_init(local_serial_guard: ScenarioLocalGu
     let request = WorkerRequest::new(args);
 
     sandbox.with_env(env_vars, || {
-        pg_embedded_setup_unpriv::worker_process_test_api::run(&request)
+        pgtestkit::worker_process_test_api::run(&request)
             .map_err(|e| eyre!("worker setup failed: {e}"))
     })?;
 

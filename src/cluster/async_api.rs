@@ -48,10 +48,10 @@ impl TestCluster {
     /// # Examples
     ///
     /// ```no_run
-    /// use pg_embedded_setup_unpriv::TestCluster;
+    /// use pgtestkit::TestCluster;
     ///
     /// #[tokio::test]
-    /// async fn test_with_embedded_postgres() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+    /// async fn test_with_embedded_postgres() -> pgtestkit::BootstrapResult<()> {
     ///     let cluster = TestCluster::start_async().await?;
     ///     let url = cluster.settings().url("my_database");
     ///     // ... async database operations ...
@@ -78,10 +78,10 @@ impl TestCluster {
     /// # Examples
     ///
     /// ```no_run
-    /// use pg_embedded_setup_unpriv::{PgEnvCfg, TestBootstrapConfig, TestCluster};
+    /// use pgtestkit::{PgEnvCfg, TestBootstrapConfig, TestCluster};
     ///
     /// #[tokio::test]
-    /// async fn test_with_explicit_config() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+    /// async fn test_with_explicit_config() -> pgtestkit::BootstrapResult<()> {
     ///     let config = TestBootstrapConfig::new(PgEnvCfg::default());
     ///     let cluster = TestCluster::start_async_with(config).await?;
     ///     cluster.stop_async().await?;
@@ -198,10 +198,10 @@ impl TestCluster {
     /// # Examples
     ///
     /// ```no_run
-    /// use pg_embedded_setup_unpriv::TestCluster;
+    /// use pgtestkit::TestCluster;
     ///
     /// #[tokio::test]
-    /// async fn test_explicit_shutdown() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+    /// async fn test_explicit_shutdown() -> pgtestkit::BootstrapResult<()> {
     ///     let cluster = TestCluster::start_async().await?;
     ///     // ... use cluster ...
     ///     cluster.stop_async().await?;

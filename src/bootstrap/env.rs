@@ -94,7 +94,7 @@ pub const TZDIR_CANDIDATES: [&str; 4] = [
 /// set `TZDIR` consistently with production bootstrap logic.
 /// # Examples
 /// ```
-/// use pg_embedded_setup_unpriv::find_timezone_dir;
+/// use pgtestkit::find_timezone_dir;
 /// if let Some(tzdir) = find_timezone_dir() {
 ///     println!("Found timezone directory: {}", tzdir);
 /// }

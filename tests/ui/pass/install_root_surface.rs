@@ -6,7 +6,7 @@
 //! stay reachable from a consumer crate.
 
 use camino::Utf8Path;
-use pg_embedded_setup_unpriv::{MIN_MAX_CONNECTIONS, PgEnvCfg, default_paths_under};
+use pgtestkit::{MIN_MAX_CONNECTIONS, PgEnvCfg, default_paths_under};
 
 pub fn verify_surface() -> Result<(), Box<dyn std::error::Error>> {
     let root = Utf8Path::new("/srv/project/pg");

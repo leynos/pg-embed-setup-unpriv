@@ -4,7 +4,7 @@
 use std::{env, fs, path::PathBuf, thread, time::Duration};
 
 use color_eyre::eyre::{Context, Report, Result};
-use pg_embedded_setup_unpriv::worker::WorkerPayload;
+use pgtestkit::worker::WorkerPayload;
 
 fn main() -> Result<()> {
     color_eyre::install()?;

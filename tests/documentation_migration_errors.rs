@@ -30,7 +30,7 @@ fn project() -> TempDir {
 
 /// Run the setup binary in `project` with only the given `PG_*` variables.
 fn setup_stderr(project: &Path, variables: &[(&str, &str)]) -> Result<String> {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_pg_embedded_setup_unpriv"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_pgtestkit"));
     command
         .current_dir(project)
         .env_clear()

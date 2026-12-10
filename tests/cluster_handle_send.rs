@@ -6,12 +6,7 @@
 
 use std::{sync::OnceLock, thread};
 
-use pg_embedded_setup_unpriv::{
-    ClusterGuard,
-    ClusterHandle,
-    ExecutionPrivileges,
-    test_support::dummy_settings,
-};
+use pgtestkit::{ClusterGuard, ClusterHandle, ExecutionPrivileges, test_support::dummy_settings};
 use rstest::{fixture, rstest};
 
 // ============================================================================

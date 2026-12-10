@@ -6,7 +6,7 @@ use std::{
     os::unix::ffi::OsStrExt,
 };
 
-use pg_embedded_setup_unpriv::test_support::create_partial_data_dir;
+use pgtestkit::test_support::create_partial_data_dir;
 use rstest::{fixture, rstest};
 use tempfile::{TempDir, tempdir};
 

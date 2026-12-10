@@ -78,9 +78,9 @@ fn log_dir_for_user_success(dir_path: &Utf8Path, user: &User) {
 /// # Examples
 /// ```no_run
 /// use nix::unistd::User;
-/// use pg_embedded_setup_unpriv::make_dir_accessible;
+/// use pgtestkit::make_dir_accessible;
 ///
-/// # fn demo(user: &User) -> pg_embedded_setup_unpriv::PrivilegeResult<()> {
+/// # fn demo(user: &User) -> pgtestkit::PrivilegeResult<()> {
 /// let dir = camino::Utf8Path::new("/var/tmp/my-install");
 /// make_dir_accessible(dir, user)?;
 /// # Ok(())
@@ -102,9 +102,9 @@ pub fn make_dir_accessible<P: AsRef<Utf8Path>>(dir: P, user: &User) -> Privilege
 /// # Examples
 /// ```no_run
 /// use nix::unistd::User;
-/// use pg_embedded_setup_unpriv::make_data_dir_private;
+/// use pgtestkit::make_data_dir_private;
 ///
-/// # fn demo(user: &User) -> pg_embedded_setup_unpriv::PrivilegeResult<()> {
+/// # fn demo(user: &User) -> pgtestkit::PrivilegeResult<()> {
 /// let dir = camino::Utf8Path::new("/var/tmp/my-data");
 /// make_data_dir_private(dir, user)?;
 /// # Ok(())
@@ -203,7 +203,7 @@ fn is_directory(entry: &DirEntry) -> bool { entry.file_type().is_ok_and(|ft| ft.
 ///
 /// # Examples
 /// ```
-/// let uid = pg_embedded_setup_unpriv::nobody_uid();
+/// let uid = pgtestkit::nobody_uid();
 /// assert!(uid.as_raw() > 0);
 /// ```
 #[must_use]
@@ -222,7 +222,7 @@ pub fn nobody_uid() -> Uid {
 /// use nix::unistd::Uid;
 ///
 /// let uid = Uid::from_raw(1000);
-/// let (install, data) = pg_embedded_setup_unpriv::default_paths_for(uid);
+/// let (install, data) = pgtestkit::default_paths_for(uid);
 /// assert!(install.as_str().contains("pg-embed-"));
 /// assert!(data.as_str().contains("pg-embed-"));
 /// ```
@@ -237,7 +237,7 @@ pub fn default_paths_for(uid: Uid) -> (Utf8PathBuf, Utf8PathBuf) {
 /// ```
 /// use nix::unistd::Uid;
 ///
-/// let root = pg_embedded_setup_unpriv::default_root_for(Uid::from_raw(1000));
+/// let root = pgtestkit::default_root_for(Uid::from_raw(1000));
 /// assert_eq!(root.as_str(), "/var/tmp/pg-embed-1000");
 /// ```
 #[must_use]
@@ -253,7 +253,7 @@ pub fn default_root_for(uid: Uid) -> Utf8PathBuf {
 /// # Examples
 /// ```no_run
 /// # use nix::unistd::Uid;
-/// use pg_embedded_setup_unpriv::with_temp_euid;
+/// use pgtestkit::with_temp_euid;
 /// # fn demo(uid: Uid) {
 /// let _ = with_temp_euid::<_, ()>(uid, || Ok(()));
 /// # }

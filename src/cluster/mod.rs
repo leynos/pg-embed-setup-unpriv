@@ -9,9 +9,9 @@
 //! own its own Tokio runtime:
 //!
 //! ```no_run
-//! use pg_embedded_setup_unpriv::TestCluster;
+//! use pgtestkit::TestCluster;
 //!
-//! # fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+//! # fn main() -> pgtestkit::BootstrapResult<()> {
 //! let cluster = TestCluster::new()?;
 //! let url = cluster.settings().url("my_database");
 //! // Perform test database work here.
@@ -28,10 +28,10 @@
 //! runtime" panic that occurs when nesting Tokio runtimes:
 //!
 //! ```ignore
-//! use pg_embedded_setup_unpriv::TestCluster;
+//! use pgtestkit::TestCluster;
 //!
 //! #[tokio::test]
-//! async fn test_with_embedded_postgres() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+//! async fn test_with_embedded_postgres() -> pgtestkit::BootstrapResult<()> {
 //!     let cluster = TestCluster::start_async().await?;
 //!     let url = cluster.settings().url("my_database");
 //!     // ... async database operations ...
@@ -44,7 +44,7 @@
 //!
 //! ```toml
 //! [dependencies]
-//! pg-embed-setup-unpriv = { version = "...", features = ["async-api"] }
+//! pgtestkit = { version = "...", features = ["async-api"] }
 //! ```
 
 #[cfg(feature = "async-api")]
@@ -133,7 +133,7 @@ use crate::{
 /// ```no_run
 /// use std::sync::OnceLock;
 ///
-/// use pg_embedded_setup_unpriv::{ClusterHandle, TestCluster};
+/// use pgtestkit::{ClusterHandle, TestCluster};
 ///
 /// static SHARED: OnceLock<ClusterHandle> = OnceLock::new();
 ///
@@ -184,9 +184,9 @@ impl TestCluster {
     /// # Examples
     ///
     /// ```no_run
-    /// use pg_embedded_setup_unpriv::{PgEnvCfg, TestBootstrapConfig, TestCluster};
+    /// use pgtestkit::{PgEnvCfg, TestBootstrapConfig, TestCluster};
     ///
-    /// # fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+    /// # fn main() -> pgtestkit::BootstrapResult<()> {
     /// let config = TestBootstrapConfig::new(PgEnvCfg {
     ///     port: Some(54_321),
     ///     ..PgEnvCfg::default()
@@ -228,7 +228,7 @@ impl TestCluster {
     /// ```no_run
     /// use std::sync::OnceLock;
     ///
-    /// use pg_embedded_setup_unpriv::{ClusterHandle, TestCluster};
+    /// use pgtestkit::{ClusterHandle, TestCluster};
     ///
     /// static SHARED: OnceLock<ClusterHandle> = OnceLock::new();
     ///
@@ -265,9 +265,9 @@ impl TestCluster {
     /// # Examples
     ///
     /// ```no_run
-    /// use pg_embedded_setup_unpriv::{PgEnvCfg, TestBootstrapConfig, TestCluster};
+    /// use pgtestkit::{PgEnvCfg, TestBootstrapConfig, TestCluster};
     ///
-    /// # fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+    /// # fn main() -> pgtestkit::BootstrapResult<()> {
     /// let config = TestBootstrapConfig::new(PgEnvCfg::default());
     /// let (handle, guard) = TestCluster::new_split_with(config)?;
     /// assert!(handle.database_exists("postgres")?);

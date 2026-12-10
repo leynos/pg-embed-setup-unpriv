@@ -11,7 +11,7 @@ use std::{
 
 use color_eyre::eyre::{Context, Result, ensure, eyre};
 use nix::unistd::User;
-use pg_embedded_setup_unpriv::{
+use pgtestkit::{
     ExecutionPrivileges,
     bootstrap_for_tests,
     detect_execution_privileges,

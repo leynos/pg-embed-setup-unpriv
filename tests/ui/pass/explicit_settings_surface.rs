@@ -8,7 +8,7 @@
 
 use std::time::Duration;
 
-use pg_embedded_setup_unpriv::{
+use pgtestkit::{
     BootstrapResult,
     PgEnvCfg,
     TestBootstrapConfig,

@@ -12,7 +12,7 @@
 
 use std::ffi::OsString;
 
-use pg_embedded_setup_unpriv::{
+use pgtestkit::{
     PgEnvCfg,
     ScopedEnv,
     TestBootstrapConfig,

@@ -22,7 +22,7 @@ pub const ALLOWED_PREFIXES: [&str; 2] = ["lib/", "share/extension/"];
 /// ```
 /// use std::path::Path;
 ///
-/// use pg_embedded_setup_unpriv::extensions::classify_entry_path;
+/// use pgtestkit::extensions::classify_entry_path;
 ///
 /// assert_eq!(
 ///     classify_entry_path(Path::new("./lib/vector.so"))
