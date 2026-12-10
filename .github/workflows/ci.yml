@@ -89,6 +89,13 @@ jobs:
       - name: Release tooling tests
         if: ${{ matrix.privilege == 'unprivileged' }}
         run: make test-scripts
+      # The scripts that authorize and verify a crates.io release, on the
+      # Python 3.14 the release workflow runs them under. A release is rare, so
+      # a script broken since the last one must fail here, not on release day.
+      - name: Release script tests
+        if: ${{ matrix.privilege == 'unprivileged' }}
+        timeout-minutes: 5
+        run: make test-release-scripts
       - name: Check the CV-005 contracts
         if: ${{ matrix.privilege == 'unprivileged' }}
         run: make test-workflow-contracts
