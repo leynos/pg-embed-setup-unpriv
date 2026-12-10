@@ -10,6 +10,8 @@ use std::{
     sync::atomic::{AtomicBool, AtomicUsize, Ordering},
 };
 
+use rstest::rstest;
+
 use super::coordinator::{
     self,
     RegisterOutcome,
@@ -177,26 +179,6 @@ fn assert_rollback_without_installation<T>(slot: &StdRegistrationSync<T>) {
     );
 }
 
-/// Asserts that a failed attempt released the slot but kept the installed
-/// callback.
-fn assert_rollback_kept_installation<T>(slot: &StdRegistrationSync<T>) {
-    assert!(is_empty(slot), "rollback should release the slot");
-    assert!(
-        callback_installed(slot),
-        "a successful installation must survive rollback"
-    );
-}
-
-/// Asserts that an unwound attempt released the slot but kept the installed
-/// callback.
-fn assert_unwind_released_slot<T>(slot: &StdRegistrationSync<T>) {
-    assert!(is_empty(slot), "unwind must release the slot");
-    assert!(
-        callback_installed(slot),
-        "a successful installation must survive rollback"
-    );
-}
-
 fn assert_install_counts(effects: &FakeEffects, attempts: usize, successes: usize) {
     assert_eq!(effects.callback_attempts(), attempts);
     assert_eq!(effects.callback_successes(), successes);
@@ -234,68 +216,77 @@ fn register_rolls_back_after_callback_failure() {
     assert_install_counts(&effects, 1, 0);
 }
 
-#[test]
-fn register_retry_succeeds_after_callback_failure() {
-    let slot = StdRegistrationSync::<u32>::new();
-    let effects = FakeEffects::new(7).with_callback(vec![
-        StepOutcome::Fail("atexit failed"),
-        StepOutcome::Succeed,
-    ]);
+/// Which external step fails on the first registration attempt.
+#[derive(Clone, Copy)]
+enum FailureStep {
+    Callback,
+    Failsafe,
+}
 
-    assert_eq!(coordinator::register(&slot, &effects), Err("atexit failed"));
+#[rstest]
+#[case::callback_failure(FailureStep::Callback, "atexit failed", 2, false)]
+#[case::failsafe_failure(FailureStep::Failsafe, "failsafe failed", 1, true)]
+fn register_retry_succeeds_after_failure(
+    #[case] step: FailureStep,
+    #[case] expected: &'static str,
+    #[case] callback_attempts: usize,
+    #[case] installation_survives: bool,
+) {
+    let slot = StdRegistrationSync::<u32>::new();
+    let base = FakeEffects::new(7);
+    let effects = match step {
+        FailureStep::Callback => base.with_callback(vec![
+            StepOutcome::Fail("atexit failed"),
+            StepOutcome::Succeed,
+        ]),
+        FailureStep::Failsafe => base.with_failsafe(vec![
+            StepOutcome::Fail("failsafe failed"),
+            StepOutcome::Succeed,
+        ]),
+    };
+
+    assert_eq!(coordinator::register(&slot, &effects), Err(expected));
     assert!(is_empty(&slot), "first attempt should roll back");
+    assert_eq!(
+        callback_installed(&slot),
+        installation_survives,
+        "callback installation must match the failed step"
+    );
+
     let retry = coordinator::register(&slot, &effects);
-    assert_retry_registers(retry, &slot, &effects, 2);
+    assert_retry_registers(retry, &slot, &effects, callback_attempts);
 }
 
-#[test]
-fn register_unwind_after_installation_rolls_back_without_reinstalling() {
+#[rstest]
+#[case::before_installation(
+    PanicPoint::BeforeCallback,
+    "scripted unwind before callback installation",
+    false
+)]
+#[case::after_installation(
+    PanicPoint::AfterCallback,
+    "scripted unwind after callback installation",
+    true
+)]
+fn register_unwind_rolls_back_without_stranding(
+    #[case] point: PanicPoint,
+    #[case] message: &'static str,
+    #[case] installation_survives: bool,
+) {
     let slot = StdRegistrationSync::<u32>::new();
-    let effects = FakeEffects::new(7).panicking_at(PanicPoint::AfterCallback);
+    let effects = FakeEffects::new(7).panicking_at(point);
 
     let payload = panic::catch_unwind(AssertUnwindSafe(|| coordinator::register(&slot, &effects)))
         .expect_err("registration should unwind");
 
-    assert_eq!(
-        panic_message(&*payload),
-        "scripted unwind after callback installation"
-    );
-    assert_unwind_released_slot(&slot);
-    let retry = coordinator::register(&slot, &effects);
-    assert_retry_registers(retry, &slot, &effects, 1);
-}
-
-#[test]
-fn register_rolls_back_after_failsafe_failure() {
-    let slot = StdRegistrationSync::<u32>::new();
-    let effects = FakeEffects::new(7).with_failsafe(vec![
-        StepOutcome::Fail("failsafe failed"),
-        StepOutcome::Succeed,
-    ]);
-
-    assert_eq!(
-        coordinator::register(&slot, &effects),
-        Err("failsafe failed")
-    );
-    assert_rollback_kept_installation(&slot);
-    let retry = coordinator::register(&slot, &effects);
-    assert_retry_registers(retry, &slot, &effects, 1);
-}
-
-#[test]
-fn register_unwind_before_installation_installs_once_on_retry() {
-    let slot = StdRegistrationSync::<u32>::new();
-    let effects = FakeEffects::new(7).panicking_at(PanicPoint::BeforeCallback);
-
-    let payload = panic::catch_unwind(AssertUnwindSafe(|| coordinator::register(&slot, &effects)))
-        .expect_err("registration should unwind");
-
-    assert_eq!(
-        panic_message(&*payload),
-        "scripted unwind before callback installation"
-    );
+    assert_eq!(panic_message(&*payload), message);
     assert!(is_empty(&slot), "unwind must release the slot");
-    assert!(!callback_installed(&slot));
+    assert_eq!(
+        callback_installed(&slot),
+        installation_survives,
+        "a successful installation must survive rollback"
+    );
+
     let retry = coordinator::register(&slot, &effects);
     assert_retry_registers(retry, &slot, &effects, 1);
 }
