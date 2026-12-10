@@ -38,7 +38,7 @@
 //! ```
 //! use std::time::Duration;
 //!
-//! use pg_embedded_setup_unpriv::{PgEnvCfg, TestBootstrapConfig};
+//! use pgtestkit::{PgEnvCfg, TestBootstrapConfig};
 //!
 //! let config = TestBootstrapConfig::new(PgEnvCfg::default())
 //!     .with_shutdown_timeout(Duration::from_secs(30))
@@ -66,7 +66,7 @@ use crate::{PgEnvCfg, RuntimePreflight};
 /// # Examples
 ///
 /// ```
-/// use pg_embedded_setup_unpriv::{PgEnvCfg, TestBootstrapConfig};
+/// use pgtestkit::{PgEnvCfg, TestBootstrapConfig};
 ///
 /// let config = TestBootstrapConfig::from(PgEnvCfg::default());
 /// assert!(config.worker_binary().is_none());
@@ -87,7 +87,7 @@ impl TestBootstrapConfig {
     /// # Examples
     ///
     /// ```
-    /// use pg_embedded_setup_unpriv::{PgEnvCfg, TestBootstrapConfig};
+    /// use pgtestkit::{PgEnvCfg, TestBootstrapConfig};
     ///
     /// let config = TestBootstrapConfig::new(PgEnvCfg::default());
     /// assert_eq!(config.cfg(), &PgEnvCfg::default());
@@ -108,7 +108,7 @@ impl TestBootstrapConfig {
     /// # Examples
     ///
     /// ```
-    /// use pg_embedded_setup_unpriv::{PgEnvCfg, TestBootstrapConfig};
+    /// use pgtestkit::{PgEnvCfg, TestBootstrapConfig};
     ///
     /// let cfg = PgEnvCfg {
     ///     port: Some(54_321),
@@ -154,7 +154,7 @@ impl TestBootstrapConfig {
     /// # Examples
     ///
     /// ```
-    /// use pg_embedded_setup_unpriv::{PgEnvCfg, TestBootstrapConfig};
+    /// use pgtestkit::{PgEnvCfg, TestBootstrapConfig};
     ///
     /// let config = TestBootstrapConfig::new(PgEnvCfg::default())
     ///     .with_worker_binary("/usr/local/bin/pg_worker");
@@ -179,7 +179,7 @@ impl TestBootstrapConfig {
     /// ```
     /// use std::time::Duration;
     ///
-    /// use pg_embedded_setup_unpriv::{PgEnvCfg, TestBootstrapConfig};
+    /// use pgtestkit::{PgEnvCfg, TestBootstrapConfig};
     ///
     /// let config = TestBootstrapConfig::new(PgEnvCfg::default())
     ///     .with_shutdown_timeout(Duration::from_secs(30));
@@ -204,7 +204,7 @@ impl TestBootstrapConfig {
     /// # Examples
     ///
     /// ```
-    /// use pg_embedded_setup_unpriv::{PgEnvCfg, TestBootstrapConfig};
+    /// use pgtestkit::{PgEnvCfg, TestBootstrapConfig};
     ///
     /// let config = TestBootstrapConfig::new(PgEnvCfg::default())
     ///     .with_releases_url("https://github.com/theseus-rs/postgresql-binaries");
@@ -231,7 +231,7 @@ impl TestBootstrapConfig {
     /// # Examples
     ///
     /// ```
-    /// use pg_embedded_setup_unpriv::{PgEnvCfg, RuntimePreflight, TestBootstrapConfig};
+    /// use pgtestkit::{PgEnvCfg, RuntimePreflight, TestBootstrapConfig};
     ///
     /// let config = TestBootstrapConfig::new(PgEnvCfg::default())
     ///     .with_runtime_preflight(RuntimePreflight::Skip);

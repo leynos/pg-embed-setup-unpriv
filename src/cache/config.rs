@@ -47,7 +47,7 @@ impl Default for BinaryCacheConfig {
 /// # Examples
 ///
 /// ```
-/// use pg_embedded_setup_unpriv::cache::resolve_cache_dir;
+/// use pgtestkit::cache::resolve_cache_dir;
 ///
 /// let cache_dir = resolve_cache_dir();
 /// assert!(!cache_dir.as_str().is_empty());

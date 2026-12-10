@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use pg_embedded_setup_unpriv::{
+use pgtestkit::{
     BootstrapResult,
     test_support::{PostmasterPid, process_is_running, read_postmaster_pid},
 };

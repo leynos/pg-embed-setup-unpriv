@@ -1,8 +1,8 @@
 # Zero-config RAII Postgres test fixture design
 
-To evolve **pg-embedded-setup-unpriv** into a seamless, zero-configuration
-Resource Acquisition Is Initialization (RAII) test fixture, the design creates
-a high-level testing helper that automatically handles environment differences
+To evolve **pgtestkit** into a seamless, zero-configuration Resource
+Acquisition Is Initialization (RAII) test fixture, the design creates a
+high-level testing helper that automatically handles environment differences
 (root vs non-root) and integrates with Rust test frameworks. The goal is for
 developers to **write tests that spin up an embedded PostgreSQL instance with
 no manual setup**, whether running as root (e.g. Codex sandbox) or as an
@@ -215,8 +215,8 @@ one-call setup for tests (see docs/next-steps.md). This function will:
 Example usage:
 
 ```rust
-use pg_embedded_setup_unpriv::{bootstrap_for_tests, TestBootstrapSettings};
-use pg_embedded_setup_unpriv::error::BootstrapResult;
+use pgtestkit::{bootstrap_for_tests, TestBootstrapSettings};
+use pgtestkit::error::BootstrapResult;
 
 fn bootstrap() -> BootstrapResult<TestBootstrapSettings> {
     let prepared = bootstrap_for_tests()?;
@@ -595,7 +595,7 @@ _Figure: Control flow for privilege-aware worker binary requirement in test
 fixtures. Unprivileged users bypass worker detection entirely, whilst root
 users follow the existing worker location logic. See issue #52[^1]._
 
-[^1]: <https://github.com/leynos/pg-embed-setup-unpriv/issues/52>
+[^1]: <https://github.com/leynos/pgtestkit/issues/52>
 
 ### Implementation update (2026-09-06): install root and connection limit
 
@@ -698,15 +698,14 @@ delegating to the worker helper when root privileges are detected so lifecycle
 commands run as `nobody`.
 
 - **rstest fixtures:** The crate now ships a built-in `rstest` fixture exposed
-  as `pg_embedded_setup_unpriv::test_support::test_cluster`. When imported into
-  a test module, any `#[rstest]` function that declares a
-  `test_cluster: TestCluster` parameter receives a ready instance without
-  invoking `TestCluster::start()` manually. The fixture is validated by the
-  `tests/test_cluster_fixture.rs` suite, which combines direct `#[rstest]`
-  tests with `rstest-bdd` (v0.5.0) scenarios that cover both successful
-  bootstraps and timezone failures. The fixture panics with a
-  `SKIP-TEST-CLUSTER` prefix, so behavioural tests can convert known external
-  issues into soft skips.
+  as `pgtestkit::test_support::test_cluster`. When imported into a test module,
+  any `#[rstest]` function that declares a `test_cluster: TestCluster`
+  parameter receives a ready instance without invoking `TestCluster::start()`
+  manually. The fixture is validated by the `tests/test_cluster_fixture.rs`
+  suite, which combines direct `#[rstest]` tests with `rstest-bdd` (v0.5.0)
+  scenarios that cover both successful bootstraps and timezone failures. The
+  fixture panics with a `SKIP-TEST-CLUSTER` prefix, so behavioural tests can
+  convert known external issues into soft skips.
 
 ```rust
 #[fixture]
@@ -840,24 +839,24 @@ extremely easy and consistent:
   a configuration file, using the OrthoConfig system (see README.md). In most
   cases “it just works” with zero config.
 
-In conclusion, **pg-embedded-setup-unpriv** will evolve from a low-level
-bootstrap tool into a robust test fixture foundation. By combining automatic
-root handling, an RAII `TestCluster` struct, and helper utilities (for caching
-and prerequisites), the library provides a **smooth, seamless developer
-experience** for Postgres integration testing. Developers can write tests once
-and run them anywhere with confidence that the embedded database will spin up
-and tear down correctly, whether under root in a container or as a normal user
-on a laptop. These changes align with the planned ergonomic improvements (see
-docs/next-steps.md) and will make PostgreSQL integration tests in Rust as
-effortless as using an in-memory database, but with full PostgreSQL fidelity.
+In conclusion, **pgtestkit** will evolve from a low-level bootstrap tool into a
+robust test fixture foundation. By combining automatic root handling, an RAII
+`TestCluster` struct, and helper utilities (for caching and prerequisites), the
+library provides a **smooth, seamless developer experience** for Postgres
+integration testing. Developers can write tests once and run them anywhere with
+confidence that the embedded database will spin up and tear down correctly,
+whether under root in a container or as a normal user on a laptop. These
+changes align with the planned ergonomic improvements (see docs/next-steps.md)
+and will make PostgreSQL integration tests in Rust as effortless as using an
+in-memory database, but with full PostgreSQL fidelity.
 
 **Sources:**
 
-- pg_embedded_setup_unpriv – _Next Steps for Root-Oriented Postgres
+- pgtestkit – _Next Steps for Root-Oriented Postgres
   Testing_ (see docs/next-steps.md) (design goals for fixtures, RAII cluster,
   caching, etc.)
 
-- pg_embedded_setup_unpriv – _README (Usage and
+- pgtestkit – _README (Usage and
   prerequisites)_ (see README.md) (need for root and tzdata for embedded
   Postgres)
 
@@ -1049,10 +1048,10 @@ must respect:
   `postgresql_archive::Error`, so a version split fails to compile rather than
   silently disabling the retry.
 
-The warm-up half of the same problem needs no new code: the
-`pg_embedded_setup_unpriv` binary already downloads, verifies and fills the
-binary cache, and its setup-only path runs the extension hook. The users' guide
-documents it as the CI step that keeps network access out of the test processes.
+The warm-up half of the same problem needs no new code: the `pgtestkit` binary
+already downloads, verifies and fills the binary cache, and its setup-only path
+runs the extension hook. The users' guide documents it as the CI step that
+keeps network access out of the test processes.
 
 ## Implementation update: a reaped cluster's password file (after v0.6.0)
 

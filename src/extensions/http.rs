@@ -29,7 +29,7 @@ const HTTP_BACKOFF: Duration = Duration::from_millis(200);
 /// # Examples
 ///
 /// ```
-/// use pg_embedded_setup_unpriv::extensions::is_permitted_url;
+/// use pgtestkit::extensions::is_permitted_url;
 ///
 /// assert!(is_permitted_url(
 ///     "https://github.com/leynos/df12-pg-extensions/releases/x.tar.gz"
@@ -73,7 +73,7 @@ fn is_loopback_host(host: &str) -> bool {
 /// # Examples
 ///
 /// ```
-/// use pg_embedded_setup_unpriv::extensions::redact_url;
+/// use pgtestkit::extensions::redact_url;
 ///
 /// assert_eq!(
 ///     redact_url("https://user:pw@example.com/a/b.tar.gz?sig=deadbeef#tok"),

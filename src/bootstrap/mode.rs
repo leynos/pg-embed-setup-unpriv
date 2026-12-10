@@ -30,7 +30,7 @@ pub enum ExecutionMode {
 ///
 /// # Examples
 /// ```
-/// use pg_embedded_setup_unpriv::{ExecutionPrivileges, detect_execution_privileges};
+/// use pgtestkit::{ExecutionPrivileges, detect_execution_privileges};
 ///
 /// let privileges = detect_execution_privileges();
 /// let mode = match privileges {

@@ -35,7 +35,7 @@ impl Write for BufferWriter {
 ///
 /// # Examples
 /// ```
-/// use pg_embedded_setup_unpriv::test_support::capture_warn_logs;
+/// use pgtestkit::test_support::capture_warn_logs;
 ///
 /// let (logs, value) = capture_warn_logs(|| {
 ///     tracing::warn!("something happened");
@@ -56,7 +56,7 @@ where
 ///
 /// # Examples
 /// ```
-/// use pg_embedded_setup_unpriv::test_support::capture_info_logs;
+/// use pgtestkit::test_support::capture_info_logs;
 ///
 /// let (logs, value) = capture_info_logs(|| {
 ///     tracing::info!("observability in action");
@@ -89,7 +89,7 @@ where
 ///
 /// # Examples
 /// ```
-/// use pg_embedded_setup_unpriv::test_support::capture_debug_logs;
+/// use pgtestkit::test_support::capture_debug_logs;
 ///
 /// let (logs, value) = capture_debug_logs(|| {
 ///     tracing::debug!("debugging enabled");

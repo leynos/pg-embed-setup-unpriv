@@ -66,9 +66,9 @@ pub enum PasswordReuseOutcome {
 ///
 /// ```no_run
 /// use camino::Utf8Path;
-/// use pg_embedded_setup_unpriv::stored_cluster_password;
+/// use pgtestkit::stored_cluster_password;
 ///
-/// # fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+/// # fn main() -> pgtestkit::BootstrapResult<()> {
 /// let stored = stored_cluster_password(
 ///     Utf8Path::new("/var/tmp/pg-embed-1000/data"),
 ///     Utf8Path::new("/var/tmp/pg-embed-1000/install/.pgpass"),
@@ -147,10 +147,10 @@ pub(super) fn has_cluster_marker(data_dir: &Utf8Path) -> Result<bool, PasswordQu
 ///
 /// ```no_run
 /// use camino::Utf8Path;
-/// use pg_embedded_setup_unpriv::{PasswordReuseOutcome, PgEnvCfg, reuse_existing_password};
+/// use pgtestkit::{PasswordReuseOutcome, PgEnvCfg, reuse_existing_password};
 /// use postgresql_embedded::Settings;
 ///
-/// # fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+/// # fn main() -> pgtestkit::BootstrapResult<()> {
 /// let cfg = PgEnvCfg::default();
 /// let mut settings = cfg.to_settings()?;
 /// let outcome = reuse_existing_password(

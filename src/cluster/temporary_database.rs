@@ -17,9 +17,9 @@ use crate::{error::BootstrapResult, observability::LOG_TARGET};
 /// # Examples
 ///
 /// ```no_run
-/// use pg_embedded_setup_unpriv::TestCluster;
+/// use pgtestkit::TestCluster;
 ///
-/// # fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+/// # fn main() -> pgtestkit::BootstrapResult<()> {
 /// let cluster = TestCluster::new()?;
 ///
 /// // Create a temporary database that is dropped when the guard is dropped
@@ -78,9 +78,9 @@ impl TemporaryDatabase {
     /// # Examples
     ///
     /// ```no_run
-    /// use pg_embedded_setup_unpriv::TestCluster;
+    /// use pgtestkit::TestCluster;
     ///
-    /// # fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+    /// # fn main() -> pgtestkit::BootstrapResult<()> {
     /// let cluster = TestCluster::new()?;
     /// let temp_db = cluster.connection().temporary_database("my_temp_db")?;
     ///
@@ -107,9 +107,9 @@ impl TemporaryDatabase {
     /// # Examples
     ///
     /// ```no_run
-    /// use pg_embedded_setup_unpriv::TestCluster;
+    /// use pgtestkit::TestCluster;
     ///
-    /// # fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+    /// # fn main() -> pgtestkit::BootstrapResult<()> {
     /// let cluster = TestCluster::new()?;
     /// let temp_db = cluster.connection().temporary_database("my_temp_db")?;
     ///

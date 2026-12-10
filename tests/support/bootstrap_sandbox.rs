@@ -7,8 +7,8 @@ use cap_std::fs::MetadataExt;
 use color_eyre::eyre::{Context, Result, ensure, eyre};
 use nix::unistd::Uid;
 #[cfg(feature = "privileged-tests")]
-use pg_embedded_setup_unpriv::nobody_uid;
-use pg_embedded_setup_unpriv::{
+use pgtestkit::nobody_uid;
+use pgtestkit::{
     ExecutionPrivileges,
     test_support::{CapabilityTempDir, metadata},
 };
@@ -90,13 +90,11 @@ impl BootstrapSandbox {
     }
 
     /// Runs the bootstrap process with the sandbox environment.
-    pub fn run_bootstrap(&self) -> pg_embedded_setup_unpriv::Result<()> {
-        self.with_env(pg_embedded_setup_unpriv::run)
-    }
+    pub fn run_bootstrap(&self) -> pgtestkit::Result<()> { self.with_env(pgtestkit::run) }
 
     /// Runs the bootstrap process without a worker binary configured.
-    pub fn run_bootstrap_without_worker(&self) -> pg_embedded_setup_unpriv::Result<()> {
-        self.with_env_without_worker(pg_embedded_setup_unpriv::run)
+    pub fn run_bootstrap_without_worker(&self) -> pgtestkit::Result<()> {
+        self.with_env_without_worker(pgtestkit::run)
     }
 
     /// Resets the sandbox to a clean state.
@@ -199,7 +197,7 @@ impl BootstrapSandbox {
     }
 
     /// Handles the outcome of a bootstrap attempt, marking as skipped if appropriate.
-    pub fn handle_outcome(&mut self, outcome: pg_embedded_setup_unpriv::Result<()>) -> Result<()> {
+    pub fn handle_outcome(&mut self, outcome: pgtestkit::Result<()>) -> Result<()> {
         match outcome {
             Ok(()) => Ok(()),
             Err(err) => {

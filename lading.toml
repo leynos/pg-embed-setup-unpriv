@@ -6,7 +6,7 @@
 # to name the archive they record, and
 # `scripts/tests/test_lading_config_contract.py` holds it to the package the
 # manifest declares.
-order = ["pg-embed-setup-unpriv"]
+order = ["pgtestkit"]
 # The manifest carries no `[patch]` table today. Should one appear, an entry
 # for the published crate is removed from the staged copy, never from the tree.
 strip_patches = "per-crate"

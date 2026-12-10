@@ -68,7 +68,7 @@ fn contention_past_the_deadline_names_the_last_error() {
 fn a_contender_waits_for_the_holder_and_then_acquires(serial_guard: ScenarioSerialGuard) {
     use std::{ffi::OsString, sync::mpsc, thread};
 
-    use pg_embedded_setup_unpriv::test_support::scoped_env;
+    use pgtestkit::test_support::scoped_env;
 
     let _guard = serial_guard;
     let tmp_dir = tempfile::tempdir().expect("failed to create the contender test target dir");
@@ -121,7 +121,7 @@ fn lock_contention_is_classified_by_error_kind(
 fn acquire_process_lock_places_lockdir_in_cargo_target_dir(serial_guard: ScenarioSerialGuard) {
     use std::{env, ffi::OsString, fs};
 
-    use pg_embedded_setup_unpriv::test_support::scoped_env;
+    use pgtestkit::test_support::scoped_env;
 
     let _guard = serial_guard;
 
@@ -136,7 +136,7 @@ fn acquire_process_lock_places_lockdir_in_cargo_target_dir(serial_guard: Scenari
     )]);
     {
         let _lock = acquire_process_lock();
-        let lock_path = tmp_dir.join("pg-embed-setup-unpriv.serial.lockdir");
+        let lock_path = tmp_dir.join("pgtestkit.serial.lockdir");
         assert!(
             lock_path.is_dir(),
             "expected acquire_process_lock to create lockdir at {lock_path:?}"
@@ -161,7 +161,7 @@ fn partial_process_lock_owner_respects_owner_grace(serial_guard: ScenarioSerialG
     let _guard = serial_guard;
 
     let tmp_dir = env::temp_dir().join("pg_scenario_partial_lock_owner_test");
-    let lock_path = tmp_dir.join("pg-embed-setup-unpriv.serial.lockdir");
+    let lock_path = tmp_dir.join("pgtestkit.serial.lockdir");
     let _ = fs::remove_dir_all(&tmp_dir);
     fs::create_dir_all(&lock_path)
         .expect("failed to create lock directory for malformed owner test");
@@ -193,7 +193,7 @@ fn malformed_process_lock_owner_becomes_stale_after_grace(
     let _guard = serial_guard;
 
     let tmp_dir = env::temp_dir().join("pg_scenario_stale_lock_owner_test");
-    let lock_path = tmp_dir.join("pg-embed-setup-unpriv.serial.lockdir");
+    let lock_path = tmp_dir.join("pgtestkit.serial.lockdir");
     let _ = fs::remove_dir_all(&tmp_dir);
     fs::create_dir_all(&lock_path).expect("failed to create lock directory for stale owner test");
     fs::write(process_lock_owner_path(&lock_path), owner)

@@ -9,7 +9,7 @@
 //! `tests/ui.rs` uses this as a non-Windows trybuild pass fixture and as a
 //! directly included Windows smoke-compile module.
 
-use pg_embedded_setup_unpriv::{ConnectionMetadata, TestClusterConnection};
+use pgtestkit::{ConnectionMetadata, TestClusterConnection};
 
 const fn metadata_host(metadata: &ConnectionMetadata) -> &str { metadata.host() }
 

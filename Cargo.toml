@@ -1,13 +1,13 @@
 [package]
-name = "pg-embed-setup-unpriv"
-version = "0.8.0"
+name = "pgtestkit"
+version = "0.9.0"
 edition = "2024"
 rust-version = "1.94"
 description = "Initializes postgresql_embedded clusters with platform-appropriate setup"
 license = "ISC"
-documentation = "https://docs.rs/pg-embed-setup-unpriv/latest/pg_embedded_setup_unpriv"
+documentation = "https://docs.rs/pgtestkit/latest/pgtestkit"
 homepage = "https://df12.studio/docs.html"
-repository = "https://github.com/leynos/pg-embed-setup-unpriv"
+repository = "https://github.com/leynos/pgtestkit"
 
 [package.metadata.binstall]
 pkg-url = "{ repo }/releases/download/v{ version }/{ name }-{ target }-v{ version }{ archive-suffix }"
@@ -15,11 +15,11 @@ bin-dir = "{ name }-{ target }-v{ version }/{ bin }{ binary-ext }"
 pkg-fmt = "tgz"
 
 [lib]
-name = "pg_embedded_setup_unpriv"
+name = "pgtestkit"
 path = "src/lib.rs"
 
 [[bin]]
-name = "pg_embedded_setup_unpriv"
+name = "pgtestkit"
 path = "src/main.rs"
 
 [[bin]]
@@ -300,6 +300,7 @@ tracing-subscriber = { version = "0.3", features = ["fmt"] }
 mockall = "0.15"
 trybuild = "1.0.122"
 insta = "1"
+toml = "1.1.8"
 
 # The development footprint (concordat rule `rust-dev-build-footprint`): no
 # incremental state and no debug information in default development builds.

@@ -9,12 +9,7 @@ use std::ffi::OsString;
 
 use camino::Utf8PathBuf;
 use color_eyre::eyre::{Result, bail, ensure, eyre};
-use pg_embedded_setup_unpriv::{
-    BootstrapErrorKind,
-    BootstrapResult,
-    TestBootstrapSettings,
-    bootstrap_for_tests,
-};
+use pgtestkit::{BootstrapErrorKind, BootstrapResult, TestBootstrapSettings, bootstrap_for_tests};
 use rstest::rstest;
 
 #[path = "support/env.rs"]

@@ -1,7 +1,7 @@
 //! The public extension surface compiles, and the compile target is usable in
 //! a const context because `build.rs` exports `PG_EMBED_TARGET`.
 
-use pg_embedded_setup_unpriv::extensions::{
+use pgtestkit::extensions::{
     ALLOWED_PREFIXES,
     ArchiveOrigin,
     ExtensionName,

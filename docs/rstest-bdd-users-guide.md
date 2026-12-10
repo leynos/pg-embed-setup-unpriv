@@ -355,13 +355,13 @@ the body of `test_add_to_basket`.
 ### Consuming fixtures from dependencies
 
 Because `rstest-bdd` reuses `rstest` fixtures, fixtures defined in dependent
-crates can be imported. For example, `pg_embedded_setup_unpriv` publishes a
+crates can be imported. For example, `pgtestkit` publishes a
 `test_support::test_cluster` fixture that yields a running PostgreSQL instance.
 Bring the fixture into scope and declare a `test_cluster: TestCluster`
 parameter in any scenario or step that needs database access:
 
 ```rust,no_run
-use pg_embedded_setup_unpriv::{test_support::test_cluster, TestCluster};
+use pgtestkit::{test_support::test_cluster, TestCluster};
 use rstest_bdd_macros::{scenario, then};
 
 #[scenario(path = "tests/features/test_cluster_fixture.feature", index = 0)]

@@ -35,6 +35,25 @@ pub mod test_support;
 pub mod worker;
 pub(crate) mod worker_process;
 
+/// Compiles the Rust examples in the user-facing documents as doctests.
+///
+/// `make test-doc` builds every `rust` fence in these documents, so a
+/// published example that stops compiling fails the gate. The examples use
+/// the async and Diesel APIs, hence the feature gate; the
+/// `documentation_examples` integration test holds the list of documents to
+/// the loader's and covers the fences in other languages.
+#[cfg(all(doctest, feature = "async-api", feature = "diesel-support"))]
+mod documentation_doctests {
+    #[doc = include_str!("../README.md")]
+    struct Readme;
+
+    #[doc = include_str!("../docs/users-guide.md")]
+    struct UsersGuide;
+
+    #[doc = include_str!("../docs/v0-9-0-migration-guide.md")]
+    struct MigrationGuide;
+}
+
 #[doc(hidden)]
 pub mod worker_process_test_api {
     //! Integration test shims for worker process orchestration.
@@ -69,7 +88,7 @@ pub mod worker_process_test_api {
         /// # use std::time::Duration;
         /// # use camino::Utf8Path;
         /// # use postgresql_embedded::Settings;
-        /// # use pg_embedded_setup_unpriv::{
+        /// # use pgtestkit::{
         /// #     WorkerOperation,
         /// #     worker_process_test_api::{WorkerRequest, WorkerRequestArgs},
         /// # };
@@ -270,7 +289,7 @@ use crate::error::{ConfigError, ConfigResult};
 ///
 /// ```no_run
 /// use camino::Utf8Path;
-/// use pg_embedded_setup_unpriv::ambient_dir_and_path;
+/// use pgtestkit::ambient_dir_and_path;
 ///
 /// # fn main() -> color_eyre::Result<()> {
 /// let (dir, relative) = ambient_dir_and_path(Utf8Path::new("./data"))?;
@@ -310,7 +329,7 @@ fn is_blank(value: &serde_json::Value) -> bool {
 ///
 /// # Examples
 /// ```
-/// use pg_embedded_setup_unpriv::PgEnvCfg;
+/// use pgtestkit::PgEnvCfg;
 ///
 /// let cfg = PgEnvCfg::default();
 /// assert!(cfg.port.is_none());
@@ -405,7 +424,7 @@ impl PgEnvCfg {
     /// use std::sync::Arc;
     ///
     /// use ortho_config::MapEnv;
-    /// use pg_embedded_setup_unpriv::PgEnvCfg;
+    /// use pgtestkit::PgEnvCfg;
     ///
     /// // A fresh directory is the working directory and every discovery
     /// // location, so no file on the host takes part.
@@ -427,7 +446,7 @@ impl PgEnvCfg {
     where
         E: EnvSource + ScanEnvSource + 'static,
     {
-        let args = [OsString::from("pg-embedded-setup-unpriv")];
+        let args = [OsString::from("pgtestkit")];
         if composed_no_source(Self::compose_layers_from_iter_with_env(
             args.clone(),
             Arc::clone(&env),
@@ -451,11 +470,11 @@ impl PgEnvCfg {
     ///
     /// # Examples
     /// ```no_run
-    /// use pg_embedded_setup_unpriv::PgEnvCfg;
+    /// use pgtestkit::PgEnvCfg;
     ///
     /// let cfg = PgEnvCfg::default();
     /// let settings = cfg.to_settings()?;
-    /// # Ok::<(), pg_embedded_setup_unpriv::Error>(())
+    /// # Ok::<(), pgtestkit::Error>(())
     /// ```
     ///
     /// # Returns
@@ -472,11 +491,11 @@ impl PgEnvCfg {
     ///
     /// # Examples
     /// ```no_run
-    /// use pg_embedded_setup_unpriv::PgEnvCfg;
+    /// use pgtestkit::PgEnvCfg;
     ///
     /// let cfg = PgEnvCfg::default();
     /// let settings = cfg.to_settings_for_tests()?;
-    /// # Ok::<(), pg_embedded_setup_unpriv::Error>(())
+    /// # Ok::<(), pgtestkit::Error>(())
     /// ```
     ///
     /// # Errors
@@ -491,11 +510,11 @@ impl PgEnvCfg {
     ///
     /// # Examples
     /// ```no_run
-    /// use pg_embedded_setup_unpriv::PgEnvCfg;
+    /// use pgtestkit::PgEnvCfg;
     ///
     /// let cfg = PgEnvCfg::default();
     /// let settings = cfg.to_settings_with_context(true)?;
-    /// # Ok::<(), pg_embedded_setup_unpriv::Error>(())
+    /// # Ok::<(), pgtestkit::Error>(())
     /// ```
     ///
     /// # Errors

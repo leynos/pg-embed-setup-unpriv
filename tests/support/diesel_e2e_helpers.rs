@@ -7,7 +7,7 @@ use diesel::{
     prelude::*,
     sql_types::{Bool, Text},
 };
-use pg_embedded_setup_unpriv::worker_process_test_api::{
+use pgtestkit::worker_process_test_api::{
     WorkerOperation,
     WorkerRequest,
     WorkerRequestArgs,

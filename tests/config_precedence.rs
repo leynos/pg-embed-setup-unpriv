@@ -11,7 +11,7 @@ use std::{path::Path, sync::Arc};
 use cap_std::{ambient_authority, fs::Dir};
 use color_eyre::eyre::{Result, ensure, eyre};
 use ortho_config::{MapEnv, OrthoConfig};
-use pg_embedded_setup_unpriv::PgEnvCfg;
+use pgtestkit::PgEnvCfg;
 use proptest::prelude::*;
 use rstest::{fixture, rstest};
 use tempfile::TempDir;
@@ -57,7 +57,7 @@ fn empty() -> TempDir {
 fn file_supplies_the_value_when_no_higher_layer_does(empty: TempDir) -> Result<()> {
     write_pg_toml(empty.path(), "port = 5543\n")?;
     let cfg = PgEnvCfg::load_from_iter_with_env(
-        ["pg-embedded-setup-unpriv"],
+        ["pgtestkit"],
         Arc::new(isolated_environment(empty.path())),
     )
     .map_err(|err| eyre!("{err:?}"))?;
@@ -74,7 +74,7 @@ fn file_supplies_the_value_when_no_higher_layer_does(empty: TempDir) -> Result<(
 fn environment_overrides_the_file(empty: TempDir) -> Result<()> {
     write_pg_toml(empty.path(), "port = 5543\n")?;
     let env = isolated_environment(empty.path()).with_var("PG_PORT", "5544");
-    let cfg = PgEnvCfg::load_from_iter_with_env(["pg-embedded-setup-unpriv"], Arc::new(env))
+    let cfg = PgEnvCfg::load_from_iter_with_env(["pgtestkit"], Arc::new(env))
         .map_err(|err| eyre!("{err:?}"))?;
     ensure!(
         cfg.port == Some(5544),
@@ -89,11 +89,8 @@ fn environment_overrides_the_file(empty: TempDir) -> Result<()> {
 fn explicit_cli_overrides_environment_and_file(empty: TempDir) -> Result<()> {
     write_pg_toml(empty.path(), "port = 5543\n")?;
     let env = isolated_environment(empty.path()).with_var("PG_PORT", "5544");
-    let cfg = PgEnvCfg::load_from_iter_with_env(
-        ["pg-embedded-setup-unpriv", "--port", "5545"],
-        Arc::new(env),
-    )
-    .map_err(|err| eyre!("{err:?}"))?;
+    let cfg = PgEnvCfg::load_from_iter_with_env(["pgtestkit", "--port", "5545"], Arc::new(env))
+        .map_err(|err| eyre!("{err:?}"))?;
     ensure!(
         cfg.port == Some(5545),
         "expected the CLI port 5545, got {:?}",
@@ -123,10 +120,10 @@ proptest! {
             env = env.with_var("PG_PORT", port.to_string());
         }
         let args = cli.map_or_else(
-            || vec![String::from("pg-embedded-setup-unpriv")],
+            || vec![String::from("pgtestkit")],
             |port| {
                 vec![
-                    String::from("pg-embedded-setup-unpriv"),
+                    String::from("pgtestkit"),
                     String::from("--port"),
                     port.to_string(),
                 ]

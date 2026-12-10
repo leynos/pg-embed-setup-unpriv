@@ -55,7 +55,7 @@ from release_archive_staging import (
     validate_release_spec_components,
 )
 
-DEFAULT_BINARIES = ("pg_embedded_setup_unpriv", "pg_worker")
+DEFAULT_BINARIES = ("pgtestkit", "pg_worker")
 
 app = App(help=__doc__)
 

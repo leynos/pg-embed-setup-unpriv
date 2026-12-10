@@ -24,7 +24,7 @@ SPEC.loader.exec_module(release_archive)
 def write_manifest(repo: Path, version: str = "0.5.1") -> Path:
     """Write the minimal manifest needed by the packager."""
     manifest = repo / "Cargo.toml"
-    manifest.write_text(f'[package]\nname = "pg-embed-setup-unpriv"\nversion = "{version}"\n')
+    manifest.write_text(f'[package]\nname = "pgtestkit"\nversion = "{version}"\n')
     return manifest
 
 
@@ -75,13 +75,13 @@ def test_windows_targets_use_exe_suffix() -> None:
         pytest.param("[package\n", "invalid TOML:", "startswith", id="invalid-toml"),
         pytest.param('package = 1\n', "package must be a table", "exact", id="package-table"),
         pytest.param(
-            '[package]\nname = "pg-embed-setup-unpriv"\n',
+            '[package]\nname = "pgtestkit"\n',
             "missing key: 'version'",
             "exact",
             id="missing-version",
         ),
         pytest.param(
-            '[package]\nname = "pg-embed-setup-unpriv"\nversion = 1\n',
+            '[package]\nname = "pgtestkit"\nversion = 1\n',
             "package.version must be a string",
             "exact",
             id="string-version",
@@ -114,7 +114,7 @@ def test_manifest_version_reports_manifest_errors(
 def test_stage_archive_accepts_prerelease_versions(tmp_path: Path) -> None:
     """Prerelease versions keep their suffix in the archive name and root."""
     target = "x86_64-unknown-linux-gnu"
-    binaries = ("pg_embedded_setup_unpriv", "pg_worker")
+    binaries = ("pgtestkit", "pg_worker")
     for binary in binaries:
         write_release_binary(tmp_path, target, binary)
 
@@ -128,7 +128,7 @@ def test_stage_archive_accepts_prerelease_versions(tmp_path: Path) -> None:
         )
     )
 
-    root = f"pg-embed-setup-unpriv-{target}-v0.8.0-beta1"
+    root = f"pgtestkit-{target}-v0.8.0-beta1"
     assert archive.name == f"{root}.tgz"
     assert archive_members(archive)[0] == root
 
@@ -136,7 +136,7 @@ def test_stage_archive_accepts_prerelease_versions(tmp_path: Path) -> None:
 def test_stage_archive_uses_cargo_binstall_layout_for_windows(tmp_path: Path) -> None:
     """Windows archives use cargo-binstall layout with `.exe` binaries."""
     target = "x86_64-pc-windows-msvc"
-    binaries = ("pg_embedded_setup_unpriv", "pg_worker")
+    binaries = ("pgtestkit", "pg_worker")
     for binary in binaries:
         write_release_binary(tmp_path, target, binary)
 
@@ -150,12 +150,12 @@ def test_stage_archive_uses_cargo_binstall_layout_for_windows(tmp_path: Path) ->
         )
     )
 
-    root = "pg-embed-setup-unpriv-x86_64-pc-windows-msvc-v0.5.1"
+    root = "pgtestkit-x86_64-pc-windows-msvc-v0.5.1"
     assert archive.name == f"{root}.tgz"
     assert archive_members(archive) == [
         root,
-        f"{root}/pg_embedded_setup_unpriv.exe",
-        f"{root}/pg_worker.exe",
+        # The archive lists members in name order, whatever the crate is called.
+        *sorted((f"{root}/pgtestkit.exe", f"{root}/pg_worker.exe")),
     ]
 
 
@@ -166,7 +166,7 @@ def test_stage_archive_rejects_path_like_target(tmp_path: Path) -> None:
         target="../x86_64-unknown-linux-gnu",
         version="0.5.1",
         dist_dir=tmp_path / "dist",
-        binaries=("pg_embedded_setup_unpriv",),
+        binaries=("pgtestkit",),
     )
 
     with pytest.raises(SystemExit, match=re.escape("target cannot contain '..'")):
@@ -190,11 +190,11 @@ def test_stage_archive_rejects_path_like_binary(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("target", "binaries", "expected_message"),
     [
-        pytest.param("", ("pg_embedded_setup_unpriv",), "target cannot be empty", id="empty-target"),
-        pytest.param("..", ("pg_embedded_setup_unpriv",), "target cannot contain '..'", id="parent-target"),
+        pytest.param("", ("pgtestkit",), "target cannot be empty", id="empty-target"),
+        pytest.param("..", ("pgtestkit",), "target cannot contain '..'", id="parent-target"),
         pytest.param(
             "x86_64/linux",
-            ("pg_embedded_setup_unpriv",),
+            ("pgtestkit",),
             "target cannot contain path separators",
             id="separator-target",
         ),
@@ -220,7 +220,7 @@ def test_validate_release_spec_components_rejects_path_like_values(
 
 def test_build_release_binaries_invokes_cargo_with_all_bins(tmp_path: Path) -> None:
     """Release builds invoke Cargo once with every configured binary."""
-    binaries = ("pg_embedded_setup_unpriv", "pg_worker")
+    binaries = ("pgtestkit", "pg_worker")
     expected_args = (
         "build",
         "--release",
@@ -284,7 +284,7 @@ def test_build_release_binaries_assigns_rustflags(
     spec = release_archive.ReleaseBuildSpec(
         repo=tmp_path,
         target="x86_64-unknown-linux-gnu",
-        binaries=("pg_embedded_setup_unpriv",),
+        binaries=("pgtestkit",),
         cargo="cargo",
         build_jobs=None,
     )
@@ -297,7 +297,7 @@ def test_build_release_binaries_assigns_rustflags(
             "--target",
             "x86_64-unknown-linux-gnu",
             "--bin",
-            "pg_embedded_setup_unpriv",
+            "pgtestkit",
         ).returns()
         mox.replay()
 
@@ -308,7 +308,7 @@ def test_build_release_binaries_assigns_rustflags(
 
 def test_build_release_binaries_preserves_build_jobs_flags(tmp_path: Path) -> None:
     """Release builds preserve explicit Cargo job flags."""
-    binaries = ("pg_embedded_setup_unpriv",)
+    binaries = ("pgtestkit",)
     expected_args = (
         "build",
         "--release",
@@ -336,7 +336,7 @@ def test_build_release_binaries_preserves_build_jobs_flags(tmp_path: Path) -> No
 
 def test_build_release_binaries_preserves_cargo_wrapper_args(tmp_path: Path) -> None:
     """Release builds preserve wrapper commands before Cargo."""
-    binaries = ("pg_embedded_setup_unpriv",)
+    binaries = ("pgtestkit",)
     expected_args = (
         "build",
         "--release",
@@ -377,7 +377,7 @@ def test_main_discovers_manifest_version_when_release_version_is_none(
             "--target",
             target,
             "--bin",
-            "pg_embedded_setup_unpriv",
+            "pgtestkit",
             "--bin",
             "pg_worker",
         ).returns()
@@ -392,12 +392,12 @@ def test_main_discovers_manifest_version_when_release_version_is_none(
         )
 
     archive = Path(capsys.readouterr().out.strip())
-    root = "pg-embed-setup-unpriv-x86_64-unknown-linux-gnu-v0.5.2"
+    root = "pgtestkit-x86_64-unknown-linux-gnu-v0.5.2"
     assert archive == tmp_path / "dist" / f"{root}.tgz"
     assert archive_members(archive) == [
         root,
-        f"{root}/pg_embedded_setup_unpriv",
-        f"{root}/pg_worker",
+        # The archive lists members in name order, whatever the crate is called.
+        *sorted((f"{root}/pgtestkit", f"{root}/pg_worker")),
     ]
 
 

@@ -265,6 +265,9 @@ project:
 - Run `make fmt` after any documentation changes to format all Markdown
   files and fix table markup.
 - Validate Mermaid diagrams in Markdown files by running `make nixie`.
+- Every fenced example in `README.md`, `docs/users-guide.md` and the current
+  migration guide needs a `<!-- tested-example: <identifier> -->` marker and a
+  contract. See "Tested documentation examples" in `docs/developers-guide.md`.
 - Markdown paragraphs and bullet points must be wrapped at 80 columns.
 - Code blocks must be wrapped at 120 columns.
 - Tables and headings must not be wrapped.

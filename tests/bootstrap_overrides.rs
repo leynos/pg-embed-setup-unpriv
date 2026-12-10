@@ -7,7 +7,7 @@ use std::ffi::OsString;
 
 use camino::Utf8PathBuf;
 use color_eyre::eyre::{Result, ensure, eyre};
-use pg_embedded_setup_unpriv::{BootstrapResult, TestBootstrapSettings, bootstrap_for_tests};
+use pgtestkit::{BootstrapResult, TestBootstrapSettings, bootstrap_for_tests};
 use rstest::rstest;
 
 #[path = "support/env.rs"]
@@ -141,9 +141,8 @@ fn settings_decision_reports_the_effective_connection_limit(
     // `bootstrap_under` already clears the variable, so the `None` case states
     // the scenario rather than defending against the environment.
     let extra: Vec<(&str, Option<&str>)> = vec![("PG_MAX_CONNECTIONS", override_value)];
-    let (logs, outcome) = pg_embedded_setup_unpriv::test_support::capture_debug_logs(|| {
-        bootstrap_under(&root, &extra)
-    });
+    let (logs, outcome) =
+        pgtestkit::test_support::capture_debug_logs(|| bootstrap_under(&root, &extra));
     outcome?;
     let decision = logs
         .iter()

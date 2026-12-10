@@ -12,13 +12,13 @@ use crate::error::{BootstrapErrorKind, BootstrapResult};
 /// # Examples
 ///
 /// ```
-/// use pg_embedded_setup_unpriv::extensions::ExtensionName;
+/// use pgtestkit::extensions::ExtensionName;
 ///
 /// let name = ExtensionName::new("vector")?;
 /// assert_eq!(name.as_str(), "vector");
 /// assert!(ExtensionName::new("Vector").is_err());
 /// assert!(ExtensionName::new("vec tor").is_err());
-/// # Ok::<(), pg_embedded_setup_unpriv::BootstrapError>(())
+/// # Ok::<(), pgtestkit::BootstrapError>(())
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ExtensionName(String);

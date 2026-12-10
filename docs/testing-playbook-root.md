@@ -8,7 +8,7 @@ elevated privileges on Linux, where the helper prepares directories for the
 ## Prerequisites
 
 - Root or elevated privileges on Linux
-- `pg_embedded_setup_unpriv` binary built and available
+- `pgtestkit` binary built and available
 - PostgreSQL version configured via environment variables or defaults
 - Network access to download PostgreSQL binaries if not cached
 
@@ -33,7 +33,7 @@ export PG_PASSWORD="postgres_pass"
 export PG_EMBEDDED_SANDBOX_USER="nobody"
 
 # Run the bootstrap - this performs setup and initialization
-cargo run --release --bin pg_embedded_setup_unpriv
+cargo run --release --bin pgtestkit
 ```
 
 The command returns connection parameters in the output, including host, port,
@@ -46,7 +46,7 @@ management. The helper detects execution context and routes root operations
 through the worker subprocess.
 
 ```rust
-use pg_embedded_setup_unpriv::TestCluster;
+use pgtestkit::TestCluster;
 
 // Start cluster - automatically handles privilege detection
 let cluster = TestCluster::new().expect("failed to start cluster");
@@ -71,13 +71,13 @@ export PG_DATA_DIR="/var/tmp/pg-embedded-testing/data"
 export PG_SUPERUSER="postgres"
 export PG_PASSWORD="postgres_pass"
 
-cargo run --release --bin pg_embedded_setup_unpriv -- setup
+cargo run --release --bin pgtestkit -- setup
 
 # Apply custom configuration to data directory if needed
 sudo -u nobody cp custom_postgresql.conf $PG_DATA_DIR/
 
 # Start the cluster
-cargo run --release --bin pg_embedded_setup_unpriv -- start
+cargo run --release --bin pgtestkit -- start
 ```
 
 ## Seeding data
@@ -175,7 +175,7 @@ done
 Gracefully stop the PostgreSQL server process without removing data files.
 
 ```bash
-cargo run --release --bin pg_embedded_setup_unpriv -- stop
+cargo run --release --bin pgtestkit -- stop
 ```
 
 The command shuts down the cluster cleanly, waiting for connections to close
@@ -223,10 +223,10 @@ The bootstrap command is idempotent and may be executed multiple times safely.
 
 ```bash
 # First bootstrap - creates directories and initializes
-cargo run --release --bin pg_embedded_setup_unpriv
+cargo run --release --bin pgtestkit
 
 # Subsequent runs - verifies setup and skips redundant work
-cargo run --release --bin pg_embedded_setup_unpriv
+cargo run --release --bin pgtestkit
 ```
 
 Root executions re-apply ownership and permissions on every invocation to
@@ -239,12 +239,12 @@ transitions.
 
 ```bash
 # Start multiple times - idempotent, no errors
-cargo run --release --bin pg_embedded_setup_unpriv -- start
-cargo run --release --bin pg_embedded_setup_unpriv -- start
+cargo run --release --bin pgtestkit -- start
+cargo run --release --bin pgtestkit -- start
 
 # Stop multiple times - idempotent, no errors
-cargo run --release --bin pg_embedded_setup_unpriv -- stop
-cargo run --release --bin pg_embedded_setup_unpriv -- stop
+cargo run --release --bin pgtestkit -- stop
+cargo run --release --bin pgtestkit -- stop
 ```
 
 The `ensure_postgres_started()` helper guarantees setup runs before start, and
@@ -270,7 +270,7 @@ chown -R "$PG_EMBEDDED_SANDBOX_USER:$PG_EMBEDDED_SANDBOX_USER" \
     "$PG_RUNTIME_DIR" "$PG_DATA_DIR"
 
 # Re-run bootstrap to verify
-cargo run --release --bin pg_embedded_setup_unpriv
+cargo run --release --bin pgtestkit
 ```
 
 ### Port already in use
@@ -287,7 +287,7 @@ sudo kill <PID>
 
 # Option 2: use a different port
 export PG_PORT="5433"
-cargo run --release --bin pg_embedded_setup_unpriv
+cargo run --release --bin pgtestkit
 ```
 
 ### Worker subprocess not found
@@ -315,5 +315,5 @@ export PG_DATA_DIR="/var/tmp/pg-embedded-testing/data"
 mv "$PG_DATA_DIR" "$PG_DATA_DIR.corrupted"
 
 # Re-bootstrap creates a fresh data directory
-cargo run --release --bin pg_embedded_setup_unpriv
+cargo run --release --bin pgtestkit
 ```

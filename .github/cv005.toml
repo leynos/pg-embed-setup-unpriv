@@ -1,4 +1,4 @@
-repository = "leynos/pg-embed-setup-unpriv"
+repository = "leynos/pgtestkit"
 
 # The pull-request coverage step runs on the unprivileged leg of the privilege
 # matrix, so its condition is the pull-request guard plus that leg.

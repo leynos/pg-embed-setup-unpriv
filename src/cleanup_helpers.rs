@@ -12,7 +12,7 @@ use std::{
 /// use std::path::Path;
 ///
 /// let path = Path::new("/tmp/example");
-/// let outcome = pg_embedded_setup_unpriv::cleanup_helpers::try_remove_dir_all(path);
+/// let outcome = pgtestkit::cleanup_helpers::try_remove_dir_all(path);
 /// assert!(outcome.is_ok());
 /// ```
 #[derive(Clone, Copy, Debug)]
@@ -42,7 +42,7 @@ pub(crate) fn has_parent_dir(path: &Path) -> bool {
 /// use std::path::Path;
 ///
 /// let path = Path::new("/tmp/example");
-/// let _ = pg_embedded_setup_unpriv::cleanup_helpers::try_remove_dir_all(path);
+/// let _ = pgtestkit::cleanup_helpers::try_remove_dir_all(path);
 /// ```
 pub(crate) fn try_remove_dir_all(path: &Path) -> Result<RemovalOutcome, std::io::Error> {
     guard_removal_path(path)?;

@@ -10,7 +10,7 @@ use std::{ffi::OsString, path::PathBuf, sync::Arc};
 
 use color_eyre::eyre::{Result, ensure, eyre};
 use ortho_config::OrthoConfig;
-use pg_embedded_setup_unpriv::PgEnvCfg;
+use pgtestkit::PgEnvCfg;
 use rstest::rstest;
 use tempfile::TempDir;
 
@@ -165,7 +165,7 @@ fn scalar_and_object_environment_paths_conflict(empty: TempDir) -> Result<()> {
 #[rstest]
 fn generated_loader_defaults_when_every_source_is_blank(empty: TempDir) -> Result<()> {
     let cfg = PgEnvCfg::load_from_iter_with_env(
-        [OsString::from("pg-embedded-setup-unpriv")],
+        [OsString::from("pgtestkit")],
         Arc::new(isolated_environment(empty.path())),
     )
     .map_err(|err| eyre!("{err:?}"))?;

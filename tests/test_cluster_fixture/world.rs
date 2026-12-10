@@ -5,7 +5,7 @@ use std::{cell::RefCell, ffi::OsString, fs};
 use camino::Utf8PathBuf;
 use color_eyre::eyre::{Context, Result, eyre};
 use nix::unistd::geteuid;
-use pg_embedded_setup_unpriv::test_support::{ensure_worker_env, worker_binary_for_tests};
+use pgtestkit::test_support::{ensure_worker_env, worker_binary_for_tests};
 use rstest::fixture;
 
 use super::{

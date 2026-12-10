@@ -2,7 +2,7 @@
 
 use std::ffi::{OsStr, OsString};
 
-use pg_embedded_setup_unpriv::{ScopedEnv, test_support};
+use pgtestkit::{ScopedEnv, test_support};
 
 /// Collection type for guarded environment variables.
 pub type ScopedEnvVars = Vec<(OsString, Option<OsString>)>;

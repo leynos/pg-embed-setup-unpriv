@@ -3,15 +3,15 @@
 This guide describes how a release is prepared, checked, and published. One
 version tag publishes two things:
 
-- the `pg-embed-setup-unpriv` crate, to [crates.io](https://crates.io/); and
+- the `pgtestkit` crate, to [crates.io](https://crates.io/); and
 - a GitHub release that carries the `cargo binstall` archives of the
-  `pg_embedded_setup_unpriv` and `pg_worker` binaries, and the crate archive.
+  `pgtestkit` and `pg_worker` binaries, and the crate archive.
 
 The crate is uploaded through
 [Trusted Publishing](https://crates.io/docs/trusted-publishing), so no registry
-token is stored. Trusted publishing is intended for releases from the renamed
-`pgtestkit` crate onward; the final `pg-embed-setup-unpriv` v0.9.0 release is
-published manually from a separate branch.
+token is stored. Every release made from `main` is published this way. The
+final release under the project's former name is the one exception: it is
+published by hand from its own release branch, which this workflow never sees.
 
 [ADR 007](adrs/adr-0007-publish-through-trusted-publishing.md) records why the
 process has this shape.
@@ -132,10 +132,10 @@ first tag, because GitHub creates a missing environment without any protection:
 1. In the repository settings, create an environment named `crates-io`. Require
    a reviewer, and allow deployments only from tags that match `v*`.
 2. On crates.io, open the crate's **Settings**, then **Trusted Publishing**.
-   Add a GitHub publisher with the owner `leynos`, the repository
-   `pg-embed-setup-unpriv`, the workflow `release.yml`, and the environment
-   `crates-io`. crates.io offers this only for a crate that already exists; see
-   the next section for a new crate name.
+   Add a GitHub publisher with the owner `leynos`, the repository `pgtestkit`,
+   the workflow `release.yml`, and the environment `crates-io`. crates.io
+   offers this only for a crate that already exists; see the next section for a
+   new crate name.
 3. Revoke any long-lived crates.io token that earlier releases used.
 4. Optionally, in the crate's settings on crates.io, require trusted publishing
    for every new version, which disables publishing with an API token.[^tp-only]

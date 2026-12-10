@@ -1,7 +1,7 @@
 """Hold the nextest ``serial`` group to the binaries that take the lock.
 
 ``tests/support/serial.rs`` takes a cross-process file lock
-(``pg-embed-setup-unpriv.serial.lock``) around every scenario that touches
+(``pgtestkit.serial.lock``) around every scenario that touches
 the shared PostgreSQL cache, the installation directories or process-wide
 state. nextest starts a test only when a slot in its test group is free, so
 group membership keeps the per-test slow-timeout clock from running while a

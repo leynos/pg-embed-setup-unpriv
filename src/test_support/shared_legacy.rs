@@ -80,9 +80,9 @@ unsafe impl Sync for SharedClusterPtr {}
 /// # Examples
 ///
 /// ```no_run
-/// use pg_embedded_setup_unpriv::test_support::shared_cluster;
+/// use pgtestkit::test_support::shared_cluster;
 ///
-/// # fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+/// # fn main() -> pgtestkit::BootstrapResult<()> {
 /// let cluster = shared_cluster()?;
 /// assert!(cluster.database_exists("postgres")?);
 ///

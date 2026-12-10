@@ -17,7 +17,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use pg_embedded_setup_unpriv::test_support;
+use pgtestkit::test_support;
 
 /// Set in a child's environment to make it boot one cluster and report.
 const CHILD: &str = "PG_EMBED_START_RAMP_CHILD";

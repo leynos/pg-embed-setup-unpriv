@@ -322,7 +322,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          binary=target/debug/pg_embedded_setup_unpriv
+          binary=target/debug/pgtestkit
           if [[ "$RUNNER_OS" == "Windows" ]]; then
             binary="${binary}.exe"
           fi
@@ -451,13 +451,13 @@ jobs:
             --root-certificates "$ROOT_CERTIFICATE" \
             --install-path "$install_dir" \
             --force \
-            pg-embed-setup-unpriv
+            pgtestkit
 
           binary_ext=""
           if [[ "$RUNNER_OS" == "Windows" ]]; then
             binary_ext=".exe"
           fi
 
-          test -f "$install_dir/pg_embedded_setup_unpriv${binary_ext}"
+          test -f "$install_dir/pgtestkit${binary_ext}"
           test -f "$install_dir/pg_worker${binary_ext}"
-          "$install_dir/pg_embedded_setup_unpriv${binary_ext}" --version
+          "$install_dir/pgtestkit${binary_ext}" --version

@@ -68,7 +68,7 @@ pub(super) fn acquire_process_lock() -> ProcessLock {
     }
 }
 
-/// The lock directory, `pg-embed-setup-unpriv.serial.lockdir` under `CARGO_TARGET_DIR` or `target`.
+/// The lock directory, `pgtestkit.serial.lockdir` under `CARGO_TARGET_DIR` or `target`.
 fn scenario_lock_path() -> PathBuf {
     let target_dir =
         std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| PathBuf::from("target"), PathBuf::from);
@@ -78,7 +78,7 @@ fn scenario_lock_path() -> PathBuf {
             target_dir.display()
         );
     });
-    target_dir.join("pg-embed-setup-unpriv.serial.lockdir")
+    target_dir.join("pgtestkit.serial.lockdir")
 }
 
 /// Whether a failed `create_dir` of the lock directory means another process

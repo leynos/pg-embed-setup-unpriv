@@ -226,7 +226,7 @@ pub fn acquire_process_lock() -> ProcessLock {
             target_dir.display()
         );
     }
-    let lock_path = target_dir.join("pg-embed-setup-unpriv.serial.lock");
+    let lock_path = target_dir.join("pgtestkit.serial.lock");
     let (lock_file, waited) = acquire_locked_file(&lock_path, Instant::now);
     if let Some(message) = slow_lock_wait_message(&lock_path, waited) {
         report_slow_lock_wait(&message);
@@ -282,7 +282,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_long_lock_wait_names_the_path_and_duration() {
-        let lock_path = Path::new("target/pg-embed-setup-unpriv.serial.lock");
+        let lock_path = Path::new("target/pgtestkit.serial.lock");
         let waited = Duration::from_secs(42) + Duration::from_millis(250);
         let message =
             slow_lock_wait_message(lock_path, waited).expect("a 42 s wait must be reported");
@@ -333,7 +333,7 @@ mod tests {
     ) {
         use std::{env, ffi::OsString, fs};
 
-        use pg_embedded_setup_unpriv::test_support::scoped_env;
+        use pgtestkit::test_support::scoped_env;
 
         let _guard = serial_guard;
 

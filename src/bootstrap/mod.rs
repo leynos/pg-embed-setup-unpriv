@@ -150,9 +150,9 @@ pub struct TestBootstrapSettings {
 ///
 /// # Examples
 /// ```no_run
-/// use pg_embedded_setup_unpriv::run;
+/// use pgtestkit::run;
 ///
-/// fn main() -> Result<(), pg_embedded_setup_unpriv::Error> {
+/// fn main() -> Result<(), pgtestkit::Error> {
 ///     run()?;
 ///     Ok(())
 /// }
@@ -170,14 +170,14 @@ pub fn run() -> CrateResult<()> {
 ///
 /// # Examples
 /// ```no_run
-/// use pg_embedded_setup_unpriv::bootstrap_for_tests;
+/// use pgtestkit::bootstrap_for_tests;
 /// use temp_env::with_vars;
 ///
-/// # fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+/// # fn main() -> pgtestkit::BootstrapResult<()> {
 /// let bootstrap = bootstrap_for_tests()?;
 /// with_vars(
 ///     bootstrap.environment.to_env(),
-///     || -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+///     || -> pgtestkit::BootstrapResult<()> {
 ///         // Launch application logic that relies on `bootstrap.settings` here.
 ///         Ok(())
 ///     },
@@ -214,9 +214,9 @@ pub fn bootstrap_for_tests() -> BootstrapResult<TestBootstrapSettings> {
 /// # Examples
 ///
 /// ```no_run
-/// use pg_embedded_setup_unpriv::{PgEnvCfg, TestBootstrapConfig, bootstrap_for_tests_with};
+/// use pgtestkit::{PgEnvCfg, TestBootstrapConfig, bootstrap_for_tests_with};
 ///
-/// # fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+/// # fn main() -> pgtestkit::BootstrapResult<()> {
 /// let config = TestBootstrapConfig::new(PgEnvCfg {
 ///     port: Some(54_321),
 ///     ..PgEnvCfg::default()

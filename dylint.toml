@@ -22,7 +22,7 @@ max_complexity = 9
 [no_std_fs_operations]
 excluded_crates = [
     # Library crate: ambient filesystem/process setup is the crate's purpose.
-    "pg_embedded_setup_unpriv",
+    "pgtestkit",
     # Privileged worker binary: performs ambient ownership and cleanup work.
     "pg_worker",
     # Dev-only hang-simulation worker used by shutdown tests.
