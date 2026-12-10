@@ -845,10 +845,10 @@ refuses to start when `LOOM_MAX_BRANCHES`, `LOOM_MAX_PERMUTATIONS`,
 `LOOM_CHECKPOINT_INTERVAL` is set, so the profile alone decides the bounds.
 `LOOM_LOG` and `LOOM_LOCATION` remain available as diagnostics.
 
-The shared scheduler budget is defined in `src/loom_model.rs`: both
-profiles cap participants at three, and the table above records each profile's
-branch and preemption budgets. Changing any of them requires justification,
-and may need matching CI timeout adjustments. The template models add no
+The shared scheduler budget is defined in `src/loom_model.rs`: both profiles
+cap participants at three, and the table above records each profile's branch
+and preemption budgets. Changing any of them requires justification, and may
+need matching CI timeout adjustments. The template models add no
 template-specific bound.
 
 ### Template lifecycle obligations
