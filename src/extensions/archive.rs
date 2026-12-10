@@ -72,17 +72,18 @@ pub(super) fn acquire(
                 }),
             )
         } else {
-            match clear_unusable_entry(&path) {
-                Ok(()) => {
-                    let (result, download_parts) = download(artifact, &entry_dir, &path);
+            let (result, download_parts) = clear_unusable_entry(&path).map_or_else(
+                |err| (Err(err), None),
+                |()| {
+                    let (result, parts) = download(artifact, &entry_dir, &path);
                     let result = result.map(|()| AcquiredArchive {
                         path: path.clone(),
                         origin: ArchiveOrigin::Downloaded,
                     });
-                    (cache_label, download_parts, result)
-                }
-                Err(err) => (cache_label, None, Err(err)),
-            }
+                    (result, parts)
+                },
+            );
+            (cache_label, download_parts, result)
         }
     };
     metrics::record_cache_label(cache_label);
@@ -229,36 +230,26 @@ fn download(
     entry_dir: &Utf8Path,
     path: &Utf8Path,
 ) -> (BootstrapResult<()>, Option<DownloadParts>) {
-    let started = Instant::now();
-    let temp = match tempfile::NamedTempFile::new_in(entry_dir) {
-        Ok(temp) => temp,
-        Err(err) => {
-            return (
-                Err(unavailable(eyre!(
-                    "cannot create temporary file in {entry_dir}: {err}"
-                ))),
-                None,
-            );
-        }
-    };
-    let mut writer = HashingWriter::new(temp);
-    let (result, outcome, attempts) =
-        http_get_with_outcome(&artifact.url, artifact.size, &mut writer);
-    let parts = Some(DownloadParts { outcome, attempts });
-    if let Err(err) = result {
-        return (
-            Err(unavailable(eyre!(
+    let mut parts = None;
+    let result: BootstrapResult<()> = (|| {
+        let started = Instant::now();
+        let temp = tempfile::NamedTempFile::new_in(entry_dir).map_err(|err| {
+            unavailable(eyre!("cannot create temporary file in {entry_dir}: {err}"))
+        })?;
+        let mut writer = HashingWriter::new(temp);
+        let (result, outcome, attempts) =
+            http_get_with_outcome(&artifact.url, artifact.size, &mut writer);
+        parts = Some(DownloadParts { outcome, attempts });
+        result.map_err(|err| {
+            unavailable(eyre!(
                 "cannot download {}: {err}",
                 redact_url(&artifact.url)
-            ))),
-            parts,
-        );
-    }
-    let (downloaded, actual, written) = writer.finish();
-    if written != artifact.size || actual != artifact.sha256 {
-        drop(downloaded);
-        return (
-            Err(extension_error(
+            ))
+        })?;
+        let (downloaded, actual, written) = writer.finish();
+        if written != artifact.size || actual != artifact.sha256 {
+            drop(downloaded);
+            return Err(extension_error(
                 BootstrapErrorKind::ExtensionArchiveDigestMismatch,
                 eyre!(
                     "{} downloaded {written} bytes hashing to {actual}; the manifest records {} \
@@ -267,26 +258,21 @@ fn download(
                     artifact.size,
                     artifact.sha256
                 ),
-            )),
-            parts,
+            ));
+        }
+        downloaded.persist(path).map_err(|err| {
+            unavailable(eyre!("cannot move downloaded archive into {path}: {err}"))
+        })?;
+        info!(
+            target: LOG_TARGET,
+            url = %redact_url(&artifact.url),
+            bytes = written,
+            elapsed_ms = millis(started.elapsed()),
+            "downloaded extension archive"
         );
-    }
-    if let Err(err) = downloaded.persist(path) {
-        return (
-            Err(unavailable(eyre!(
-                "cannot move downloaded archive into {path}: {err}"
-            ))),
-            parts,
-        );
-    }
-    info!(
-        target: LOG_TARGET,
-        url = %redact_url(&artifact.url),
-        bytes = written,
-        elapsed_ms = millis(started.elapsed()),
-        "downloaded extension archive"
-    );
-    (Ok(()), parts)
+        Ok(())
+    })();
+    (result, parts)
 }
 
 /// Wraps a report as `ExtensionArchiveUnavailable`.
