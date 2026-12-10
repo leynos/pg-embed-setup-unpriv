@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import time
 import typing as typ
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from loom_manifest import Model
@@ -178,7 +178,7 @@ def run_model(
     log = log_name(model.name)
     remaining = deadline - clock()
     if remaining <= 0:
-        return budget_exhausted(model, log, logs)
+        return budget_exhausted(model, log, logs), None
     started = clock()
     completed = runner(
         model_command(executable, model.name),
@@ -196,7 +196,7 @@ def run_model(
     outcome = classify(
         output, completed.returncode, completed.timed_out, model.name, profile
     )
-    return ModelResult(
+    result = ModelResult(
         name=model.name,
         suite=model.suite,
         spawned_threads=model.spawned_threads,
@@ -207,6 +207,7 @@ def run_model(
         log=f"logs/{log}",
         failure_tail="" if outcome == "passed" else failure_tail(output),
     )
+    return result, settings_from_output(output)
 
 
 def settings_from_output(output: str) -> EffectiveSettings | None:
@@ -224,20 +225,3 @@ def settings_from_output(output: str) -> EffectiveSettings | None:
         except (KeyError, ValueError):
             continue
     return None
-
-
-def settings_from_logs(logs: Path, models: Sequence[Model]) -> EffectiveSettings:
-    """Return the settings any model reported, or a sentinel when none did.
-
-    A model killed before it printed its start marker leaves the bounds
-    unknown; the report says so rather than inventing them.
-    """
-    for model in models:
-        settings = settings_from_output(
-            (logs / log_name(model.name)).read_text(encoding="utf-8")
-        )
-        if settings is not None:
-            return settings
-    return EffectiveSettings(
-        0, 0, None, "unknown", "unknown", "unknown", known=False
-    )

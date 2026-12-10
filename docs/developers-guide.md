@@ -833,17 +833,19 @@ already spent is recorded as `timeout` without running, so the run still writes
 
 Both profiles cap the participant count at three; the scheduled profile spends
 its larger budget on branches and preemptions. Its preemption bound was chosen
-by measurement: at 10 two local runs took 421 s and 547 s for the whole
-inventory, with worst cases of 308 s and 398 s. Against the 1,200 s per-model
-ceiling and the job's 60-minute step ceiling that leaves a margin of at least
-3x per model and over 6x for the step. Measured runs never exhausted the branch
-budget; it is a ceiling that reports `branch_limit` instead of exploring for
-ever, not a bound the models currently reach. The shared model runner clears
-`max_duration`, `max_permutations` and `checkpoint_file`, and the Python runner
-refuses to start when `LOOM_MAX_BRANCHES`, `LOOM_MAX_PERMUTATIONS`,
-`LOOM_MAX_DURATION`, `LOOM_MAX_PREEMPTIONS`, `LOOM_CHECKPOINT_FILE` or
-`LOOM_CHECKPOINT_INTERVAL` is set, so the profile alone decides the bounds.
-`LOOM_LOG` and `LOOM_LOCATION` remain available as diagnostics.
+by measurement. At 10, two local runs over the twelve-model inventory that
+preceded #234's six template scenarios took 421 s and 547 s with worst cases of
+308 s and 398 s; the template scenarios run under the same bounds. Against the
+1,200 s per-model ceiling and the job's 60-minute step ceiling that leaves a
+margin of at least 3x per model and over 6x for the step. Measured runs never
+exhausted the branch budget; it is a ceiling that reports `branch_limit`
+instead of exploring for ever, not a bound the models currently reach. The
+shared model runner clears `max_duration`, `max_permutations` and
+`checkpoint_file`, and the Python runner refuses to start when
+`LOOM_MAX_BRANCHES`, `LOOM_MAX_PERMUTATIONS`, `LOOM_MAX_DURATION`,
+`LOOM_MAX_PREEMPTIONS`, `LOOM_CHECKPOINT_FILE` or `LOOM_CHECKPOINT_INTERVAL` is
+set, so the profile alone decides the bounds. `LOOM_LOG` and `LOOM_LOCATION`
+remain available as diagnostics.
 
 The shared scheduler budget is defined in `src/loom_model.rs`: both profiles
 cap participants at three, and the table above records each profile's branch
@@ -940,11 +942,13 @@ expected model and the reason none of them ran.
 
 A `branch_limit` outcome means the model exhausted `max_branches`, often
 because an algorithm needs the processor to make progress. A `timeout` means
-the model exceeded the profile's per-model wall-clock ceiling, or that the
-whole-run budget was already spent when its turn came. An `incomplete` outcome
-means the markers, the executed test count or the profile disagreed with what
-the runner expected. Rerun the whole profile with the command `summary.md`
-records under `Reproduce`:
+the model exceeded the profile's per-model wall-clock ceiling, that the
+whole-run budget was already spent when its turn came, or that it started with
+time left and the whole-run budget expired while it ran, in which case the
+runner kills it at the smaller of the two limits. An `incomplete` outcome means
+the markers, the executed test count or the profile disagreed with what the
+runner expected. Rerun the whole profile with the command `summary.md` records
+under `Reproduce`:
 
 ```sh
 make test-loom LOOM_PROFILE=scheduled LOOM_OUTPUT_DIR=target/loom-report

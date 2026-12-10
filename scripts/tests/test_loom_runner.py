@@ -321,6 +321,9 @@ def test_an_unreaped_model_is_noted_in_its_log(tmp_path: Path) -> None:
             BRANCH_LIMIT_TEXT, 101, False, "branch_limit", id="branch-limit"
         ),
         pytest.param(
+            BRANCH_LIMIT_TEXT, -9, True, "timeout", id="timeout-beats-branch-limit"
+        ),
+        pytest.param(
             passing_output(MODELS[0][0], "scheduled"),
             0,
             False,

@@ -36,7 +36,9 @@ PYYAML_VERSION ?= 6.0.3
 SCRIPT_PY_TESTS := scripts/tests/test_cluster_sources_loader_contract.py \
 	scripts/tests/test_cluster_sources_properties.py \
 	scripts/tests/test_cluster_tier_coverage_contract.py \
+	scripts/tests/test_loom_cli.py \
 	scripts/tests/test_loom_contracts.py \
+	scripts/tests/test_loom_discovery.py \
 	scripts/tests/test_loom_manifest.py \
 	scripts/tests/test_loom_process.py \
 	scripts/tests/test_loom_properties.py \

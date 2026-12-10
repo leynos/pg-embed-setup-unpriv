@@ -82,7 +82,7 @@ run_budget_seconds = 100
 
 
 @pytest.mark.parametrize("key", ["model_timeout_seconds", "run_budget_seconds"])
-@pytest.mark.parametrize("value", ["0", "-1", '"10"'])
+@pytest.mark.parametrize("value", ["0", "-1", '"10"', "true", "false"])
 def test_rejects_a_non_positive_profile_value(key: str, value: str) -> None:
     """A limit must be a positive integer, never zero, negative or text."""
     document = VALID.replace(

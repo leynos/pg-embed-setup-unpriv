@@ -320,6 +320,19 @@ def test_survives_a_malformed_start_marker(tmp_path: Path) -> None:
     )
 
 
+def test_main_returns_two_when_discovery_refuses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A refused run through the CLI reports the discovery exit code."""
+
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise DiscoveryError("refused by the test")
+
+    monkeypatch.setattr(loom_runner, "run_loom", refuse)
+
+    assert loom_runner.main(profile="pr") == 2
+
+
 def test_main_fails_when_no_model_was_executed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

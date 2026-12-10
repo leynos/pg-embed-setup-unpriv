@@ -53,7 +53,7 @@ from loom_discovery import (
     parse_listing,
     select_test_executable,
 )
-from loom_execution import run_model, settings_from_logs
+from loom_execution import run_model
 from loom_manifest import (
     DiscoveryError,
     Manifest,
@@ -73,6 +73,7 @@ from loom_process import (
     tool_version,
 )
 from loom_report import (
+    EffectiveSettings,
     ModelResult,
     Report,
     render_json,
@@ -255,27 +256,25 @@ def _run_models(
     ceiling = float(manifest.timeouts[profile])
     results: list[ModelResult] = []
     for index, model in enumerate(manifest.models):
-        results.append(
-            run_model(
-                model,
-                executable,
-                profile,
-                ceiling,
-                stage.deadline,
-                stage.repo,
-                model_environment_,
-                stage.runner,
-                logs,
-                stage.clock,
-            )
+        result, settings = run_model(
+            model,
+            executable,
+            profile,
+            ceiling,
+            stage.deadline,
+            stage.repo,
+            model_environment_,
+            stage.runner,
+            logs,
+            stage.clock,
         )
+        results.append(result)
         # A later model that cannot start must not erase what the earlier ones
         # established, so both the results and the bounds they reported are
         # recorded as each model finishes.
         stage.facts.models = tuple(results) + stage.facts.models[index + 1 :]
-        stage.facts.settings = settings_from_logs(
-            logs, manifest.models[: index + 1]
-        )
+        if settings is not None and stage.facts.settings is None:
+            stage.facts.settings = settings
     return tuple(results)
 
 
@@ -317,7 +316,10 @@ def _execute_loom(
         return Report(
             commit=facts.commit,
             profile=profile,
-            settings=facts.settings,
+            settings=facts.settings
+            or EffectiveSettings(
+                0, 0, None, "unknown", "unknown", "unknown", known=False
+            ),
             tool_versions=facts.tool_versions,
             build_seconds=facts.build_seconds,
             models=results,

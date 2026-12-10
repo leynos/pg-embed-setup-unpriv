@@ -9,6 +9,7 @@ exact sample line would pass those examples and fail here.
 
 from __future__ import annotations
 
+import shlex
 import sys
 from pathlib import Path
 
@@ -19,12 +20,17 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = REPO_ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from loom_execution import markers_agree  # noqa: E402
+from loom_discovery import parse_listing  # noqa: E402
+from loom_execution import classify, markers_agree  # noqa: E402
+from loom_manifest import parse_manifest  # noqa: E402
+from loom_process import log_name  # noqa: E402
 from loom_report import (  # noqa: E402
+    BRANCH_LIMIT_TEXT,
     COMPLETE_MARKER,
     START_MARKER,
     parse_marker,
 )
+from loom_run import reproduction  # noqa: E402
 
 #: Letters, digits and spaces, which cannot spell either marker word (they
 #: contain a hyphen), so generated text never contains a marker and trailing
@@ -123,3 +129,99 @@ def test_a_missing_complete_marker_does_not_agree(name: str, profile: str) -> No
     output = f"{START_MARKER} profile={profile} test={name}"
 
     assert not markers_agree(output, name, profile)
+
+
+@given(
+    output=st.text(max_size=200),
+    exit_code=st.integers(min_value=-128, max_value=255),
+    name=TEST_NAME,
+    profile=PROFILE,
+)
+def test_a_deadline_always_wins(
+    output: str, exit_code: int, name: str, profile: str
+) -> None:
+    """A killed model is a timeout whatever its output and exit code say."""
+    assert classify(output, exit_code, True, name, profile) == "timeout"
+
+
+@given(
+    output=st.text(max_size=200).filter(lambda text: BRANCH_LIMIT_TEXT not in text),
+    exit_code=st.integers(min_value=-128, max_value=255).filter(
+        lambda code: code != 0
+    ),
+    name=TEST_NAME,
+    profile=PROFILE,
+)
+def test_a_nonzero_exit_is_failed_before_incomplete(
+    output: str, exit_code: int, name: str, profile: str
+) -> None:
+    """Without a branch-limit message, a failing exit is `failed`."""
+    assert classify(output, exit_code, False, name, profile) == "failed"
+
+
+@given(name=TEST_NAME)
+def test_a_log_name_is_safe_and_flat(name: str) -> None:
+    """A model's log name has no module separator and ends in `.log`."""
+    log = log_name(name)
+
+    assert "::" not in log
+    assert log.endswith(".log")
+
+
+@given(name=TEST_NAME, other=TEST_NAME)
+def test_distinct_models_get_distinct_logs(name: str, other: str) -> None:
+    """Two different models cannot share one log file."""
+    assume(name != other)
+
+    assert log_name(name) != log_name(other)
+
+
+@given(name=TEST_NAME, profile=PROFILE)
+def test_the_reproduction_round_trips_through_the_shell(
+    name: str, profile: str
+) -> None:
+    """The recorded command splits back into the inputs it names."""
+    command = reproduction(profile, Path(f"{name}.toml"), Path("out"), "cargo")
+
+    tokens = shlex.split(command)
+    assert tokens[:2] == ["make", "test-loom"]
+    assert f"LOOM_PROFILE={profile}" in tokens
+    assert f"LOOM_MANIFEST={name}.toml" in tokens
+    assert "LOOM_OUTPUT_DIR=out" in tokens
+    assert "CARGO=cargo" in tokens
+
+
+@given(names=st.lists(TEST_NAME, max_size=5, unique=True))
+def test_a_listing_round_trips(names: list[str]) -> None:
+    """Every `name: test` line is read back, in order."""
+    text = "".join(f"{name}: test\n" for name in names) + "0 tests\n"
+
+    assert parse_listing(text) == names
+
+
+@given(
+    timeout=st.integers(min_value=1, max_value=10**6),
+    budget=st.integers(min_value=1, max_value=10**6),
+)
+def test_positive_profile_limits_are_accepted(timeout: int, budget: int) -> None:
+    """Any positive per-model timeout and run budget is a valid manifest."""
+    document = f"""
+[profiles.pr]
+model_timeout_seconds = {timeout}
+run_budget_seconds = {budget}
+
+[profiles.scheduled]
+model_timeout_seconds = {timeout}
+run_budget_seconds = {budget}
+
+[[models]]
+name = "a::loom_tests::one"
+suite = "a"
+spawned_threads = 0
+context_threads = 1
+"""
+
+    manifest = parse_manifest(document)
+
+    assert manifest.timeouts == {"pr": timeout, "scheduled": timeout}
+    assert manifest.budgets == {"pr": budget, "scheduled": budget}
