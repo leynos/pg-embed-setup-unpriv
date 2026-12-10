@@ -175,11 +175,11 @@ pub(super) fn http_get_with_outcome(
         inner: response.take(cap + 1),
         failed: false,
     };
-    let mut writer = ProbeWriter {
+    let mut copy_writer = ProbeWriter {
         inner: writer,
         failed: false,
     };
-    match io::copy(&mut reader, &mut writer) {
+    match io::copy(&mut reader, &mut copy_writer) {
         Ok(received) => {
             debug!(
                 target: LOG_TARGET,
@@ -195,7 +195,7 @@ pub(super) fn http_get_with_outcome(
                 attempts,
             )
         }
-        Err(err) if writer.failed => (
+        Err(err) if copy_writer.failed => (
             Err(eyre!("body write failed: {err}")),
             ExtensionDownloadOutcomeMetric::BodyWriteFailed,
             attempts,
