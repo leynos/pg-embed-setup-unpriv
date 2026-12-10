@@ -321,6 +321,4 @@ pub(super) fn serve_once(body: Vec<u8>) -> Result<String> {
 /// another test can bind a released ephemeral port before the client connects,
 /// serve its own queued responses, and turn an expected failure into a
 /// download.
-pub(super) fn unreachable_url() -> Result<String> {
-    Ok("http://127.0.0.1:1/missing.tar.gz".to_owned())
-}
+pub(super) fn unreachable_url() -> String { "http://127.0.0.1:1/missing.tar.gz".to_owned() }

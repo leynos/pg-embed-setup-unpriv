@@ -113,7 +113,7 @@ fn a_url_manifest_failure_keeps_its_kind(
     #[case] expected: BootstrapErrorKind,
 ) {
     let url = match served {
-        None => unreachable_url().expect("port"),
+        None => unreachable_url(),
         Some(b"") => serve_sequence(vec![CannedResponse::status("404 Not Found")]).expect("server"),
         Some(body) => serve_once(body.to_vec()).expect("server"),
     };

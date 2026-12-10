@@ -48,7 +48,7 @@ fn scratch() -> Result<Scratch> {
 /// Seeds the cache with the fixture archive and writes a matching manifest.
 fn seeded_request(scratch: &Scratch, names: &[&str]) -> Result<ExtensionRequest> {
     let bytes = fixture_archive()?;
-    let artifact = artifact_for(&bytes, "fixture.tar.gz", &unreachable_url()?);
+    let artifact = artifact_for(&bytes, "fixture.tar.gz", &unreachable_url());
     write_file(
         &scratch.cache.join(artifact.sha256.as_str()),
         "fixture.tar.gz",
@@ -86,7 +86,7 @@ fn served_request(
     digest: impl Fn(&str) -> Sha256Hex,
 ) -> Result<ExtensionRequest> {
     let bytes = fixture_archive()?;
-    let artifact = artifact_for(&bytes, "fixture.tar.gz", &unreachable_url()?);
+    let artifact = artifact_for(&bytes, "fixture.tar.gz", &unreachable_url());
     write_file(
         &scratch.cache.join(artifact.sha256.as_str()),
         "fixture.tar.gz",

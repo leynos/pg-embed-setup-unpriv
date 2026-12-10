@@ -78,7 +78,7 @@ fn acquire_uses_cache_or_redownloads(
     let url = if serve {
         serve_once(bytes.clone()).expect("server")
     } else {
-        unreachable_url().expect("port")
+        unreachable_url()
     };
     let case = cache_case(&url).expect("fixture");
     let seed: &[u8] = if seed_real_bytes {
@@ -117,7 +117,7 @@ fn acquire_rejects_digest_mismatch() {
 /// A download failure with no cached copy is `ExtensionArchiveUnavailable`.
 #[test]
 fn acquire_reports_unreachable_download() {
-    let case = cache_case(&unreachable_url().expect("port")).expect("fixture");
+    let case = cache_case(&unreachable_url()).expect("fixture");
     let err = acquire(&case.cache, &case.artifact).expect_err("unreachable");
     assert_eq!(err.kind(), BootstrapErrorKind::ExtensionArchiveUnavailable);
 }
@@ -303,7 +303,7 @@ fn acquisition_records_one_cache_state(
     #[case] kind: EntryKind,
     #[case] expected: ExtensionCacheStateMetric,
 ) -> Result<()> {
-    let mut case = cache_case(&unreachable_url()?)?;
+    let mut case = cache_case(&unreachable_url())?;
     if !matches!(kind, EntryKind::ExpectedBytes) {
         case.artifact.url = serve_once(case.bytes.clone())?;
     }
@@ -373,7 +373,7 @@ fn redact_url_keeps_no_secret(#[case] raw: &str, #[case] expected: &str) {
 /// through a URL carrying a credential and inspects the error.
 #[rstest]
 fn a_failed_download_reports_no_credential() {
-    let unreachable = unreachable_url().expect("port");
+    let unreachable = unreachable_url();
     let with_secret = format!("{unreachable}?X-Amz-Signature=s3cr3t");
     let case = cache_case(&with_secret).expect("fixture");
     let err = acquire(&case.cache, &case.artifact).expect_err("unreachable");
