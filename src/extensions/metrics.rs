@@ -103,7 +103,14 @@ const fn kind_outcome(kind: BootstrapErrorKind) -> ExtensionHookOutcomeMetric {
         }
         BootstrapErrorKind::ExtensionArchiveInvalid => ExtensionHookOutcomeMetric::ArchiveInvalid,
         BootstrapErrorKind::ExtensionInstallFailed => ExtensionHookOutcomeMetric::InstallFailed,
-        _ => ExtensionHookOutcomeMetric::OtherFailure,
+        BootstrapErrorKind::Other
+        | BootstrapErrorKind::WorkerBinaryMissing
+        | BootstrapErrorKind::WorkerBinaryPathNonUtf8
+        | BootstrapErrorKind::ClusterPasswordMissing
+        | BootstrapErrorKind::ClusterPasswordUnreadable
+        | BootstrapErrorKind::ClusterPasswordEmpty
+        | BootstrapErrorKind::RuntimeIncompatible
+        | BootstrapErrorKind::RuntimeCheckIndeterminate => ExtensionHookOutcomeMetric::OtherFailure,
     }
 }
 

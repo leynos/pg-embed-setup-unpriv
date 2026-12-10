@@ -1197,9 +1197,9 @@ the caller rendering the error, while the query stays free of side effects.
 
 ### Metrics
 
-`src/observability.rs` holds the metric seam alongside the log target. There is
-no metrics dependency: a library should not pick one for its consumer, so the
-crate defines `Metric`, a `MetricsRecorder` trait, and
+`src/observability/mod.rs` holds the metric seam alongside the log target.
+There is no metrics dependency: a library should not pick one for its consumer,
+so the crate defines `Metric`, a `MetricsRecorder` trait, and
 `install_metrics_recorder`, which returns a guard restoring the previous
 recorder on drop. That mirrors the crate's other process-wide hooks. With no
 recorder installed, `observability::record` is a read lock, a branch and a
@@ -1231,6 +1231,16 @@ those labels, and is the only place an extension recording site calls
 `cluster/extension_hook.rs`, and only when the bootstrap declared extensions;
 recording it inside the install pipeline would count a direct
 `install_extensions` call as a hook run and double-count the hook case.
+
+Cache and download counts for an archive are captured under the per-digest
+cache lock but delivered after the guard drops. `observability::record` calls
+the consumer's recorder inline, so delivering under the lock would deadlock a
+recorder that re-enters acquisition for the same key. The label is still
+captured when the entry is classified, and the GET outcome when the body copy
+ends, but on a miss the callback arrives after the download and its size and
+digest checks. The rustdoc for both metric types states the revised delivery
+boundary, and `src/extensions/tests/acquire_reentrant.rs` pins the lock
+ordering.
 
 The extension metric tests use a thread-scoped capture in
 `src/extensions/tests/metrics_capture.rs`. The recorder is process-wide, so it

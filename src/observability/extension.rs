@@ -58,8 +58,11 @@ pub enum ExtensionHookOutcomeMetric {
 
 /// State of one extension archive cache entry, as classified on acquisition.
 ///
-/// Recorded once per acquisition, after the entry has been inspected and
-/// before it is cleared or a replacement is downloaded. Cache-directory and
+/// Recorded once per acquisition, after the entry has been inspected. The
+/// label is captured while the per-digest cache lock is held, but delivered to
+/// the recorder once the guard has dropped, so on a miss it arrives after the
+/// replacement download; delivering it under the lock would deadlock a
+/// recorder that re-enters acquisition for the same key. Cache-directory and
 /// lock failures are reported as errors only; they produce no value here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -80,12 +83,15 @@ pub enum ExtensionCacheStateMetric {
 /// Recorded once per GET, whichever way it ended. [`Self::Completed`] is the
 /// body copy finishing, not the document being accepted: size and digest
 /// checks run afterwards and are reflected by the archive or manifest
-/// outcome, not here.
+/// outcome, not here. The archive path delivers the count after releasing the
+/// cache lock, so it can arrive after those checks; the manifest path delivers
+/// it immediately.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ExtensionDownloadOutcomeMetric {
-    /// The bounded body copy finished. Recorded before any size or digest
-    /// check, so a document later refused for either still counts here.
+    /// The bounded body copy finished. The outcome is captured before any size
+    /// or digest check, so a document later refused for either still counts
+    /// here.
     Completed,
     /// A non-retryable failure ended the download: a 4xx status other than
     /// 429, or a redirect to a URL the policy refuses.
@@ -96,10 +102,12 @@ pub enum ExtensionDownloadOutcomeMetric {
     /// No request was sent because the URL was refused or the HTTP client
     /// could not be built.
     NotSent,
-    /// The response began but copying its body failed, as when the body is
-    /// cut short of its advertised length or the destination cannot be
-    /// written.
-    BodyCopyFailed,
+    /// The response began but reading its body failed, as when the body is
+    /// cut short of its advertised length.
+    BodyReadFailed,
+    /// The response body could not be written to the destination, as when the
+    /// temporary filesystem is full.
+    BodyWriteFailed,
 }
 
 /// Which extension document one download fetched.

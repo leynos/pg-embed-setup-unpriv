@@ -114,7 +114,8 @@ fn describe_download_outcome(outcome: ExtensionDownloadOutcomeMetric) -> &'stati
         ExtensionDownloadOutcomeMetric::PermanentFailure => "permanent_failure",
         ExtensionDownloadOutcomeMetric::RetriesExhausted => "retries_exhausted",
         ExtensionDownloadOutcomeMetric::NotSent => "not_sent",
-        ExtensionDownloadOutcomeMetric::BodyCopyFailed => "body_copy_failed",
+        ExtensionDownloadOutcomeMetric::BodyReadFailed => "body_read_failed",
+        ExtensionDownloadOutcomeMetric::BodyWriteFailed => "body_write_failed",
         _ => "unknown",
     }
 }

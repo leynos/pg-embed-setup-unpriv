@@ -5,7 +5,7 @@
 //! and the cache logic is not interleaved with the client.
 
 use std::{
-    io::{self, Read},
+    io::{self, Read, Write},
     time::{Duration, Instant},
 };
 
@@ -171,7 +171,15 @@ pub(super) fn http_get_with_outcome(
             return (Err(failure.report), outcome, failure.attempts);
         }
     };
-    match io::copy(&mut response.take(cap + 1), writer) {
+    let mut reader = ProbeReader {
+        inner: response.take(cap + 1),
+        failed: false,
+    };
+    let mut writer = ProbeWriter {
+        inner: writer,
+        failed: false,
+    };
+    match io::copy(&mut reader, &mut writer) {
         Ok(received) => {
             debug!(
                 target: LOG_TARGET,
@@ -187,12 +195,51 @@ pub(super) fn http_get_with_outcome(
                 attempts,
             )
         }
+        Err(err) if writer.failed => (
+            Err(eyre!("body write failed: {err}")),
+            ExtensionDownloadOutcomeMetric::BodyWriteFailed,
+            attempts,
+        ),
         Err(err) => (
-            Err(eyre!("body copy failed: {err}")),
-            ExtensionDownloadOutcomeMetric::BodyCopyFailed,
+            Err(eyre!("body read failed: {err}")),
+            ExtensionDownloadOutcomeMetric::BodyReadFailed,
             attempts,
         ),
     }
+}
+
+/// A reader that remembers whether its inner reader failed.
+struct ProbeReader<R> {
+    inner: R,
+    failed: bool,
+}
+
+impl<R: Read> Read for ProbeReader<R> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let result = self.inner.read(buffer);
+        if result.is_err() {
+            self.failed = true;
+        }
+        result
+    }
+}
+
+/// A writer that remembers whether its inner writer failed.
+struct ProbeWriter<'a> {
+    inner: &'a mut dyn io::Write,
+    failed: bool,
+}
+
+impl Write for ProbeWriter<'_> {
+    fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+        let result = self.inner.write(buffer);
+        if result.is_err() {
+            self.failed = true;
+        }
+        result
+    }
+
+    fn flush(&mut self) -> io::Result<()> { self.inner.flush() }
 }
 
 /// Why a bounded GET stopped, with the attempt that stopped it.
