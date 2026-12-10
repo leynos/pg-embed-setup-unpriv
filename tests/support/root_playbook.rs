@@ -19,10 +19,45 @@ use std::{io::Read as _, thread, time::Duration};
 /// The playbook these helpers read.
 pub(crate) const PLAYBOOK: &str = include_str!("../../docs/testing-playbook-root.md");
 
+/// A password used by the guard tests.
+#[derive(Clone, Copy)]
+pub(crate) struct Secret<'a>(&'a str);
+
+impl<'a> Secret<'a> {
+    /// The value handed to the shell.
+    pub(crate) const fn value(self) -> &'a str { self.0 }
+}
+
+/// A documented Bash fence.
+#[derive(Clone, Copy)]
+pub(crate) struct Script<'a>(pub(crate) &'a str);
+
+impl<'a> Script<'a> {
+    /// The fence text handed to Bash.
+    pub(crate) const fn text(self) -> &'a str { self.0 }
+}
+
+/// A diagnostic label for an assertion.
+#[derive(Clone, Copy)]
+pub(crate) struct Context<'a>(pub(crate) &'a str);
+
+impl<'a> Context<'a> {
+    /// The label itself.
+    pub(crate) const fn text(self) -> &'a str { self.0 }
+}
+
+/// A marker that identifies a documented fence.
+#[derive(Clone, Copy)]
+struct Marker(&'static str);
+
+impl Marker {
+    const fn text(self) -> &'static str { self.0 }
+}
+
 /// The guard marker shared by both setup fences.
-pub(crate) const GUARD_MARKER: &str = "[ -z \"${PG_PASSWORD:+set}\" ]";
+const GUARD_MARKER: Marker = Marker("[ -z \"${PG_PASSWORD:+set}\" ]");
 /// The guard marker of the `psql` fence.
-pub(crate) const PSQL_GUARD_MARKER: &str = "[ -z \"${PGPASSWORD:+set}\" ]";
+const PSQL_GUARD_MARKER: Marker = Marker("[ -z \"${PGPASSWORD:+set}\" ]");
 /// The diagnostic the setup guard must print.
 pub(crate) const MISSING_MESSAGE: &str = "PG_PASSWORD is unset or empty";
 /// The diagnostic the `psql` guard must print.
@@ -32,22 +67,23 @@ pub(crate) const EXAMPLE_MARKER: &str = "--example root_playbook_cluster";
 /// The setup-only command.
 pub(crate) const SETUP_MARKER: &str = "--bin pg_embedded_setup_unpriv";
 /// The password the documented blocks must hand to their commands.
-pub(crate) const SECRET: &str = "root-playbook-secret";
+pub(crate) const SECRET: Secret<'static> = Secret("root-playbook-secret");
 /// A password with the characters a careless read or echo would alter.
-pub(crate) const TRICKY_SECRET: &str = "  spaced secret \\ with backslashes  ";
+pub(crate) const TRICKY_SECRET: Secret<'static> = Secret("  spaced secret \\ with backslashes  ");
 
 /// Returns every fenced Bash block that contains `marker`.
-fn fences_containing(marker: &str) -> Vec<&'static str> {
+fn fences_containing(marker: Marker) -> Vec<Script<'static>> {
     PLAYBOOK
         .split("```bash\n")
         .skip(1)
         .filter_map(|chunk| chunk.split("```").next())
-        .filter(|block| block.contains(marker))
+        .filter(|block| block.contains(marker.text()))
+        .map(Script)
         .collect()
 }
 
 /// Extracts the two guarded setup fences.
-pub(crate) fn setup_fences() -> Vec<&'static str> {
+pub(crate) fn setup_fences() -> Vec<Script<'static>> {
     let fences = fences_containing(GUARD_MARKER);
     assert_eq!(
         fences.len(),
@@ -56,8 +92,8 @@ pub(crate) fn setup_fences() -> Vec<&'static str> {
         fences.len(),
     );
     for fence in &fences {
-        let commands =
-            usize::from(fence.contains(EXAMPLE_MARKER)) + usize::from(fence.contains(SETUP_MARKER));
+        let commands = usize::from(fence.text().contains(EXAMPLE_MARKER))
+            + usize::from(fence.text().contains(SETUP_MARKER));
         assert_eq!(
             commands, 1,
             "each setup fence must guard exactly one documented command",
@@ -67,7 +103,7 @@ pub(crate) fn setup_fences() -> Vec<&'static str> {
 }
 
 /// Extracts the guarded `psql` fence.
-pub(crate) fn psql_fence() -> &'static str {
+pub(crate) fn psql_fence() -> Script<'static> {
     let fences = fences_containing(PSQL_GUARD_MARKER);
     assert_eq!(
         fences.len(),
@@ -82,8 +118,8 @@ pub(crate) fn psql_fence() -> &'static str {
 }
 
 /// The documented command a setup fence guards.
-pub(crate) fn guarded_command(fence: &str) -> &'static str {
-    if fence.contains(EXAMPLE_MARKER) {
+pub(crate) fn guarded_command(fence: Script<'_>) -> &'static str {
+    if fence.text().contains(EXAMPLE_MARKER) {
         EXAMPLE_MARKER
     } else {
         SETUP_MARKER
@@ -122,10 +158,10 @@ impl Stubs {
     }
 
     /// Builds a Bash command for `script` with the stubs ahead on `PATH`.
-    pub(crate) fn command(&self, script: &str) -> Command { self.command_with(&[], script) }
+    pub(crate) fn command(&self, script: Script<'_>) -> Command { self.command_with(&[], script) }
 
     /// Builds a traced Bash command for `script`.
-    pub(crate) fn traced_command(&self, script: &str) -> Command {
+    pub(crate) fn traced_command(&self, script: Script<'_>) -> Command {
         self.command_with(&["-x"], script)
     }
 
@@ -144,9 +180,9 @@ impl Stubs {
     pub(crate) fn calls(&self) -> Option<String> { fs::read_to_string(&self.calls).ok() }
 
     /// Builds a Bash command with `options` before `-c`.
-    fn command_with(&self, options: &[&str], script: &str) -> Command {
+    fn command_with(&self, options: &[&str], script: Script<'_>) -> Command {
         let mut command = Command::new("bash");
-        command.args(options).arg("-c").arg(script);
+        command.args(options).arg("-c").arg(script.text());
         command.env("PATH", self.path());
         command.env("STUB_CAPTURE", &self.capture);
         command.env("STUB_CALLS", &self.calls);
@@ -193,7 +229,7 @@ pub(crate) fn run_command(mut command: Command, input: Option<&str>) -> Output {
 }
 
 /// Runs `script` with the stubs ahead on `PATH`.
-pub(crate) fn run(script: &str, input: Option<&str>, stubs: &Stubs) -> Output {
+pub(crate) fn run(script: Script<'_>, input: Option<&str>, stubs: &Stubs) -> Output {
     run_command(stubs.command(script), input)
 }
 
@@ -206,11 +242,12 @@ pub(crate) fn streams(output: &Output) -> (String, String) {
 }
 
 /// Asserts that neither captured stream printed `secret`.
-pub(crate) fn assert_hides(output: &Output, secret: &str, context: &str) {
+pub(crate) fn assert_hides(output: &Output, secret: Secret<'_>, context: Context<'_>) {
     let (stdout, stderr) = streams(output);
     assert!(
-        !stdout.contains(secret) && !stderr.contains(secret),
-        "{context}: the password was printed:\n{stdout}\n{stderr}",
+        !stdout.contains(secret.value()) && !stderr.contains(secret.value()),
+        "{}: the password was printed:\n{stdout}\n{stderr}",
+        context.text(),
     );
 }
 
@@ -225,9 +262,9 @@ const READY: &[u8] = b"READY\r\n";
 /// documented fence; waiting for that and pausing keeps typed input from
 /// echoing during shell start-up.
 #[cfg(target_os = "linux")]
-pub(crate) fn run_in_pty(script: &str, typed: &str, stubs: &Stubs) -> Output {
+pub(crate) fn run_in_pty(script: Script<'_>, typed: Secret<'_>, stubs: &Stubs) -> Output {
     let mut child = Command::new("script")
-        .args(["-q", "-e", "-c", script, "/dev/null"])
+        .args(["-q", "-e", "-c", script.text(), "/dev/null"])
         .env("PATH", stubs.path())
         .env("STUB_CAPTURE", &stubs.capture)
         .env("STUB_CALLS", &stubs.calls)
@@ -249,7 +286,7 @@ pub(crate) fn run_in_pty(script: &str, typed: &str, stubs: &Stubs) -> Output {
         captured.extend_from_slice(chunk.get(..read).expect("read is within the chunk"));
     }
     thread::sleep(Duration::from_millis(200));
-    writeln!(stdin, "{typed}").expect("type the password");
+    writeln!(stdin, "{}", typed.value()).expect("type the password");
     drop(stdin);
     stdout
         .read_to_end(&mut captured)

@@ -14,9 +14,8 @@
 #[path = "support/root_playbook.rs"]
 mod playbook;
 
-#[cfg(target_os = "linux")]
-use playbook::{EXAMPLE_MARKER, run_in_pty};
 use playbook::{
+    Context,
     MISSING_MESSAGE,
     MISSING_PSQL_MESSAGE,
     PLAYBOOK,
@@ -31,6 +30,8 @@ use playbook::{
     setup_fences,
     streams,
 };
+#[cfg(target_os = "linux")]
+use playbook::{EXAMPLE_MARKER, Script, run_in_pty};
 
 /// Proves an unset or empty password aborts each setup fence.
 #[rstest::rstest]
@@ -63,7 +64,7 @@ fn missing_or_empty_password_aborts_each_setup_fence(#[case] input: Option<&str>
 fn a_supplied_password_reaches_each_setup_command_unchanged() {
     for fence in setup_fences() {
         let stubs = Stubs::new(&["cargo"]);
-        let input = format!("{SECRET}\n");
+        let input = format!("{}\n", SECRET.value());
         let output = run(fence, Some(&input), &stubs);
         let (_, stderr) = streams(&output);
 
@@ -71,10 +72,10 @@ fn a_supplied_password_reaches_each_setup_command_unchanged() {
             output.status.success(),
             "the guard rejected the password:\n{stderr}",
         );
-        assert_hides(&output, SECRET, "the setup fence");
+        assert_hides(&output, SECRET, Context("the setup fence"));
         assert_eq!(
             stubs.captured().as_deref(),
-            Some(SECRET),
+            Some(SECRET.value()),
             "the command did not receive the password unchanged",
         );
         let calls = stubs.calls().expect("the guarded command ran");
@@ -90,7 +91,7 @@ fn a_supplied_password_reaches_each_setup_command_unchanged() {
 fn whitespace_and_backslashes_survive_the_documented_read() {
     for fence in setup_fences() {
         let stubs = Stubs::new(&["cargo"]);
-        let input = format!("{TRICKY_SECRET}\n");
+        let input = format!("{}\n", TRICKY_SECRET.value());
         let output = run(fence, Some(&input), &stubs);
         let (_, stderr) = streams(&output);
 
@@ -100,10 +101,10 @@ fn whitespace_and_backslashes_survive_the_documented_read() {
         );
         assert_eq!(
             stubs.captured().as_deref(),
-            Some(TRICKY_SECRET),
+            Some(TRICKY_SECRET.value()),
             "the documented read altered the password",
         );
-        assert_hides(&output, TRICKY_SECRET, "the setup fence");
+        assert_hides(&output, TRICKY_SECRET, Context("the setup fence"));
     }
 }
 
@@ -116,7 +117,7 @@ fn whitespace_and_backslashes_survive_the_documented_read() {
 fn shell_tracing_cannot_print_the_password() {
     for fence in setup_fences() {
         let stubs = Stubs::new(&["cargo"]);
-        let input = format!("{SECRET}\n");
+        let input = format!("{}\n", SECRET.value());
         let output = run_command(stubs.traced_command(fence), Some(&input));
         let (_, stderr) = streams(&output);
 
@@ -124,8 +125,8 @@ fn shell_tracing_cannot_print_the_password() {
             output.status.success(),
             "the traced block rejected the password:\n{stderr}",
         );
-        assert_hides(&output, SECRET, "the traced setup fence");
-        assert_eq!(stubs.captured().as_deref(), Some(SECRET));
+        assert_hides(&output, SECRET, Context("the traced setup fence"));
+        assert_eq!(stubs.captured().as_deref(), Some(SECRET.value()));
     }
 }
 
@@ -150,7 +151,7 @@ fn missing_or_empty_psql_password_aborts() {
 #[test]
 fn a_supplied_psql_password_reaches_every_command() {
     let stubs = Stubs::new(&["psql"]);
-    let input = format!("{SECRET}\n");
+    let input = format!("{}\n", SECRET.value());
     let output = run(psql_fence(), Some(&input), &stubs);
     let (_, stderr) = streams(&output);
 
@@ -158,8 +159,8 @@ fn a_supplied_psql_password_reaches_every_command() {
         output.status.success(),
         "the guard rejected the password:\n{stderr}",
     );
-    assert_hides(&output, SECRET, "the psql fence");
-    assert_eq!(stubs.captured().as_deref(), Some(SECRET));
+    assert_hides(&output, SECRET, Context("the psql fence"));
+    assert_eq!(stubs.captured().as_deref(), Some(SECRET.value()));
 
     let calls = stubs.calls().expect("psql ran");
     assert!(
@@ -196,21 +197,21 @@ fn the_playbook_embeds_no_known_password() {
 fn an_interactive_paste_is_not_echoed() {
     let fence = setup_fences()
         .into_iter()
-        .find(|fence| fence.contains(EXAMPLE_MARKER))
+        .find(|fence| fence.text().contains(EXAMPLE_MARKER))
         .expect("the full-bootstrap fence");
     let stubs = Stubs::new(&["cargo"]);
-    let script = format!("printf 'READY\\n'\n{fence}");
-    let output = run_in_pty(&script, SECRET, &stubs);
+    let script = format!("printf 'READY\\n'\n{}", fence.text());
+    let output = run_in_pty(Script(&script), SECRET, &stubs);
     let (_, stderr) = streams(&output);
 
     assert!(
         output.status.success(),
         "the documented block rejected the typed password:\n{stderr}",
     );
-    assert_hides(&output, SECRET, "the interactive paste");
+    assert_hides(&output, SECRET, Context("the interactive paste"));
     assert_eq!(
         stubs.captured().as_deref(),
-        Some(SECRET),
+        Some(SECRET.value()),
         "the typed password did not reach the command",
     );
 }
