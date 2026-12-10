@@ -69,8 +69,10 @@
     a separate Rust 1.95.0 toolchain. Local Make does not provision either, so
     run `make nixie` after changing a Mermaid diagram.
   - `make test-loom` runs the opt-in Loom models behind the `loom-tests`
-    feature. The models are `#[ignore]`d, so `make test` leaves them dormant,
-    and CI bounds the run at ten minutes. Run `make test-loom` after changing
+    feature through `scripts/loom_runner.py`. The models are `#[ignore]`d, so
+    `make test` leaves them dormant; the dedicated `Loom` workflow runs them on
+    pull requests (`pr` bounds) and on the daily schedule (`scheduled` bounds),
+    each with its own step ceiling. Run `make test-loom` after changing
     Loom-modelled code or its scheduler bounds.
   - `make test-serial-group` asks nextest which tests the `serial` group
     schedules, which requires every test target to be built. It runs under the

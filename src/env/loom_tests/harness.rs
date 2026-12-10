@@ -176,12 +176,8 @@ pub(super) fn fake_env_mutations() -> usize { FAKE_ENV_MUTATIONS.load(Ordering::
 /// Switch assertions to the unwind-safe thread-local snapshot.
 pub(super) fn use_thread_local_snapshot() { USE_THREAD_LOCAL_SNAPSHOT.store(1, Ordering::SeqCst); }
 
-/// Runs a bounded Loom model with the shared repository budget.
-pub(super) fn run_loom_model<F>(f: F)
-where
-    F: Fn() + Send + Sync + 'static,
-{
-    // One budget for every Loom suite keeps CI sizing honest; changing it is a
-    // repository-wide decision documented in the developer guide.
-    crate::loom_model::run_loom_model(f);
-}
+/// Run a bounded Loom model suited to the scoped environment scenarios.
+///
+/// The bounds come from the shared runner, so every model in the crate uses
+/// the same profile.
+pub(super) use crate::loom_model::run_loom_model;
