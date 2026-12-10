@@ -1417,6 +1417,13 @@ The extension hook installs prebuilt, digest-verified extension archives into
 the embedded tree between `Setup` and `Start`. Its user-facing contract is in
 [`docs/extensions.md`](extensions.md); this section covers the internals.
 
+[ADR 007](adrs/adr-0007-keep-ambient-input-output-behind-focused-helpers.md)
+records the crate's decision to keep ambient input/output behind focused
+helpers rather than adopt injected transport and storage boundaries. Keep new
+policy in pure functions or modules, as `manifest/select.rs` and `layout.rs`
+already do, and keep the I/O in small helpers whose tests exercise the real
+translation boundary.
+
 ### Modules
 
 - `src/extensions/mod.rs`: the public surface (`ExtensionRequest`,
