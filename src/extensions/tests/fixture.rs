@@ -316,9 +316,11 @@ pub(super) fn serve_once(body: Vec<u8>) -> Result<String> {
 }
 
 /// A URL nothing listens on, for download-failure paths.
+///
+/// Port 1 is used rather than an ephemeral port that is bound and released:
+/// another test can bind a released ephemeral port before the client connects,
+/// serve its own queued responses, and turn an expected failure into a
+/// download.
 pub(super) fn unreachable_url() -> Result<String> {
-    let listener = TcpListener::bind("127.0.0.1:0").context("bind loopback")?;
-    let port = listener.local_addr().context("local addr")?.port();
-    drop(listener);
-    Ok(format!("http://127.0.0.1:{port}/missing.tar.gz"))
+    Ok("http://127.0.0.1:1/missing.tar.gz".to_owned())
 }
