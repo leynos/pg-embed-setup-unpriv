@@ -107,6 +107,25 @@ struct Metadata {
     user: String,
 }
 
+impl Metadata {
+    /// Returns whether the example printed every connection detail.
+    fn is_complete(&self) -> bool {
+        [&self.host, &self.port, &self.user]
+            .iter()
+            .all(|value| !value.is_empty())
+    }
+
+    /// Records one printed `key=value` detail.
+    fn record(&mut self, line: &str) {
+        match line.trim_end().split_once('=') {
+            Some(("host", value)) => self.host = value.to_owned(),
+            Some(("port", value)) => self.port = value.to_owned(),
+            Some(("user", value)) => self.user = value.to_owned(),
+            _ => {}
+        }
+    }
+}
+
 /// A running example process and its captured output.
 struct Run {
     /// The example process.
@@ -155,17 +174,8 @@ impl Run {
                 return self.classify_early_exit();
             }
             self.transcript.push_str(&line);
-            let trimmed = line.trim_end();
-            if let Some(value) = trimmed.strip_prefix("host=") {
-                metadata.host = value.to_owned();
-            }
-            if let Some(value) = trimmed.strip_prefix("port=") {
-                metadata.port = value.to_owned();
-            }
-            if let Some(value) = trimmed.strip_prefix("user=") {
-                metadata.user = value.to_owned();
-            }
-            if !metadata.host.is_empty() && !metadata.port.is_empty() && !metadata.user.is_empty() {
+            metadata.record(&line);
+            if metadata.is_complete() {
                 return Ok(metadata);
             }
         }
