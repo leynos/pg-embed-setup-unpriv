@@ -250,6 +250,28 @@ pub(crate) fn assert_hides(output: &Output, secret: Secret<'_>, context: Context
     );
 }
 
+/// Resolves an absolute Bash path for `script -c`.
+///
+/// util-linux `script` runs its command with `execl(shell, shell, "-c", ...)`,
+/// which does not search `PATH`, so the child needs an absolute interpreter
+/// path. The inherited `SHELL` may name a shell without `read -s`, such as
+/// dash, so resolve Bash from `PATH` instead.
+#[cfg(target_os = "linux")]
+fn bash_path() -> PathBuf {
+    let inherited = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&inherited)
+        .map(|directory| directory.join("bash"))
+        .find(|candidate| is_executable(candidate))
+        .unwrap_or_else(|| PathBuf::from("/bin/bash"))
+}
+
+/// Returns whether `path` names an executable regular file.
+#[cfg(target_os = "linux")]
+fn is_executable(path: &Path) -> bool {
+    fs::metadata(path)
+        .is_ok_and(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
+}
+
 /// The marker the pseudo-terminal block prints once the shell is running.
 #[cfg(target_os = "linux")]
 const READY: &[u8] = b"READY\r\n";
@@ -264,6 +286,7 @@ const READY: &[u8] = b"READY\r\n";
 pub(crate) fn run_in_pty(script: Script<'_>, typed: Secret<'_>, stubs: &Stubs) -> Output {
     let mut child = Command::new("script")
         .args(["-q", "-e", "-c", script.text(), "/dev/null"])
+        .env("SHELL", bash_path())
         .env("PATH", stubs.path())
         .env("STUB_CAPTURE", &stubs.capture)
         .env("STUB_CALLS", &stubs.calls)
