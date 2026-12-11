@@ -144,11 +144,11 @@ fn echo_is_disabled(stubs: &Stubs) -> bool {
 
 /// Returns the pseudo-terminal recorded by the wrapper, once it exists.
 fn recorded_tty(stubs: &Stubs) -> Option<String> {
-    let tty = fs::read_to_string(tty_path(stubs)).ok()?;
-    let tty = tty.trim();
-    if tty.is_empty() {
+    let recorded = fs::read_to_string(tty_path(stubs)).ok()?;
+    let path = recorded.trim();
+    if path.is_empty() {
         None
     } else {
-        Some(tty.to_owned())
+        Some(path.to_owned())
     }
 }

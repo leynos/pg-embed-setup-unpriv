@@ -199,7 +199,7 @@ pub(crate) fn guarded_command(fence: Script<'_>) -> &'static str {
 /// Stub commands installed ahead of the real ones on `PATH`.
 pub(crate) struct Stubs {
     /// Keeps the temporary directory alive for the stubs' lifetime.
-    _directory: tempfile::TempDir,
+    tempdir: tempfile::TempDir,
     /// The directory holding the stub executables.
     bin: PathBuf,
     /// The file a stub writes the inherited password to.
@@ -220,7 +220,7 @@ impl Stubs {
             write_stub(&bin.join(name));
         }
         Self {
-            _directory: directory,
+            tempdir: directory,
             bin,
             capture,
             calls,
@@ -257,7 +257,7 @@ impl Stubs {
 
     /// Returns the stub directory for the pseudo-terminal harness.
     #[cfg(target_os = "linux")]
-    pub(crate) fn directory(&self) -> &Path { self._directory.path() }
+    pub(crate) fn directory(&self) -> &Path { self.tempdir.path() }
 
     /// Builds a Bash command with `options` before `-c`.
     fn command_with(&self, options: &[&str], script: Script<'_>) -> Command {
