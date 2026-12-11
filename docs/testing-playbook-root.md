@@ -302,7 +302,13 @@ user, then reuse or remove the directories:
 
 <!-- tested-example: root-playbook-stop -->
 ```bash
-sudo -u nobody "$PG_RUNTIME_DIR/bin/pg_ctl" -D "$PG_DATA_DIR" stop -m fast
+# Select the installed pg_ctl; versioned installs nest it under <version>/bin.
+if [ -x "$PG_RUNTIME_DIR/bin/pg_ctl" ]; then
+  PG_CTL="$PG_RUNTIME_DIR/bin/pg_ctl"
+else
+  PG_CTL="$(find "$PG_RUNTIME_DIR" -path '*/bin/pg_ctl' -type f | sort -V | tail -n 1)"
+fi
+sudo -u nobody "$PG_CTL" -D "$PG_DATA_DIR" stop -m fast
 ```
 
 ### Manual cleanup of data directories

@@ -29,18 +29,20 @@ use playbook::{
     Script,
     Stubs,
     TRICKY_SECRET,
+    assert_captured,
     assert_hides,
     documented_examples,
     guarded_command,
     parse_examples,
     psql_example,
+    redact,
     run,
     run_command,
     setup_examples,
     streams,
 };
 #[cfg(target_os = "linux")]
-use playbook_pty::run_in_pty;
+use playbook_pty::{run_in_pty, run_interactive_pty};
 
 /// Proves every fence is marked, unique, terminated, and parses as Bash.
 #[test]
@@ -120,6 +122,43 @@ fn missing_or_empty_password_aborts_each_setup_fence(#[case] password: Option<&s
     }
 }
 
+/// Proves the command guard aborts without relying on the password read.
+#[test]
+fn command_guards_abort_without_the_password_read() {
+    let mut cases: Vec<_> = setup_examples()
+        .into_iter()
+        .map(|guarded| (guarded, "PG_PASSWORD", MISSING_MESSAGE))
+        .collect();
+    cases.push((psql_example(), "PGPASSWORD", MISSING_PSQL_MESSAGE));
+
+    for (guarded, variable, message) in cases {
+        for value in [None, Some("")] {
+            let stubs = Stubs::new(&["cargo", "psql"]);
+            let mut command = stubs.command(guarded.command());
+            match value {
+                Some(password) => {
+                    command.env(variable, password);
+                }
+                None => {
+                    command.env_remove(variable);
+                }
+            }
+            let output = run_command(command, None);
+            let (_, stderr) = streams(&output);
+
+            assert!(
+                !output.status.success(),
+                "{variable}: the guard accepted {value:?}",
+            );
+            assert!(
+                stderr.contains(message),
+                "{variable}: the guard reported unexpected diagnostics:\n{stderr}",
+            );
+            assert!(stubs.calls().is_none(), "{variable}: the command ran");
+        }
+    }
+}
+
 /// Proves a supplied password reaches each setup command unchanged.
 #[test]
 fn a_supplied_password_reaches_each_setup_command_unchanged() {
@@ -132,14 +171,11 @@ fn a_supplied_password_reaches_each_setup_command_unchanged() {
 
         assert!(
             output.status.success(),
-            "the guard rejected the password:\n{stderr}",
+            "the guard rejected the password:\n{}",
+            redact(&stderr, SECRET),
         );
         assert_hides(&output, SECRET, Context("the setup fence"));
-        assert_eq!(
-            stubs.captured().as_deref(),
-            Some(SECRET.value()),
-            "the command did not receive the password unchanged",
-        );
+        assert_captured(&stubs, SECRET, Context("the setup fence"));
         let calls = stubs.calls().expect("the guarded command ran");
         assert!(
             calls.contains(guarded_command(guarded.command())),
@@ -160,13 +196,10 @@ fn whitespace_and_backslashes_survive_the_documented_read() {
 
         assert!(
             output.status.success(),
-            "the guard rejected the password:\n{stderr}",
+            "the guard rejected the password:\n{}",
+            redact(&stderr, TRICKY_SECRET),
         );
-        assert_eq!(
-            stubs.captured().as_deref(),
-            Some(TRICKY_SECRET.value()),
-            "the documented read altered the password",
-        );
+        assert_captured(&stubs, TRICKY_SECRET, Context("the documented read"));
         assert_hides(&output, TRICKY_SECRET, Context("the setup fence"));
     }
 }
@@ -187,11 +220,31 @@ fn shell_tracing_cannot_print_the_password() {
 
         assert!(
             output.status.success(),
-            "the traced block rejected the password:\n{stderr}",
+            "the traced block rejected the password:\n{}",
+            redact(&stderr, SECRET),
         );
         assert_hides(&output, SECRET, Context("the traced setup fence"));
-        assert_eq!(stubs.captured().as_deref(), Some(SECRET.value()));
+        assert_captured(&stubs, SECRET, Context("the traced setup fence"));
     }
+}
+
+/// Proves the `psql` fence disables tracing before the password is read.
+#[test]
+fn psql_shell_tracing_cannot_print_the_password() {
+    let guarded = psql_example();
+    let combined = guarded.combined();
+    let stubs = Stubs::new(&["psql"]);
+    let stdin = format!("{}\n", SECRET.value());
+    let output = run_command(stubs.traced_command(Script(&combined)), Some(&stdin));
+    let (_, stderr) = streams(&output);
+
+    assert!(
+        output.status.success(),
+        "the traced psql block rejected the password:\n{}",
+        redact(&stderr, SECRET),
+    );
+    assert_hides(&output, SECRET, Context("the traced psql fence"));
+    assert_captured(&stubs, SECRET, Context("the traced psql fence"));
 }
 
 /// Proves an unset or empty password aborts the `psql` fence.
@@ -225,10 +278,11 @@ fn a_supplied_psql_password_reaches_every_command() {
 
     assert!(
         output.status.success(),
-        "the guard rejected the password:\n{stderr}",
+        "the guard rejected the password:\n{}",
+        redact(&stderr, SECRET),
     );
     assert_hides(&output, SECRET, Context("the psql fence"));
-    assert_eq!(stubs.captured().as_deref(), Some(SECRET.value()));
+    assert_captured(&stubs, SECRET, Context("the psql fence"));
 
     let calls = stubs.calls().expect("psql ran");
     assert!(
@@ -274,7 +328,7 @@ fn the_playbook_embeds_no_known_password() {
     );
 }
 
-/// Proves an interactive paste reaches the command without being echoed.
+/// Proves an interactive shell paste reaches the command without echo.
 #[cfg(target_os = "linux")]
 #[test]
 fn an_interactive_paste_is_not_echoed() {
@@ -283,20 +337,16 @@ fn an_interactive_paste_is_not_echoed() {
         .next()
         .expect("the full-bootstrap pair");
     let stubs = Stubs::new(&["cargo"]);
-    let script = format!("printf 'READY\\n'\n{}", guarded.combined());
-    let output = run_in_pty(Script(&script), SECRET, &stubs);
+    let output = run_interactive_pty(guarded.password(), guarded.command(), SECRET, &stubs);
     let (_, stderr) = streams(&output);
 
     assert!(
         output.status.success(),
-        "the documented block rejected the typed password:\n{stderr}",
+        "the interactive shell rejected the password:\n{}",
+        redact(&stderr, SECRET),
     );
     assert_hides(&output, SECRET, Context("the interactive paste"));
-    assert_eq!(
-        stubs.captured().as_deref(),
-        Some(SECRET.value()),
-        "the typed password did not reach the command",
-    );
+    assert_captured(&stubs, SECRET, Context("the interactive paste"));
 }
 
 /// Proves the echo wait detects a read that never disables terminal echo.

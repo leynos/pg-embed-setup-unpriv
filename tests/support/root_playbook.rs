@@ -373,12 +373,28 @@ pub(crate) fn streams(output: &Output) -> (String, String) {
     )
 }
 
+/// Replaces `secret` in `text` so failure diagnostics never print it.
+pub(crate) fn redact(text: &str, secret: Secret<'_>) -> String {
+    text.replace(secret.value(), "[REDACTED]")
+}
+
 /// Asserts that neither captured stream printed `secret`.
 pub(crate) fn assert_hides(output: &Output, secret: Secret<'_>, context: Context<'_>) {
     let (stdout, stderr) = streams(output);
     assert!(
         !stdout.contains(secret.value()) && !stderr.contains(secret.value()),
-        "{}: the password was printed:\n{stdout}\n{stderr}",
+        "{}: the password was printed:\n{}\n{}",
+        context.text(),
+        redact(&stdout, secret),
+        redact(&stderr, secret),
+    );
+}
+
+/// Asserts that the last stub invocation received `secret` unchanged.
+pub(crate) fn assert_captured(stubs: &Stubs, secret: Secret<'_>, context: Context<'_>) {
+    assert!(
+        stubs.captured().as_deref() == Some(secret.value()),
+        "{}: the command did not receive the password unchanged",
         context.text(),
     );
 }
