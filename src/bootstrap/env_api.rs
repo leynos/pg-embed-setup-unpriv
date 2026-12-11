@@ -16,9 +16,9 @@ use super::{
     TestBootstrapConfig,
     TestBootstrapSettings,
     detect_execution_privileges,
-    prepare::prepare_bootstrap,
+    prepare::{PrepareInputs, prepare_bootstrap},
     run_setup_only_lifecycle,
-    source::{ConfigSource, resolve_inputs},
+    source::{ConfigSource, ResolveInputs, resolve_inputs},
 };
 use crate::{
     PgEnvCfg,
@@ -86,6 +86,10 @@ pub fn run() -> CrateResult<()> { run_with_env(Arc::new(ProcessEnv)) }
 /// # Ok(())
 /// # }
 /// ```
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "an Arc keeps the environment shared with the configuration loader without cloning it"
+)]
 pub fn run_with_env<E>(env: Arc<E>) -> CrateResult<()>
 where
     E: EnvSource + ScanEnvSource + 'static,
@@ -161,6 +165,10 @@ pub fn bootstrap_for_tests() -> BootstrapResult<TestBootstrapSettings> {
 /// # Ok(())
 /// # }
 /// ```
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "an Arc keeps the environment shared with the configuration loader without cloning it"
+)]
 pub fn bootstrap_for_tests_with_env<E>(env: Arc<E>) -> BootstrapResult<TestBootstrapSettings>
 where
     E: EnvSource + ScanEnvSource + 'static,
@@ -269,12 +277,12 @@ pub fn bootstrap_for_tests_with_config_and_env(
     config: impl Into<TestBootstrapConfig>,
     env: &dyn EnvSource,
 ) -> BootstrapResult<TestBootstrapSettings> {
-    let config = config.into();
-    let cfg = config.cfg().clone();
+    let explicit = config.into();
+    let cfg = explicit.cfg().clone();
     orchestrate_bootstrap(
         BootstrapKind::Test,
         cfg,
-        ConfigSource::Explicit(Box::new(config)),
+        ConfigSource::Explicit(Box::new(explicit)),
         env,
     )
 }
@@ -287,15 +295,21 @@ pub(crate) fn orchestrate_bootstrap(
 ) -> BootstrapResult<TestBootstrapSettings> {
     install_color_eyre();
     let privileges = detect_execution_privileges();
-    let inputs = resolve_inputs(kind, cfg, source, privileges, env)?;
-    let extensions = ExtensionRequest::from_config_with_env(&inputs.cfg, env)?;
-    let prepared = prepare_bootstrap(
+    let inputs = resolve_inputs(ResolveInputs {
+        kind,
+        cfg,
+        source,
         privileges,
-        inputs.settings,
-        &inputs.cfg,
-        kind.data_layout(),
         env,
-    )?;
+    })?;
+    let extensions = ExtensionRequest::from_config_with_env(&inputs.cfg, env)?;
+    let prepared = prepare_bootstrap(PrepareInputs {
+        privileges,
+        settings: inputs.settings,
+        cfg: &inputs.cfg,
+        layout: kind.data_layout(),
+        env,
+    })?;
 
     Ok(TestBootstrapSettings {
         privileges,

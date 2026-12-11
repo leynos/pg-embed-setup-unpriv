@@ -237,7 +237,7 @@ async fn run_setup(pg: &mut PostgreSQL) -> Result<(), WorkerError> {
     .await
     .map_err(|e| WorkerError::PostgresOperation(format!("initdb task failed: {e}")))?
     .map_err(|e| WorkerError::Transient(format!("setup failed: {e}")))?;
-    pg.setup().await.map_err(setup_error)
+    pg.setup().await.map_err(|error| setup_error(&error))
 }
 
 /// Classifies a setup failure for the parent's retry policy.
@@ -245,15 +245,15 @@ async fn run_setup(pg: &mut PostgreSQL) -> Result<(), WorkerError> {
 /// An I/O failure or an archive download/repository failure may succeed on a
 /// later attempt; a bad version requirement or an invalid data directory will
 /// not. The classification crosses the subprocess boundary as an exit code.
-fn setup_error(error: postgresql_embedded::Error) -> WorkerError {
-    if is_transient_embedded(&error) {
+fn setup_error(error: &postgresql_embedded::Error) -> WorkerError {
+    if is_transient_embedded(error) {
         WorkerError::Transient(format!("setup failed: {error}"))
     } else {
         WorkerError::PostgresOperation(format!("setup failed: {error}"))
     }
 }
 
-fn is_transient_embedded(error: &postgresql_embedded::Error) -> bool {
+const fn is_transient_embedded(error: &postgresql_embedded::Error) -> bool {
     match error {
         postgresql_embedded::Error::IoError(_) => true,
         postgresql_embedded::Error::ArchiveError(inner) => matches!(

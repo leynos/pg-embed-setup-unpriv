@@ -120,16 +120,16 @@ pub fn find_timezone_dir() -> Option<&'static Utf8Path> {
 }
 /// Reads `PG_SHUTDOWN_TIMEOUT_SECS` from `env`, applying the documented bounds.
 pub(super) fn shutdown_timeout_from_env_with(env: &dyn EnvSource) -> BootstrapResult<Duration> {
-    match env.get(SHUTDOWN_TIMEOUT_ENV) {
-        Some(raw) => match raw.into_string() {
-            Ok(raw) => parse_shutdown_timeout(raw.trim()),
+    env.get(SHUTDOWN_TIMEOUT_ENV).map_or_else(
+        || Ok(DEFAULT_SHUTDOWN_TIMEOUT),
+        |raw| match raw.into_string() {
+            Ok(text) => parse_shutdown_timeout(text.trim()),
             Err(value) => Err(BootstrapError::from(color_eyre::eyre::eyre!(
                 "{SHUTDOWN_TIMEOUT_ENV} must contain a valid UTF-8 value (received {:?})",
                 value
             ))),
         },
-        None => Ok(DEFAULT_SHUTDOWN_TIMEOUT),
-    }
+    )
 }
 
 /// Parses a trimmed `PG_SHUTDOWN_TIMEOUT_SECS` value into a duration.
@@ -361,7 +361,7 @@ pub(super) fn prepare_timezone_env_with(env: &dyn EnvSource) -> BootstrapResult<
 
     let timezone = match env.get("TZ") {
         Some(value) => match value.into_string() {
-            Ok(value) if !value.trim().is_empty() => value,
+            Ok(text) if !text.trim().is_empty() => text,
             Ok(_) => DEFAULT_TIMEZONE.to_owned(),
             Err(_) => {
                 return Err(color_eyre::eyre::eyre!("TZ must be valid UTF-8").into());

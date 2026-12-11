@@ -134,8 +134,8 @@ fn resolve_cache_dir_with(
 /// Reads a non-empty, UTF-8 environment value, trimming surrounding space.
 fn non_empty_utf8(env: &dyn EnvSource, key: &str) -> Option<String> {
     let raw: OsString = env.get(key)?;
-    let raw = raw.into_string().ok()?;
-    let trimmed = raw.trim();
+    let text = raw.into_string().ok()?;
+    let trimmed = text.trim();
     (!trimmed.is_empty()).then(|| trimmed.to_owned())
 }
 

@@ -56,15 +56,15 @@ where
 {
     let mut env = MapEnv::new();
     for (key, value) in std::env::vars_os() {
-        if let Ok(key) = key.into_string() {
-            env.insert(key, value);
+        if let Ok(key_string) = key.into_string() {
+            env.insert(key_string, value);
         }
     }
     let mut worker_named = false;
-    for (key, value) in overrides {
-        let key = key.into();
+    for (override_key, override_value) in overrides {
+        let key = override_key.into();
         worker_named |= key == "PG_EMBEDDED_WORKER";
-        match value {
+        match override_value {
             Some(value) => env.insert(key, value),
             None => env.remove(&key),
         }

@@ -29,7 +29,7 @@ fn map_env(vars: &[(&str, Option<&str>)]) -> MapEnv {
     let mut env = MapEnv::new();
     for (key, value) in vars {
         match value {
-            Some(value) => env.insert(*key, *value),
+            Some(candidate) => env.insert(*key, *candidate),
             None => env.remove(key),
         }
     }

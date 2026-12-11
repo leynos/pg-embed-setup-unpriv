@@ -18,6 +18,7 @@ use super::{
 use crate::{TestBootstrapSettings, error::BootstrapResult, observability::LOG_TARGET};
 
 /// Context for cluster drop operations.
+#[derive(Clone, Copy)]
 pub(super) struct DropContext<'a> {
     pub(super) bootstrap: &'a TestBootstrapSettings,
     pub(super) env_vars: &'a [(String, Option<String>)],

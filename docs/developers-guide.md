@@ -1217,6 +1217,7 @@ forced termination, or process-level `_exit` paths that skip `atexit` handlers.
 Do not present the registration models as exit-race coverage.
 
 ### Environment handling
+
 The library does not change the process environment. Configuration and launch
 inputs are read through `ortho_config::EnvSource`; the prepared `HOME`, XDG,
 `PGPASSFILE`, `TZ` and `TZDIR` values travel to `pg_worker` in the request

@@ -96,13 +96,12 @@ pub fn dummy_settings(privileges: ExecutionPrivileges) -> TestBootstrapSettings 
 #[must_use]
 #[cfg_attr(not(doc), fixture)]
 pub fn test_cluster() -> TestCluster {
-    let cluster = match TestCluster::new_with_env(Arc::new(injected_env())) {
+    match TestCluster::new_with_env(Arc::new(injected_env())) {
         Ok(cluster) => cluster,
         Err(err) => {
             panic!("SKIP-TEST-CLUSTER: test_cluster fixture failed to start PostgreSQL: {err:?}")
         }
-    };
-    cluster
+    }
 }
 
 // Re-export shared singleton functions from submodules.

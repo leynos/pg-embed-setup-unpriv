@@ -127,10 +127,18 @@ fn run_child(child: &str, corrupt_cache: bool) -> std::io::Result<String> {
 /// `nobody`, which cannot traverse the scratch directory this suite gives it.
 fn running_as_root() -> bool { nix::unistd::geteuid().is_root() }
 
-/// Runs a child and returns its stdout, or None when this process is itself a
-/// child, runs as root, or has no worker available.
+/// Returns whether this process cannot launch a child that observes the retry.
+fn should_skip_child() -> bool { is_child() || cannot_observe_retry() }
+
+/// Root execution or a missing worker makes the retry wrappers unobservable.
+fn cannot_observe_retry() -> bool {
+    running_as_root() || test_support::worker_binary_for_tests().is_none()
+}
+
+/// Runs a child and returns its stdout, or None when this process cannot
+/// observe the retry.
 fn child_stdout(child: &str, corrupt_cache: bool) -> std::io::Result<Option<String>> {
-    if is_child() || running_as_root() || test_support::worker_binary_for_tests().is_none() {
+    if should_skip_child() {
         return Ok(None);
     }
     run_child(child, corrupt_cache).map(Some)

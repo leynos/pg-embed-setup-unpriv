@@ -102,8 +102,13 @@ pub fn shared_cluster_handle() -> BootstrapResult<&'static ClusterHandle> {
 /// The first caller decides which environment the singleton uses. Prefer this
 /// to [`shared_cluster_handle`] when a test must supply configuration without
 /// changing the process environment.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "callers build an owned environment inline; the singleton borrows it for the \
+              initialisation call and never stores it"
+)]
 pub fn shared_cluster_handle_in(env: MapEnv) -> BootstrapResult<&'static ClusterHandle> {
-    shared_cluster_handle_with_origin(&ConfigSource::Ambient, env)
+    shared_cluster_handle_with_origin(&ConfigSource::Ambient, &env)
 }
 
 /// Returns a reference to the shared cluster handle built from `config`.
@@ -144,16 +149,21 @@ pub fn shared_cluster_handle_with(
 }
 
 /// Returns a reference to the shared cluster handle built from `config` and `env`.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "callers build an owned environment inline; the singleton borrows it for the \
+              initialisation call and never stores it"
+)]
 pub fn shared_cluster_handle_with_config_in(
     config: impl Into<TestBootstrapConfig>,
     env: MapEnv,
 ) -> BootstrapResult<&'static ClusterHandle> {
-    shared_cluster_handle_with_origin(&ConfigSource::Explicit(Box::new(config.into())), env)
+    shared_cluster_handle_with_origin(&ConfigSource::Explicit(Box::new(config.into())), &env)
 }
 
 fn shared_cluster_handle_with_origin(
     requested: &ConfigSource,
-    env: MapEnv,
+    env: &MapEnv,
 ) -> BootstrapResult<&'static ClusterHandle> {
     let mutex =
         SHARED_CLUSTER_HANDLE.get_or_init(|| Mutex::new(SharedHandleState::uninitialized()));
@@ -175,24 +185,24 @@ fn shared_cluster_handle_with_origin(
 fn initialize_shared_handle_once(
     state: &mut SharedInitState<&'static ClusterHandle, Arc<BootstrapError>>,
     requested: &ConfigSource,
-    env: MapEnv,
+    env: &MapEnv,
 ) -> BootstrapResult<&'static ClusterHandle> {
     match requested {
         ConfigSource::Ambient => get_or_try_init_shared(
             state,
-            || initialize_shared_cluster_handle(env.clone()),
+            || initialize_shared_cluster_handle(env),
             cached_shared_handle_error,
         ),
         ConfigSource::Explicit(config) => get_or_try_init_shared(
             state,
-            || initialize_shared_cluster_handle_with(config, &env),
+            || initialize_shared_cluster_handle_with(config, env),
             cached_shared_handle_error,
         ),
     }
 }
 
 fn initialize_shared_cluster_handle(
-    env: MapEnv,
+    env: &MapEnv,
 ) -> Result<&'static ClusterHandle, (Arc<BootstrapError>, BootstrapError)> {
     finish_shared_handle(retry_transient(
         RetryPolicy::SHARED_CLUSTER,

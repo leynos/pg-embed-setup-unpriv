@@ -8,7 +8,6 @@ use diesel::{
     sql_types::{Bool, Text},
 };
 use pg_embedded_setup_unpriv::worker_process_test_api::{
-    WorkerOperation,
     WorkerRequest,
     WorkerRequestArgs,
     run as run_worker,
@@ -63,20 +62,8 @@ pub(crate) fn worker_from_env() -> Result<Utf8PathBuf> {
     Utf8PathBuf::from_path_buf(path).map_err(|_| eyre!("PG_EMBEDDED_WORKER must be UTF-8"))
 }
 
-pub(crate) fn run_worker_operation(
-    worker: &camino::Utf8Path,
-    settings: &postgresql_embedded::Settings,
-    env_vars: &[(String, Option<String>)],
-    timeout: Duration,
-    operation: WorkerOperation,
-) -> Result<()> {
-    let args = WorkerRequestArgs {
-        worker,
-        settings,
-        env_vars,
-        operation,
-        timeout,
-    };
+pub(crate) fn run_worker_operation(args: WorkerRequestArgs<'_>) -> Result<()> {
+    let operation = args.operation;
     let request = WorkerRequest::new(args);
     run_worker(&request)
         .map_err(|err| eyre!(err))

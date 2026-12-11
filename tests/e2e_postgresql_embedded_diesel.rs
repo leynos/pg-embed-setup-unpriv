@@ -12,7 +12,10 @@ use diesel::{
     sql_types::{Int4, Text},
 };
 use nix::unistd::{User, fchown, geteuid};
-use pg_embedded_setup_unpriv::{PgEnvCfg, worker_process_test_api::WorkerOperation};
+use pg_embedded_setup_unpriv::{
+    PgEnvCfg,
+    worker_process_test_api::{WorkerOperation, WorkerRequestArgs},
+};
 use postgresql_embedded::PostgreSQL;
 use tokio::runtime::{Builder, Runtime};
 
@@ -325,20 +328,20 @@ fn start_postgres(
     if geteuid().is_root() {
         let worker = worker_from_env()?;
         let timeout = settings.timeout.unwrap_or(Duration::from_mins(1));
-        run_worker_operation(
-            worker.as_path(),
+        run_worker_operation(WorkerRequestArgs {
+            worker: worker.as_path(),
             settings,
             env_vars,
+            operation: WorkerOperation::Setup,
             timeout,
-            WorkerOperation::Setup,
-        )?;
-        run_worker_operation(
-            worker.as_path(),
+        })?;
+        run_worker_operation(WorkerRequestArgs {
+            worker: worker.as_path(),
             settings,
             env_vars,
+            operation: WorkerOperation::Start,
             timeout,
-            WorkerOperation::Start,
-        )?;
+        })?;
         let database_url = settings.url(config.database_name);
         return Ok((
             PostgresHandle::Worker(WorkerHandle {
@@ -367,12 +370,12 @@ fn stop_postgres(runtime: &Runtime, postgresql: PostgresHandle) -> Result<()> {
         PostgresHandle::InProcess(instance) => runtime
             .block_on(async { instance.stop().await })
             .wrap_err("stop embedded postgres instance"),
-        PostgresHandle::Worker(handle) => run_worker_operation(
-            handle.worker.as_path(),
-            &handle.settings,
-            &handle.env_vars,
-            handle.timeout,
-            WorkerOperation::Stop,
-        ),
+        PostgresHandle::Worker(handle) => run_worker_operation(WorkerRequestArgs {
+            worker: handle.worker.as_path(),
+            settings: &handle.settings,
+            env_vars: &handle.env_vars,
+            operation: WorkerOperation::Stop,
+            timeout: handle.timeout,
+        }),
     }
 }

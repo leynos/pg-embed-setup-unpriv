@@ -47,12 +47,12 @@ where
 pub fn injected_env(vars: impl IntoIterator<Item = (OsString, Option<OsString>)>) -> MapEnv {
     let mut env = process_env();
     let mut worker_named = false;
-    for (key, value) in vars {
-        let Ok(key) = key.into_string() else {
+    for (raw_key, raw_value) in vars {
+        let Ok(key) = raw_key.into_string() else {
             continue;
         };
         worker_named |= key == "PG_EMBEDDED_WORKER";
-        match value {
+        match raw_value {
             Some(value) => env.insert(key, value),
             None => env.remove(&key),
         }
@@ -66,8 +66,8 @@ pub fn injected_env(vars: impl IntoIterator<Item = (OsString, Option<OsString>)>
 /// Copies the current process environment into a closed source.
 fn process_env() -> MapEnv {
     let mut env = MapEnv::new();
-    for (key, value) in std::env::vars_os() {
-        if let Ok(key) = key.into_string() {
+    for (raw_key, value) in std::env::vars_os() {
+        if let Ok(key) = raw_key.into_string() {
             env.insert(key, value);
         }
     }

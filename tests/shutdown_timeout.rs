@@ -18,8 +18,8 @@ use sandbox::TestSandbox;
 #[test]
 fn shutdown_timeout_defaults_to_15s() -> Result<()> {
     let sandbox = TestSandbox::new("shutdown-timeout-default")?;
-    let env = sandbox.env_without_timezone();
-    let outcome = sandbox.with_env(env, |env| {
+    let vars = sandbox.env_without_timezone();
+    let outcome = sandbox.with_env(vars, |env| {
         bootstrap_for_tests_with_env(std::sync::Arc::new(env))
     });
     let settings = outcome?;

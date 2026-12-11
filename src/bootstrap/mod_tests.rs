@@ -16,7 +16,7 @@ fn map_env<const N: usize>(pairs: [(&str, Option<&str>); N]) -> MapEnv {
     let mut env = MapEnv::new();
     for (key, value) in pairs {
         match value {
-            Some(value) => env.insert(key, value),
+            Some(candidate) => env.insert(key, candidate),
             None => env.remove(key),
         }
     }

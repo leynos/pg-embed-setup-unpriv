@@ -29,11 +29,14 @@ fn with_cleanup_mode_updates_the_guard() {
     let guard = ClusterGuard::new_sync(ClusterRuntime::Sync(runtime), bootstrap, env_vars, span);
     let cluster = TestCluster { handle, guard };
 
-    let cluster = cluster.with_cleanup_mode(CleanupMode::None);
+    let cluster_with_cleanup = cluster.with_cleanup_mode(CleanupMode::None);
 
-    assert_eq!(cluster.guard.bootstrap.cleanup_mode, CleanupMode::None);
+    assert_eq!(
+        cluster_with_cleanup.guard.bootstrap.cleanup_mode,
+        CleanupMode::None
+    );
     // The dummy settings have no worker, so a normal drop would log a missing
     // worker warning; forget the guard so this unit test stays focused.
-    std::mem::forget(cluster.guard);
-    drop(cluster.handle);
+    std::mem::forget(cluster_with_cleanup.guard);
+    drop(cluster_with_cleanup.handle);
 }

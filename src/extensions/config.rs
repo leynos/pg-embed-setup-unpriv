@@ -76,7 +76,7 @@ fn resolve_extension_cache_dir_with(
         .map(Utf8PathBuf::from)
         .or_else(|| {
             non_empty_env(env, "XDG_CACHE_HOME")
-                .map(|home| Utf8PathBuf::from(home).join(CACHE_SUBDIR))
+                .map(|xdg_home| Utf8PathBuf::from(xdg_home).join(CACHE_SUBDIR))
         })
         .or_else(|| home_cache_dir(home()))
         .unwrap_or_else(temp_cache_dir)
@@ -85,14 +85,14 @@ fn resolve_extension_cache_dir_with(
 /// Reads an environment variable, treating blank values as unset.
 fn non_empty_env(env: &dyn EnvSource, key: &str) -> Option<String> {
     let raw: OsString = env.get(key)?;
-    let raw = raw.into_string().ok()?;
-    let trimmed = raw.trim();
+    let text = raw.into_string().ok()?;
+    let trimmed = text.trim();
     (!trimmed.is_empty()).then(|| trimmed.to_owned())
 }
 
 /// `~/.cache/pg-embedded/extensions` when the home directory is known.
-fn home_cache_dir(home: Option<PathBuf>) -> Option<Utf8PathBuf> {
-    let home = Utf8PathBuf::from_path_buf(home?).ok()?;
+fn home_cache_dir(home_dir: Option<PathBuf>) -> Option<Utf8PathBuf> {
+    let home = Utf8PathBuf::from_path_buf(home_dir?).ok()?;
     Some(home.join(".cache").join(CACHE_SUBDIR))
 }
 

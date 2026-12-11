@@ -116,18 +116,28 @@ pub(super) struct ResolvedInputs {
     pub(super) runtime_preflight: RuntimePreflight,
 }
 
+/// Inputs for [`resolve_inputs`], grouped to keep the call readable.
+pub(super) struct ResolveInputs<'a> {
+    pub(super) kind: BootstrapKind,
+    pub(super) cfg: PgEnvCfg,
+    pub(super) source: ConfigSource,
+    pub(super) privileges: ExecutionPrivileges,
+    pub(super) env: &'a dyn EnvSource,
+}
+
 /// Resolves the inputs for `source`, dispatching to the matching reader.
 ///
 /// The configuration itself is loaded by the caller, so one resolver serves
 /// both the process environment and an injected source: `cfg` is the loaded
 /// configuration and `env` supplies every remaining launch input.
-pub(super) fn resolve_inputs(
-    kind: BootstrapKind,
-    cfg: PgEnvCfg,
-    source: ConfigSource,
-    privileges: ExecutionPrivileges,
-    env: &dyn EnvSource,
-) -> BootstrapResult<ResolvedInputs> {
+pub(super) fn resolve_inputs(inputs: ResolveInputs<'_>) -> BootstrapResult<ResolvedInputs> {
+    let ResolveInputs {
+        kind,
+        cfg,
+        source,
+        privileges,
+        env,
+    } = inputs;
     match source {
         ConfigSource::Ambient => resolve_ambient_inputs(kind, cfg, privileges, env),
         ConfigSource::Explicit(config) => resolve_explicit_inputs(kind, &config, privileges, env),

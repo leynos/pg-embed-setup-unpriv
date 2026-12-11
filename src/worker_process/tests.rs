@@ -7,12 +7,12 @@
 use std::{os::unix::fs::PermissionsExt as _, time::Duration};
 
 use camino::Utf8Path;
-use color_eyre::eyre::ensure;
+use color_eyre::eyre::{ensure, eyre};
 use postgresql_embedded::Settings;
 use serial_test::serial;
 
 use super::*;
-use crate::cluster::WorkerOperation;
+use crate::{cluster::WorkerOperation, error::BootstrapError};
 
 fn write_script(dir: &Utf8Path, body: &str) -> BootstrapResult<camino::Utf8PathBuf> {
     let script = dir.join("fake_worker");
