@@ -252,9 +252,9 @@ fn meets_installer_floor(version: &str) -> bool {
 }
 
 /// The workflow's installer version is concrete and at least the 0.2.12
-/// release whose staging prunes unrequested libraries. Parsing each component
-/// directly rejects an empty or non-numeric version, so the table below also
-/// covers the floor's edges.
+/// release whose staging prunes unrequested libraries. The shared floor helper
+/// rejects an empty or non-numeric version, so the table below also covers the
+/// floor's edges.
 #[test]
 fn the_workflow_installer_version_meets_the_pruning_floor() {
     let Some(rest) = CI_WORKFLOW
@@ -267,13 +267,8 @@ fn the_workflow_installer_version_meets_the_pruning_floor() {
         panic!("WHITAKER_INSTALLER_VERSION is not a quoted literal");
     };
 
-    let workflow_parts = version
-        .split('.')
-        .map(str::parse::<u32>)
-        .collect::<Result<Vec<_>, _>>()
-        .expect("WHITAKER_INSTALLER_VERSION must be a concrete version");
     assert!(
-        workflow_parts.as_slice() >= MINIMUM_INSTALLER_VERSION.as_slice(),
+        meets_installer_floor(version),
         "WHITAKER_INSTALLER_VERSION {version:?} is below the 0.2.12 floor required by --all",
     );
 

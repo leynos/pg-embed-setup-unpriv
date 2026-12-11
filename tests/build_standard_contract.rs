@@ -317,6 +317,35 @@ fn the_whitaker_reader_refuses_each_broken_recipe() -> Result<(), String> {
     Ok(())
 }
 
+/// The quoted-assignment recipe must fail the selection check itself, not only
+/// the environment checks, so the case proves a flag in an assignment value
+/// cannot satisfy the library selection.
+#[test]
+fn the_quoted_assignment_case_is_refused_by_the_selection_reader() {
+    let (_, recipe) = broken_selection_recipes()
+        .into_iter()
+        .find(|(name, _)| *name == "flags in a quoted assignment")
+        .expect("the quoted-assignment case is present");
+    let problems = whitaker_route_problems(&recipe, "Linux");
+    assert_eq!(
+        problems.len(),
+        2,
+        "expected exactly the selection complaints: {problems:#?}"
+    );
+    assert!(
+        problems
+            .iter()
+            .any(|problem| problem.contains("load every staged library with `--all`")),
+        "{problems:#?}"
+    );
+    assert!(
+        problems
+            .iter()
+            .any(|problem| problem.contains("keep `--fail-on-no-libraries`")),
+        "{problems:#?}"
+    );
+}
+
 /// The lint reader rejects a recipe that only prints its commands and accepts one that executes
 /// both Cargo Clippy and Whitaker.
 #[test]
