@@ -37,8 +37,6 @@ const MARKER_CANDIDATE: &str = "<!-- tested-example";
 const MARKER_PREFIX: &str = "<!-- tested-example: ";
 /// The suffix of a fence's tested-example marker.
 const MARKER_SUFFIX: &str = " -->";
-/// The fence delimiters GitHub-flavoured Markdown supports.
-const FENCE_DELIMITERS: [&str; 2] = ["```", "~~~"];
 
 /// A password used by the guard tests.
 #[derive(Clone, Copy)]
@@ -109,24 +107,50 @@ fn marker_id(line: &'static str) -> Option<&'static str> {
     Some(id)
 }
 
+/// A fenced block's opening delimiter.
+#[derive(Clone, Copy)]
+struct Fence {
+    /// The delimiter character, backtick or tilde.
+    character: char,
+    /// The number of delimiter characters in the opening run.
+    length: usize,
+}
+
+impl Fence {
+    /// Returns whether `line` closes a fence opened with this delimiter.
+    fn closes(self, line: &str) -> bool {
+        let candidate = line.trim();
+        let run = candidate
+            .chars()
+            .take_while(|ch| *ch == self.character)
+            .count();
+        run >= self.length && candidate.chars().skip(run).all(char::is_whitespace)
+    }
+}
+
 /// Returns the delimiter and language when `line` opens a fenced block.
-fn fence_opening(line: &str) -> Option<(&'static str, &str)> {
+fn fence_opening(line: &str) -> Option<(Fence, &str)> {
     let candidate = line.trim();
-    FENCE_DELIMITERS.into_iter().find_map(|delimiter| {
-        candidate
-            .strip_prefix(delimiter)
-            .map(|language| (delimiter, language.trim()))
-    })
+    let character = candidate.chars().next()?;
+    if character != '`' && character != '~' {
+        return None;
+    }
+    let length = candidate.chars().take_while(|ch| *ch == character).count();
+    if length < 3 {
+        return None;
+    }
+    let language = candidate.get(length..)?.trim();
+    Some((Fence { character, length }, language))
 }
 
 /// Reads a fence body up to its matching closing delimiter.
-fn fence_body<'a>(lines: &mut impl Iterator<Item = &'a str>, id: &str, delimiter: &str) -> String {
+fn fence_body<'a>(lines: &mut impl Iterator<Item = &'a str>, id: &str, fence: Fence) -> String {
     let mut body = String::new();
     loop {
         let Some(line) = lines.next() else {
             panic!("unterminated fence: {id}");
         };
-        if line.trim() == delimiter {
+        if fence.closes(line) {
             return body;
         }
         body.push_str(line);
@@ -153,7 +177,7 @@ pub(crate) fn parse_examples(text: &'static str) -> Vec<Example> {
             pending = Some(id);
             continue;
         }
-        if let Some((delimiter, language)) = fence_opening(line) {
+        if let Some((fence, language)) = fence_opening(line) {
             assert!(
                 !language.is_empty(),
                 "unexpected closing fence before an opening fence",
@@ -165,7 +189,7 @@ pub(crate) fn parse_examples(text: &'static str) -> Vec<Example> {
                 !examples.iter().any(|documented| documented.id == id),
                 "duplicate tested-example identifier: {id}",
             );
-            let script = fence_body(&mut lines, id, delimiter);
+            let script = fence_body(&mut lines, id, fence);
             examples.push(Example {
                 id,
                 language,
@@ -273,5 +297,20 @@ mod tests {
             .output()
             .expect("run bash -n");
         assert!(!output.status.success(), "the incomplete if must not parse");
+    }
+
+    /// A fence may open with more than three delimiter characters.
+    #[test]
+    fn longer_fences_accept_a_longer_closing_run() {
+        const DOC: &str = concat!(
+            "<!-- tested-example: long -->\n",
+            "````bash\n",
+            "printf 'ok\\n'\n",
+            "`````\n",
+        );
+        let examples = parse_examples(DOC);
+        let documented = examples.first().expect("one parsed example");
+        assert_eq!(documented.language(), "bash");
+        assert_eq!(documented.script().text(), "printf 'ok\\n'\n");
     }
 }
