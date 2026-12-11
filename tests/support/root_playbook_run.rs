@@ -46,8 +46,13 @@ impl Stubs {
     pub(crate) fn command(&self, script: Script<'_>) -> Command { self.command_with(&[], script) }
 
     /// Builds a traced Bash command for `script`.
+    ///
+    /// `PS4` expands both password variables, so a fence that leaves tracing
+    /// enabled after the read prints the secret into the trace.
     pub(crate) fn traced_command(&self, script: Script<'_>) -> Command {
-        self.command_with(&["-x"], script)
+        let mut command = self.command_with(&["-x"], script);
+        command.env("PS4", "+ ${PG_PASSWORD-} ${PGPASSWORD-} ");
+        command
     }
 
     /// Builds the stub-first `PATH` for a child process.
@@ -161,4 +166,29 @@ pub(crate) fn assert_captured(stubs: &Stubs, secret: Secret<'_>, context: Contex
         "{}: not every command received the password unchanged",
         context.text(),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    //! Trace-safety regression for the documented fences.
+
+    use super::{Stubs, assert_hides, run_command};
+    use crate::playbook::{Context, SECRET, Script, setup_examples};
+
+    /// A fence that leaves tracing on exposes the secret through `PS4`.
+    #[test]
+    #[should_panic(expected = "the password was printed")]
+    fn tracing_without_set_plus_x_is_detected() {
+        let guarded = setup_examples()
+            .into_iter()
+            .next()
+            .expect("the full-bootstrap pair");
+        let combined = guarded.combined();
+        let unsilenced = combined.replace("set +x", "set -x");
+        assert_ne!(unsilenced, combined, "the fence must disable tracing");
+        let stubs = Stubs::new(&["cargo"]);
+        let stdin = format!("{}\n", SECRET.value());
+        let output = run_command(stubs.traced_command(Script(&unsilenced)), Some(&stdin));
+        assert_hides(&output, SECRET, Context("the traced setup fence"));
+    }
 }

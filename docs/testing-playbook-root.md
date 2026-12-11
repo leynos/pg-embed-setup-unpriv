@@ -420,12 +420,14 @@ cargo run --release --bin pg_embedded_setup_unpriv
 ### Port already in use
 
 If the configured port is already in use, either stop the conflicting process
-or configure a different port.
+or configure a different port. Use the port the example printed, or the value of
+`PG_PORT` when it is set; do not assume 5432.
 
 <!-- tested-example: root-playbook-port -->
 ```bash
-# Find the process listening on the port (assuming default 5432)
-sudo lsof -nP -iTCP:5432 -sTCP:LISTEN
+# Set PG_PORT to the port the example printed, or keep the value already set.
+: "${PG_PORT:?Set PG_PORT to the port printed by the example}"
+sudo lsof -nP -iTCP:"$PG_PORT" -sTCP:LISTEN
 
 # Option 1: stop that listener; replace the placeholder with its PID
 sudo kill "<PID from the lsof output>"
