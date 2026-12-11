@@ -638,6 +638,11 @@ sidecar on each runner. The release workflow audits published asset URLs with
 the same pinned cargo-binstall bootstrap before the draft release is published,
 and verifies every downloaded sidecar first.
 
+Both Windows matrix jobs in the pull-request workflow (`cross-platform-tests`
+and `binstall-packaging`) install `unzip` through Chocolatey before the pinned
+`Setup Rust` action runs, because that action needs `unzip` to install
+cargo-binstall. The step is skipped on non-Windows runners.
+
 Every pull request also runs `release-dry-run.yml`, which calls
 `release-package.yml` with no tag. The packaging steps of a release are
 therefore exercised on every change, by a workflow that holds only
