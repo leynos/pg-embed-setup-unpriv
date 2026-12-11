@@ -698,15 +698,23 @@ authentication and upload, so no module takes a credential.
 command describes the archive `cargo package` wrote and binds it to a commit
 and tag; `check` requires a repackaged archive to match that record; `survey`
 asks crates.io about the version and writes `publish` or `skip` for the
-workflow; `digests` writes the record's digest for lading; `check-rehearsal`
-requires lading's summary to report the archive as verified; and `verify`
-downloads the published archive and compares its digest.
+workflow, as `plan_publication` or `plan_rehearsal` decides; `digests` writes
+the record's digest for lading; `check-rehearsal` requires lading's summary to
+report the archive as verified; and `verify` downloads the published archive
+and compares its digest.
 
 Each module owns one boundary, and only the transport modules touch the network:
 
 - `workspace_candidate` reads the crate's name from `publish.order` in
   `lading.toml` and the version from `Cargo.toml`, and refuses an archive that
   records another commit or was packaged from uncommitted changes.
+- `release_workspace_registry` reads crates.io through the shared transport.
+  `Registry` carries the allowlisted opener and retry delay; `observe_state` and
+  `observe_download` return typed observations; and `survey` collects every
+  crate's state for the policy.
+- `release_workspace_policy` turns those observations into a decision.
+  `plan_publication` and `plan_rehearsal` return `publish` or `skip`, and
+  `verify_published` checks each candidate archive against its expected digest.
 - `rehearsal_report` checks lading's archive summary against the release
   candidate. The crate must be verified or already published and identical. The
   checker rejects missing, repeated or unexpected outcomes.

@@ -138,7 +138,7 @@ first tag, because GitHub creates a missing environment without any protection:
    the next section for a new crate name.
 3. Revoke any long-lived crates.io token that earlier releases used.
 4. Optionally, in the crate's settings on crates.io, require trusted publishing
-   for every new version, which disables publishing with an API token.[^tp-only]
+   for every new version, which disables publishing with an API token.[^1]
 
 The workflow file name and the environment name are part of what crates.io
 trusts. Renaming either, or moving the publishing job into another workflow
@@ -150,13 +150,12 @@ renamed repository needs the publisher's repository changed too.
 A crate's first version cannot be published through Trusted Publishing.
 crates.io attaches a trusted publisher to an existing crate, and the Rust
 project's announcement says so directly: "To get started with Trusted
-Publishing, you'll need to publish your first release manually."[^tp-first] The
-RFC that defines the feature states the rule, and lists publishers that are
-configured before a crate exists only as a future possibility.[^tp-rfc] The
-crates.io development update of January 2026 announces no such
-feature.[^tp-only] Check the
-[crates.io documentation](https://crates.io/docs/trusted-publishing) before
-relying on this, since the rule may be relaxed.
+Publishing, you'll need to publish your first release manually."[^2] The RFC
+that defines the feature states the rule, and lists publishers that are
+configured before a crate exists only as a future possibility.[^3] The
+crates.io development update of January 2026 announces no such feature.[^1]
+Check the [crates.io documentation](https://crates.io/docs/trusted-publishing)
+before relying on this, since the rule may be relaxed.
 
 The release workflow accepts a version that is already on crates.io when its
 bytes match the candidate, so the first version can be uploaded by hand and
@@ -165,7 +164,8 @@ then released as usual:
 1. Merge the release change to `main` and note the merge commit, as above. Do
    not push the tag yet.
 2. On Linux, in a fresh clone at that commit, with the pinned toolchain, run
-   `make package-crates`, then `cargo publish --locked` with a crates.io token
+   `make package-crates`, then
+   `RUSTFLAGS="${RUSTFLAGS-}" cargo publish --locked` with a crates.io token
    that is scoped to publishing new crates and expires soon.
 3. On crates.io, add the trusted publisher to the new crate, and revoke the
    token.
@@ -208,13 +208,13 @@ candidate's digest and requires lading to report the archive as verified.
 `make test-release-scripts` tests the scripts these steps run. It is part of
 `make all`, and needs `uv`, which fetches Python 3.14.
 
-[^tp-first]: Rust Blog, crates.io development update of 11 July 2025,
+[^1]: Rust Blog, crates.io development update of 21 January 2026,
+    <https://blog.rust-lang.org/2026/01/21/crates-io-development-update/>.
+
+[^2]: Rust Blog, crates.io development update of 11 July 2025,
     <https://blog.rust-lang.org/2025/07/11/crates-io-development-update-2025-07/>.
 
-[^tp-rfc]: RFC 3691, "Trusted Publishing for crates.io": "A Trusted Publisher
+[^3]: RFC 3691, "Trusted Publishing for crates.io": "A Trusted Publisher
     Configuration can only be created after an initial manual publishing of a
     crate."
     <https://rust-lang.github.io/rfcs/3691-trusted-publishing-cratesio.html>.
-
-[^tp-only]: Rust Blog, crates.io development update of 21 January 2026,
-    <https://blog.rust-lang.org/2026/01/21/crates-io-development-update/>.

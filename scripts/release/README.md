@@ -49,8 +49,10 @@ lading publishes, so no module takes a registry credential.
 
 [ADR 007](../../docs/adrs/adr-0007-publish-through-trusted-publishing.md)
 records the decision to import the process and what differs here. The
-developers' guide describes
-[each module's boundary](../../docs/developers-guide.md#release-verification-scripts).
+developers' guide describes each module's boundary.[^1]
+
+[^1]: The developers' guide, "Release verification scripts":
+    <https://github.com/leynos/pg-embed-setup-unpriv/blob/main/docs/developers-guide.md#release-verification-scripts>
 
 Run the tests with `make test-release-scripts`. The modules need Python 3.14:
 they annotate parameters with types imported only under `typing.TYPE_CHECKING`,

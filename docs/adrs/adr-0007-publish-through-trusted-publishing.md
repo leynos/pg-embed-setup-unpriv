@@ -26,10 +26,10 @@ could announce a version that crates.io did not yet serve.
 
 `leynos/wireframe` publishes through Trusted Publishing: its release workflow
 packages a candidate, publishes it with lading under a credential that exists
-for one job, and verifies what the registry serves.[^wireframe] Wireframe is a
-library workspace of two dependent crates and ships no binaries. This
-repository is one crate that also ships binary archives, so it needs
-Wireframe's safeguards joined to the archive release it already has.
+for one job, and verifies what the registry serves.[^1] Wireframe is a library
+workspace of two dependent crates and ships no binaries. This repository is one
+crate that also ships binary archives, so it needs Wireframe's safeguards
+joined to the archive release it already has.
 
 ## Decision drivers
 
@@ -222,6 +222,6 @@ Wireframe's release scripts are themselves partly imported from
 - [Release scripts](../../scripts/release/README.md)
 - [crates.io Trusted Publishing](https://crates.io/docs/trusted-publishing)
 
-[^wireframe]: Wireframe's ADR 019, "publish the workspace through Trusted
+[^1]: Wireframe's ADR 019, "publish the workspace through Trusted
     Publishing", and ADR 020, "import Netsuke's release-verification modules",
     in [`leynos/wireframe`](https://github.com/leynos/wireframe/tree/234b47670782614a4f7d1a33766fbe5c1ac2cb44/docs/adrs).
