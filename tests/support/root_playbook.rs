@@ -1,11 +1,8 @@
 //! Helpers for the root-playbook password guard tests.
 //!
-//! The playbook marks every fenced example with a stable identifier. These
-//! helpers load those examples from the published document, validate the
-//! markers, and run the password fences against stub commands, so a later edit
-//! cannot silently drop a guard, accept an empty password, run the helper
-//! anyway, or print the secret in an ordinary or traced shell. Nothing here
-//! prints a secret.
+//! The helpers load the marked fences from the published playbook, validate
+//! the markers, and run the password fences against stub commands. They never
+//! print a secret.
 
 use std::{
     fs,
