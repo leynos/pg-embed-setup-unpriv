@@ -144,9 +144,9 @@ pub(crate) fn documented_examples() -> Vec<Example> {
                 !language.is_empty(),
                 "unexpected closing fence before an opening fence",
             );
-            let id = pending
-                .take()
-                .unwrap_or_else(|| panic!("unmarked fence: {language}"));
+            let Some(id) = pending.take() else {
+                panic!("unmarked fence: {language}");
+            };
             assert!(
                 !examples.iter().any(|documented| documented.id == id),
                 "duplicate tested-example identifier: {id}",
@@ -173,10 +173,13 @@ pub(crate) fn documented_examples() -> Vec<Example> {
 
 /// Returns the fence with `id`.
 pub(crate) fn example(id: &str) -> Example {
-    documented_examples()
+    let Some(documented) = documented_examples()
         .into_iter()
         .find(|documented| documented.id == id)
-        .unwrap_or_else(|| panic!("missing tested-example identifier: {id}"))
+    else {
+        panic!("missing tested-example identifier: {id}");
+    };
+    documented
 }
 
 /// Returns the full-bootstrap and incremental setup fences.
@@ -200,8 +203,6 @@ pub(crate) fn guarded_command(fence: Script<'_>) -> &'static str {
 pub(crate) struct Stubs {
     /// Keeps the temporary directory alive for the stubs' lifetime.
     tempdir: tempfile::TempDir,
-    /// The directory holding the stub executables.
-    bin: PathBuf,
     /// The file a stub writes the inherited password to.
     capture: PathBuf,
     /// The file a stub appends its arguments to.
@@ -211,17 +212,16 @@ pub(crate) struct Stubs {
 impl Stubs {
     /// Creates a stub for each command name.
     pub(crate) fn new(commands: &[&str]) -> Self {
-        let directory = tempfile::TempDir::new().expect("create the stub directory");
-        let bin = directory.path().join("bin");
+        let tempdir = tempfile::TempDir::new().expect("create the stub directory");
+        let bin = tempdir.path().join("bin");
         fs::create_dir(&bin).expect("create the stub bin directory");
-        let capture = directory.path().join("capture");
-        let calls = directory.path().join("calls");
+        let capture = tempdir.path().join("capture");
+        let calls = tempdir.path().join("calls");
         for name in commands {
             write_stub(&bin.join(name));
         }
         Self {
-            tempdir: directory,
-            bin,
+            tempdir,
             capture,
             calls,
         }
@@ -238,7 +238,8 @@ impl Stubs {
     /// Builds the stub-first `PATH` for a child process.
     pub(crate) fn path(&self) -> std::ffi::OsString {
         let inherited = std::env::var_os("PATH").unwrap_or_default();
-        let paths = std::iter::once(self.bin.clone()).chain(std::env::split_paths(&inherited));
+        let paths = std::iter::once(self.tempdir.path().join("bin"))
+            .chain(std::env::split_paths(&inherited));
         std::env::join_paths(paths).expect("join the stub and inherited PATH entries")
     }
 
