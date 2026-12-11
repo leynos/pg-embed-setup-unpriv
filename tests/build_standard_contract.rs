@@ -308,10 +308,10 @@ fn the_whitaker_reader_accepts_compliant_recipes() -> Result<(), String> {
     ))
 }
 
-/// Each broken Whitaker recipe is refused by name, so the reader cannot pass by finding nothing.
-#[test]
-fn the_whitaker_reader_refuses_each_broken_recipe() -> Result<(), String> {
-    let broken: [(&str, String); 15] = [
+/// Recipes whose library selection must be refused: the wrong program, a wrong or absent
+/// library, a missing guard, a guard after the separator, or a flag hidden in an assignment.
+fn broken_selection_recipes() -> [(&'static str, String); 7] {
+    [
         (
             "echoed",
             WHITAKER_OK.replace("whitaker --all", "echo whitaker --all"),
@@ -342,6 +342,13 @@ fn the_whitaker_reader_refuses_each_broken_recipe() -> Result<(), String> {
                 .replace("RUSTFLAGS= ", "RUSTFLAGS=\"--all --fail-on-no-libraries\" ")
                 .replace("whitaker --all --fail-on-no-libraries", "whitaker"),
         ),
+    ]
+}
+
+/// Recipes whose environment isolation or target selection must be refused: an assigned flag or
+/// backend, a kept inherited setting, or an option hidden by a comment.
+fn broken_environment_recipes() -> [(&'static str, String); 8] {
+    [
         (
             "single quoted",
             WHITAKER_OK.replace("DYLINT", "RUSTFLAGS='-Zthreads=8' DYLINT"),
@@ -377,8 +384,16 @@ fn the_whitaker_reader_refuses_each_broken_recipe() -> Result<(), String> {
             "no warning policy",
             WHITAKER_OK.replace("DYLINT_RUSTFLAGS=\"-D warnings\" ", ""),
         ),
-    ];
-    for (name, recipe) in broken {
+    ]
+}
+
+/// Each broken Whitaker recipe is refused by name, so the reader cannot pass by finding nothing.
+#[test]
+fn the_whitaker_reader_refuses_each_broken_recipe() -> Result<(), String> {
+    for (name, recipe) in broken_selection_recipes()
+        .into_iter()
+        .chain(broken_environment_recipes())
+    {
         if whitaker_route_problems(&recipe, "Linux").is_empty() {
             return Err(format!("a recipe with {name} passed: {recipe}"));
         }

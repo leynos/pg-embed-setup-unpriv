@@ -211,26 +211,38 @@ fn split_words(text: &str) -> Vec<String> {
     let mut chars = text.chars();
     while let Some(c) = chars.next() {
         match (quote, c) {
-            (_, '\\') => {
-                if let Some(escaped) = chars.next() {
-                    current.push(escaped);
-                }
-            }
-            (Some(open), c) if c == open => quote = None,
-            (Some(_), c) => current.push(c),
+            (_, '\\') => push_escaped(&mut chars, &mut current),
+            (Some(open), ch) if ch == open => quote = None,
             (None, '\'' | '"') => quote = Some(c),
-            (None, c) if c.is_whitespace() => {
-                if !current.is_empty() {
-                    words.push(std::mem::take(&mut current));
-                }
-            }
-            (None, c) => current.push(c),
+            (Some(_), ch) => current.push(ch),
+            (None, ch) => push_unquoted(ch, &mut current, &mut words),
         }
     }
-    if !current.is_empty() {
-        words.push(current);
-    }
+    push_word(&mut current, &mut words);
     words
+}
+
+/// Appends the character an unquoted backslash escapes, when one follows.
+fn push_escaped(chars: &mut std::str::Chars<'_>, current: &mut String) {
+    if let Some(escaped) = chars.next() {
+        current.push(escaped);
+    }
+}
+
+/// Handles one unquoted character: whitespace ends the current word, and anything else extends it.
+fn push_unquoted(ch: char, current: &mut String, words: &mut Vec<String>) {
+    if ch.is_whitespace() {
+        push_word(current, words);
+    } else {
+        current.push(ch);
+    }
+}
+
+/// Moves a non-empty current word into the finished list.
+fn push_word(current: &mut String, words: &mut Vec<String>) {
+    if !current.is_empty() {
+        words.push(std::mem::take(current));
+    }
 }
 
 /// Skips the options and assignments an `env` wrapper takes before the program it runs.
