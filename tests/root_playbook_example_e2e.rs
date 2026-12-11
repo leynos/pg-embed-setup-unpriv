@@ -63,33 +63,34 @@ fn the_example_reports_details_and_keeps_its_cluster() -> Result<()> {
 
 /// Starts the example, authenticates, stops it, then checks the closed-stdin path.
 fn scenario(sandbox: &TestSandbox) -> std::result::Result<(), Failure> {
-    let mut run = Run::start(sandbox)?;
-    let metadata = run.read_metadata()?;
+    let mut first = Run::start(sandbox)?;
+    let metadata = first.read_metadata()?;
     authenticate(&metadata).map_err(Failure::Failed)?;
 
-    run.child
+    first
+        .child
         .stdin
         .take()
         .expect("example stdin is piped")
         .write_all(b"\n")
         .map_err(|err| Failure::Failed(eyre!("write the stop newline: {err}")))?;
-    let (status, transcript, stderr) = run.finish()?;
-    ensure_success(status, &stderr)?;
-    ensure_no_secret(&transcript, &stderr)?;
+    let (first_status, first_transcript, first_stderr) = first.finish()?;
+    ensure_success(first_status, &first_stderr)?;
+    ensure_no_secret(&first_transcript, &first_stderr)?;
     ensure_data_dir_exists(sandbox)?;
 
-    let mut run = Run::start(sandbox)?;
-    let _metadata = run.read_metadata()?;
-    drop(run.child.stdin.take());
-    let (status, _transcript, stderr) = run.finish()?;
-    if status.success() {
+    let mut second = Run::start(sandbox)?;
+    let _second_metadata = second.read_metadata()?;
+    drop(second.child.stdin.take());
+    let (second_status, _second_transcript, second_stderr) = second.finish()?;
+    if second_status.success() {
         return Err(Failure::Failed(eyre!(
             "the example succeeded after stdin closed without Enter"
         )));
     }
-    if !stderr.contains(STDIN_CLOSED) {
+    if !second_stderr.contains(STDIN_CLOSED) {
         return Err(Failure::Failed(eyre!(
-            "the example did not report the closed stdin:\n{stderr}"
+            "the example did not report the closed stdin:\n{second_stderr}"
         )));
     }
     ensure_data_dir_exists(sandbox)?;
@@ -141,6 +142,11 @@ struct Run {
 impl Run {
     /// Starts the example against `sandbox`.
     fn start(sandbox: &TestSandbox) -> std::result::Result<Self, Failure> {
+        sandbox.with_env(sandbox.env_without_timezone(), || Self::spawn(sandbox))
+    }
+
+    /// Spawns the example with its connection details overridden.
+    fn spawn(sandbox: &TestSandbox) -> std::result::Result<Self, Failure> {
         let mut child = Command::new(example_binary())
             .env("PG_RUNTIME_DIR", sandbox.install_dir())
             .env("PG_DATA_DIR", sandbox.data_dir())
