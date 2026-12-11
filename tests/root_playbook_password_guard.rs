@@ -9,6 +9,10 @@
 //! anyway, or print the secret in an ordinary, traced, or interactive shell.
 //!
 //! The fences are Bash, so the tests run only on Unix hosts.
+//!
+//! This playbook follows the style guide's privileged-recipe exception: every
+//! fence is marked and parsed, and the password handoffs run with stubs;
+//! root- and PostgreSQL-dependent recipes need a separate privileged harness.
 
 #![cfg(unix)]
 

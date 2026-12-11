@@ -183,6 +183,13 @@ this means operators, end users, or integrators.
   documented example becomes a contract the implementation must satisfy and
   cannot drift from the behaviour it claims.
 
+  A document whose fences require root privileges, a live PostgreSQL cluster,
+  or illustrative fragments that are not standalone programs may instead mark
+  every fence, fail the build on an unmarked, malformed, duplicate, or
+  unterminated marker, parse every shell fence, and execute its
+  security-critical recipes with stubs. `docs/testing-playbook-root.md` is the
+  current example; its test module records that exception.
+
 ### Migration guide
 
 Use a migration guide, named `docs/v<major>-<minor>-<patch>-migration-guide.md`
