@@ -2,6 +2,7 @@
 
 use camino::Utf8PathBuf;
 use color_eyre::eyre::Result;
+use proptest::{prelude::*, test_runner::TestCaseError};
 use rstest::{fixture, rstest};
 
 use super::*;
@@ -293,6 +294,36 @@ fn a_non_regular_password_file_is_refused(scratch: Result<Scratch>) {
         format!("{err:?}").contains("not a regular file"),
         "the refusal must name the file type, not a read failure: {err:?}"
     );
+}
+
+// Arbitrary trailing CR/LF suffixes are trimmed and nothing else is.
+proptest! {
+    #[test]
+    fn stored_password_trims_only_trailing_line_endings(
+        prefix in "[^\r\n]{1,64}",
+        suffix in "[\r\n]{0,8}",
+    ) {
+        let dir = scratch().map_err(|err| TestCaseError::fail(format!("scratch: {err}")))?;
+        dir.with_cluster()
+            .map_err(|err| TestCaseError::fail(format!("cluster: {err}")))?;
+        dir.with_stored(&format!("{prefix}{suffix}"))
+            .map_err(|err| TestCaseError::fail(format!("stored: {err}")))?;
+        let stored = stored_cluster_password(&dir.data_dir, &dir.password_file)
+            .map_err(|err| TestCaseError::fail(format!("read: {err}")))?;
+        prop_assert_eq!(stored.as_deref(), Some(prefix.as_str()));
+    }
+
+    #[test]
+    fn a_password_of_only_line_endings_is_empty(suffix in "[\r\n]{1,8}") {
+        let dir = scratch().map_err(|err| TestCaseError::fail(format!("scratch: {err}")))?;
+        dir.with_cluster()
+            .map_err(|err| TestCaseError::fail(format!("cluster: {err}")))?;
+        dir.with_stored(&suffix)
+            .map_err(|err| TestCaseError::fail(format!("stored: {err}")))?;
+        let err = stored_cluster_password(&dir.data_dir, &dir.password_file)
+            .expect_err("line endings alone must be empty");
+        prop_assert_eq!(err.kind(), BootstrapErrorKind::ClusterPasswordEmpty);
+    }
 }
 
 #[path = "password_metrics_tests.rs"]
