@@ -103,8 +103,8 @@ This release raises the minimum supported Rust version to 1.94.
   queues it before the `slow-timeout` clock starts (#247). The tier is 2.25
   times the 132.893 s measured for `test_cluster_fixture`'s
   `fixture_exposes_connection_metadata` run alone; before it, one full
-  `make test` timed out sixty cluster tests at 180.00 s. The twenty binaries in
-  the tier include the parent tests whose children bootstrap real clusters
+  `make test` timed out sixty cluster tests at 180.00 s. The binaries in the
+  tier include the parent tests whose children bootstrap real clusters
   (`durability_defaults`, `fresh_cluster_per_process` and
   `per_cluster_directories`); their isolated roots keep them out of the
   `serial` group, because timeout-tier membership and lock-group membership are
