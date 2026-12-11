@@ -18,7 +18,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use super::playbook::{Script, Secret, Stubs};
+use super::{
+    playbook::{Script, Secret},
+    playbook_run::Stubs,
+};
 
 /// How long to wait for the documented read to disable terminal echo.
 const ECHO_DEADLINE: Duration = Duration::from_secs(5);

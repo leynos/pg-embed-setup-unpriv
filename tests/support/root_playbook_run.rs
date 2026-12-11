@@ -1,0 +1,164 @@
+//! Stub runners and assertions for the root-playbook guard tests.
+//!
+//! Each run installs the named commands ahead of the real ones on `PATH` and
+//! records the password and arguments every invocation receives. Failure
+//! diagnostics redact the password.
+
+use std::{
+    fs,
+    io::Write as _,
+    os::unix::fs::PermissionsExt as _,
+    path::{Path, PathBuf},
+    process::{Command, Output, Stdio},
+};
+
+use super::playbook::{Context, Script, Secret};
+
+/// Stub commands installed ahead of the real ones on `PATH`.
+pub(crate) struct Stubs {
+    /// Keeps the temporary directory alive for the stubs' lifetime.
+    tempdir: tempfile::TempDir,
+    /// The file a stub writes the inherited password to.
+    capture: PathBuf,
+    /// The file a stub appends its arguments to.
+    calls: PathBuf,
+}
+
+impl Stubs {
+    /// Creates a stub for each command name.
+    pub(crate) fn new(commands: &[&str]) -> Self {
+        let tempdir = tempfile::TempDir::new().expect("create the stub directory");
+        let bin = tempdir.path().join("bin");
+        fs::create_dir(&bin).expect("create the stub bin directory");
+        let capture = tempdir.path().join("capture");
+        let calls = tempdir.path().join("calls");
+        for name in commands {
+            write_stub(&bin.join(name));
+        }
+        Self {
+            tempdir,
+            capture,
+            calls,
+        }
+    }
+
+    /// Builds a Bash command for `script` with the stubs ahead on `PATH`.
+    pub(crate) fn command(&self, script: Script<'_>) -> Command { self.command_with(&[], script) }
+
+    /// Builds a traced Bash command for `script`.
+    pub(crate) fn traced_command(&self, script: Script<'_>) -> Command {
+        self.command_with(&["-x"], script)
+    }
+
+    /// Builds the stub-first `PATH` for a child process.
+    pub(crate) fn path(&self) -> std::ffi::OsString {
+        let inherited = std::env::var_os("PATH").unwrap_or_default();
+        let paths = std::iter::once(self.tempdir.path().join("bin"))
+            .chain(std::env::split_paths(&inherited));
+        std::env::join_paths(paths).expect("join the stub and inherited PATH entries")
+    }
+
+    /// Applies the stub-first environment to `command`.
+    pub(crate) fn apply_env(&self, command: &mut Command) {
+        command.env("PATH", self.path());
+        command.env("STUB_CAPTURE", &self.capture);
+        command.env("STUB_CALLS", &self.calls);
+    }
+
+    /// Returns the password each stub invocation inherited, one per line.
+    pub(crate) fn captured(&self) -> Option<String> { fs::read_to_string(&self.capture).ok() }
+
+    /// Returns the arguments of every stub invocation.
+    pub(crate) fn calls(&self) -> Option<String> { fs::read_to_string(&self.calls).ok() }
+
+    /// Returns the stub directory for the pseudo-terminal harness.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn directory(&self) -> &Path { self.tempdir.path() }
+
+    /// Builds a Bash command with `options` before `-c`.
+    fn command_with(&self, options: &[&str], script: Script<'_>) -> Command {
+        let mut command = Command::new("bash");
+        command.args(options).arg("-c").arg(script.text());
+        self.apply_env(&mut command);
+        // Only the documented read and export may give a command a password.
+        command.env_remove("PG_PASSWORD");
+        command.env_remove("PGPASSWORD");
+        command
+    }
+}
+
+/// Writes the shared stub body and marks it executable.
+fn write_stub(path: &Path) {
+    let script = concat!(
+        "#!/usr/bin/env bash\n",
+        "printf '%s\\n' \"$*\" >> \"$STUB_CALLS\"\n",
+        "printf '%s\\n' \"${PG_PASSWORD-}${PGPASSWORD-}\" >> \"$STUB_CAPTURE\"\n",
+    );
+    fs::write(path, script).expect("write the stub");
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).expect("make the stub executable");
+}
+
+/// Runs `command`, feeding `input` to standard input when supplied.
+pub(crate) fn run_command(mut command: Command, input: Option<&str>) -> Output {
+    match input {
+        Some(text) => {
+            command
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped());
+            let mut child = command.spawn().expect("spawn bash");
+            child
+                .stdin
+                .take()
+                .expect("bash stdin is piped")
+                .write_all(text.as_bytes())
+                .expect("write bash stdin");
+            child.wait_with_output().expect("collect bash output")
+        }
+        None => command
+            .stdin(Stdio::null())
+            .output()
+            .expect("run bash without input"),
+    }
+}
+
+/// Runs `script` with the stubs ahead on `PATH`.
+pub(crate) fn run(script: Script<'_>, input: Option<&str>, stubs: &Stubs) -> Output {
+    run_command(stubs.command(script), input)
+}
+
+/// Splits an output's captured streams into lossy text.
+pub(crate) fn streams(output: &Output) -> (String, String) {
+    (
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+/// Replaces `secret` in `text` so failure diagnostics never print it.
+pub(crate) fn redact(text: &str, secret: Secret<'_>) -> String {
+    text.replace(secret.value(), "[REDACTED]")
+}
+
+/// Asserts that neither captured stream printed `secret`.
+pub(crate) fn assert_hides(output: &Output, secret: Secret<'_>, context: Context<'_>) {
+    let (stdout, stderr) = streams(output);
+    assert!(
+        !stdout.contains(secret.value()) && !stderr.contains(secret.value()),
+        "{}: the password was printed:\n{}\n{}",
+        context.text(),
+        redact(&stdout, secret),
+        redact(&stderr, secret),
+    );
+}
+
+/// Asserts that every stub invocation received `secret` unchanged.
+pub(crate) fn assert_captured(stubs: &Stubs, secret: Secret<'_>, context: Context<'_>) {
+    let captured = stubs.captured();
+    let lines: Vec<&str> = captured.as_deref().unwrap_or_default().lines().collect();
+    assert!(
+        !lines.is_empty() && lines.iter().all(|line| *line == secret.value()),
+        "{}: not every command received the password unchanged",
+        context.text(),
+    );
+}

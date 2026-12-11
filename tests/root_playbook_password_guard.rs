@@ -23,6 +23,8 @@ mod playbook;
 #[cfg(target_os = "linux")]
 #[path = "support/root_playbook_pty.rs"]
 mod playbook_pty;
+#[path = "support/root_playbook_run.rs"]
+mod playbook_run;
 
 use playbook::{
     Context,
@@ -32,22 +34,16 @@ use playbook::{
     SECRET,
     Script,
     Secret,
-    Stubs,
     TRICKY_SECRET,
-    assert_captured,
-    assert_hides,
     documented_examples,
     guarded_command,
     parse_examples,
     psql_example,
-    redact,
-    run,
-    run_command,
     setup_examples,
-    streams,
 };
 #[cfg(target_os = "linux")]
 use playbook_pty::{run_in_pty, run_interactive_pty};
+use playbook_run::{Stubs, assert_captured, assert_hides, redact, run, run_command, streams};
 
 #[derive(Clone, Copy)]
 struct Handoff<'a> {
@@ -129,6 +125,20 @@ fn tilde_fences_are_parsed() {
 #[should_panic(expected = "unmarked fence")]
 fn unmarked_tilde_fence_is_rejected() {
     const DOC: &str = "~~~bash\nprintf 'ok\\n'\n~~~\n";
+    parse_examples(DOC);
+}
+
+/// Proves a malformed marker is rejected instead of being ignored.
+#[test]
+#[should_panic(expected = "malformed tested-example marker")]
+fn malformed_marker_is_rejected() {
+    const DOC: &str = concat!(
+        "<!-- tested-example: broken --->\n",
+        "<!-- tested-example: valid -->\n",
+        "~~~bash\n",
+        "printf 'ok\\n'\n",
+        "~~~\n",
+    );
     parse_examples(DOC);
 }
 
