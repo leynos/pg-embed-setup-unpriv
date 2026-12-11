@@ -10,7 +10,7 @@
 
 use std::{
     io::{BufRead, BufReader, Read, Write},
-    path::{Path, PathBuf},
+    path::PathBuf,
     process::{Child, ChildStderr, ChildStdout, Command, ExitStatus, Stdio},
 };
 
@@ -236,19 +236,22 @@ fn authenticate(metadata: &Metadata) -> Result<()> {
 }
 
 /// Returns the example binary built beside the running test binary.
+///
+/// Cargo's target layout is not fixed: a test may run from `target/debug/deps`
+/// or from a nested build-script directory. Walk the ancestors until an
+/// `examples` directory holds the built example.
 fn example_binary() -> PathBuf {
     let executable = std::env::current_exe().expect("current test executable");
-    let profile = executable
-        .parent()
-        .and_then(Path::parent)
-        .expect("cargo profile directory");
-    let binary = profile.join("examples").join("root_playbook_cluster");
-    assert!(
-        binary.is_file(),
-        "the example must be built with --all-targets: {}",
-        binary.display(),
+    for ancestor in executable.ancestors() {
+        let candidate = ancestor.join("examples").join("root_playbook_cluster");
+        if candidate.is_file() {
+            return candidate;
+        }
+    }
+    panic!(
+        "the example must be built with --all-targets; no examples/root_playbook_cluster beside {}",
+        executable.display(),
     );
-    binary
 }
 
 /// Asserts the example exited successfully.
