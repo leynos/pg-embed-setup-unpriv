@@ -68,8 +68,9 @@ ExecPlan files are excluded from the code and documentation line budgets.
   Mitigation: one builder plus one partner thread per scenario, and reduce
   scripted steps before touching shared bounds.
 - Risk: `LoomRegistrationSync` diverges from the std adapter's poison and
-  try-lock behaviour. Mitigation: Loom's mutex never poisons; the adapter still
-  implements the same contract, and native tests cover std poison recovery.
+  try-lock behaviour. Mitigation: these Loom models do not exercise poison
+  recovery; the adapter still implements the same contract, and native tests
+  cover std poison recovery.
 - Risk: recording `callback_installed` across rollback changes retry behaviour
   in a way that hides a real failure. Mitigation: the native retry tests assert
   both the skip and the single installation count.
