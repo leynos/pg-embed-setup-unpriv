@@ -303,7 +303,7 @@ impl Stubs {
         command.env("STUB_CALLS", &self.calls);
     }
 
-    /// Returns the password the last stub invocation inherited.
+    /// Returns the password each stub invocation inherited, one per line.
     pub(crate) fn captured(&self) -> Option<String> { fs::read_to_string(&self.capture).ok() }
 
     /// Returns the arguments of every stub invocation.
@@ -330,7 +330,7 @@ fn write_stub(path: &Path) {
     let script = concat!(
         "#!/usr/bin/env bash\n",
         "printf '%s\\n' \"$*\" >> \"$STUB_CALLS\"\n",
-        "printf '%s' \"${PG_PASSWORD-}${PGPASSWORD-}\" > \"$STUB_CAPTURE\"\n",
+        "printf '%s\\n' \"${PG_PASSWORD-}${PGPASSWORD-}\" >> \"$STUB_CAPTURE\"\n",
     );
     fs::write(path, script).expect("write the stub");
     fs::set_permissions(path, fs::Permissions::from_mode(0o755)).expect("make the stub executable");
@@ -390,11 +390,13 @@ pub(crate) fn assert_hides(output: &Output, secret: Secret<'_>, context: Context
     );
 }
 
-/// Asserts that the last stub invocation received `secret` unchanged.
+/// Asserts that every stub invocation received `secret` unchanged.
 pub(crate) fn assert_captured(stubs: &Stubs, secret: Secret<'_>, context: Context<'_>) {
+    let captured = stubs.captured();
+    let lines: Vec<&str> = captured.as_deref().unwrap_or_default().lines().collect();
     assert!(
-        stubs.captured().as_deref() == Some(secret.value()),
-        "{}: the command did not receive the password unchanged",
+        !lines.is_empty() && lines.iter().all(|line| *line == secret.value()),
+        "{}: not every command received the password unchanged",
         context.text(),
     );
 }

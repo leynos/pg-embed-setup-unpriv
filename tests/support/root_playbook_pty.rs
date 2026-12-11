@@ -167,10 +167,10 @@ fn write_wrapper(stubs: &Stubs, name: &str, exec_line: &str) -> PathBuf {
 /// Returns the file the wrapper writes its pseudo-terminal path to.
 fn tty_path(stubs: &Stubs) -> PathBuf { stubs.directory().join("tty") }
 
-/// Waits until the pseudo-terminal reports that echo is disabled.
+/// Waits until the pseudo-terminal enters the silent canonical read.
 fn wait_for_silent_read(stubs: &Stubs, deadline: Instant) -> bool {
     loop {
-        if echo_is_disabled(stubs) {
+        if read_is_silent(stubs) {
             return true;
         }
         if Instant::now() >= deadline {
@@ -180,8 +180,12 @@ fn wait_for_silent_read(stubs: &Stubs, deadline: Instant) -> bool {
     }
 }
 
-/// Returns whether the recorded terminal currently has echo disabled.
-fn echo_is_disabled(stubs: &Stubs) -> bool {
+/// Returns whether the recorded terminal is in the silent canonical read.
+///
+/// Readline also disables echo while it prepares the prompt, but it clears
+/// ICANON as well. The documented `read -s` keeps canonical mode, so both
+/// `-echo` and `icanon` must be present before the password is typed.
+fn read_is_silent(stubs: &Stubs) -> bool {
     let Some(tty) = recorded_tty(stubs) else {
         return false;
     };
@@ -191,9 +195,9 @@ fn echo_is_disabled(stubs: &Stubs) -> bool {
     else {
         return false;
     };
-    String::from_utf8_lossy(&output.stdout)
-        .split_whitespace()
-        .any(|flag| flag == "-echo")
+    let rendered = String::from_utf8_lossy(&output.stdout);
+    let flags: Vec<&str> = rendered.split_whitespace().collect();
+    flags.contains(&"-echo") && flags.contains(&"icanon")
 }
 
 /// Returns the pseudo-terminal recorded by the wrapper, once it exists.

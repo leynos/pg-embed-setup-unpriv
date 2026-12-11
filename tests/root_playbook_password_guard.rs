@@ -27,6 +27,7 @@ use playbook::{
     PLAYBOOK,
     SECRET,
     Script,
+    Secret,
     Stubs,
     TRICKY_SECRET,
     assert_captured,
@@ -43,6 +44,38 @@ use playbook::{
 };
 #[cfg(target_os = "linux")]
 use playbook_pty::{run_in_pty, run_interactive_pty};
+
+#[derive(Clone, Copy)]
+struct Handoff<'a> {
+    traced: bool,
+    context: Context<'a>,
+}
+
+/// Runs a combined password and command fence and asserts a secret handoff.
+fn assert_secret_handoff(
+    guarded: &playbook::GuardedExample,
+    secret: Secret<'_>,
+    stubs: &Stubs,
+    handoff: Handoff<'_>,
+) {
+    let combined = guarded.combined();
+    let stdin = format!("{}\n", secret.value());
+    let output = if handoff.traced {
+        run_command(stubs.traced_command(Script(&combined)), Some(&stdin))
+    } else {
+        run(Script(&combined), Some(&stdin), stubs)
+    };
+    let (_, stderr) = streams(&output);
+
+    assert!(
+        output.status.success(),
+        "{}: the guard rejected the password:\n{}",
+        handoff.context.text(),
+        redact(&stderr, secret),
+    );
+    assert_hides(&output, secret, handoff.context);
+    assert_captured(stubs, secret, handoff.context);
+}
 
 /// Proves every fence is marked, unique, terminated, and parses as Bash.
 #[test]
@@ -164,18 +197,15 @@ fn command_guards_abort_without_the_password_read() {
 fn a_supplied_password_reaches_each_setup_command_unchanged() {
     for guarded in setup_examples() {
         let stubs = Stubs::new(&["cargo"]);
-        let stdin = format!("{}\n", SECRET.value());
-        let combined = guarded.combined();
-        let output = run(Script(&combined), Some(&stdin), &stubs);
-        let (_, stderr) = streams(&output);
-
-        assert!(
-            output.status.success(),
-            "the guard rejected the password:\n{}",
-            redact(&stderr, SECRET),
+        assert_secret_handoff(
+            &guarded,
+            SECRET,
+            &stubs,
+            Handoff {
+                traced: false,
+                context: Context("the setup fence"),
+            },
         );
-        assert_hides(&output, SECRET, Context("the setup fence"));
-        assert_captured(&stubs, SECRET, Context("the setup fence"));
         let calls = stubs.calls().expect("the guarded command ran");
         assert!(
             calls.contains(guarded_command(guarded.command())),
@@ -184,67 +214,30 @@ fn a_supplied_password_reaches_each_setup_command_unchanged() {
     }
 }
 
-/// Proves surrounding whitespace and backslashes survive the documented read.
-#[test]
-fn whitespace_and_backslashes_survive_the_documented_read() {
-    for guarded in setup_examples() {
-        let stubs = Stubs::new(&["cargo"]);
-        let stdin = format!("{}\n", TRICKY_SECRET.value());
-        let combined = guarded.combined();
-        let output = run(Script(&combined), Some(&stdin), &stubs);
-        let (_, stderr) = streams(&output);
-
-        assert!(
-            output.status.success(),
-            "the guard rejected the password:\n{}",
-            redact(&stderr, TRICKY_SECRET),
-        );
-        assert_captured(&stubs, TRICKY_SECRET, Context("the documented read"));
-        assert_hides(&output, TRICKY_SECRET, Context("the setup fence"));
-    }
-}
-
-/// Proves the setup fences disable tracing before the password is read.
+/// Proves every documented handoff keeps the password secret and unchanged.
 ///
-/// The fences open with `set +x`, so a caller who enabled `set -x` cannot
-/// leak the expanded export. Tracing the whole block makes a removed or
+/// The cases cover plain and traced shells and a password with surrounding
+/// whitespace and backslashes. Tracing the whole block makes a removed or
 /// reordered `set +x` fail here rather than on a reader's terminal.
-#[test]
-fn shell_tracing_cannot_print_the_password() {
-    for guarded in setup_examples() {
-        let stubs = Stubs::new(&["cargo"]);
-        let stdin = format!("{}\n", SECRET.value());
-        let combined = guarded.combined();
-        let output = run_command(stubs.traced_command(Script(&combined)), Some(&stdin));
-        let (_, stderr) = streams(&output);
-
-        assert!(
-            output.status.success(),
-            "the traced block rejected the password:\n{}",
-            redact(&stderr, SECRET),
+#[rstest::rstest]
+#[case::plain(SECRET, false)]
+#[case::traced(SECRET, true)]
+#[case::tricky(TRICKY_SECRET, false)]
+fn password_handoffs_are_secret_safe(#[case] secret: Secret<'static>, #[case] traced: bool) {
+    let mut pairs = setup_examples();
+    pairs.push(psql_example());
+    for guarded in pairs {
+        let stubs = Stubs::new(&["cargo", "psql"]);
+        assert_secret_handoff(
+            &guarded,
+            secret,
+            &stubs,
+            Handoff {
+                traced,
+                context: Context("the documented handoff"),
+            },
         );
-        assert_hides(&output, SECRET, Context("the traced setup fence"));
-        assert_captured(&stubs, SECRET, Context("the traced setup fence"));
     }
-}
-
-/// Proves the `psql` fence disables tracing before the password is read.
-#[test]
-fn psql_shell_tracing_cannot_print_the_password() {
-    let guarded = psql_example();
-    let combined = guarded.combined();
-    let stubs = Stubs::new(&["psql"]);
-    let stdin = format!("{}\n", SECRET.value());
-    let output = run_command(stubs.traced_command(Script(&combined)), Some(&stdin));
-    let (_, stderr) = streams(&output);
-
-    assert!(
-        output.status.success(),
-        "the traced psql block rejected the password:\n{}",
-        redact(&stderr, SECRET),
-    );
-    assert_hides(&output, SECRET, Context("the traced psql fence"));
-    assert_captured(&stubs, SECRET, Context("the traced psql fence"));
 }
 
 /// Proves an unset or empty password aborts the `psql` fence.
@@ -270,19 +263,16 @@ fn missing_or_empty_psql_password_aborts() {
 #[test]
 fn a_supplied_psql_password_reaches_every_command() {
     let guarded = psql_example();
-    let combined = guarded.combined();
     let stubs = Stubs::new(&["psql"]);
-    let stdin = format!("{}\n", SECRET.value());
-    let output = run(Script(&combined), Some(&stdin), &stubs);
-    let (_, stderr) = streams(&output);
-
-    assert!(
-        output.status.success(),
-        "the guard rejected the password:\n{}",
-        redact(&stderr, SECRET),
+    assert_secret_handoff(
+        &guarded,
+        SECRET,
+        &stubs,
+        Handoff {
+            traced: false,
+            context: Context("the psql fence"),
+        },
     );
-    assert_hides(&output, SECRET, Context("the psql fence"));
-    assert_captured(&stubs, SECRET, Context("the psql fence"));
 
     let calls = stubs.calls().expect("psql ran");
     assert!(
