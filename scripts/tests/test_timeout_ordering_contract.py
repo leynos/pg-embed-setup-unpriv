@@ -12,7 +12,7 @@ The outermost tier was the one missing. Neither coverage job declared
 the pull-request lane already ran for twenty-two minutes.
 
 The contract also holds the inner ordering, which this repository does
-satisfy: a 1,100 s whole-run budget above a 900 s largest per-test
+satisfy: a 1,100 s whole-run budget above a 300 s largest per-test
 allowance, and a 1,800 s watchdog above that budget once nextest's
 termination procedure and a cold build are counted. The tiers
 themselves, and the binaries each names, are pinned in

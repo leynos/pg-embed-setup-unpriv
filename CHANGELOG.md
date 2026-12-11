@@ -47,6 +47,13 @@ actions these changes require.
   Python 3.14 through `uv`. `make package-crates` and `make publish-check`
   package the crate and rehearse its publication locally.
 
+### Testing
+
+- The `ui` public-surface fixtures now compile as modules of the `ui`
+  integration test instead of through nested `trybuild` builds. The test no
+  longer measures shared compiler-queue latency, and the 900 s nextest override
+  and the Make warm-up step are removed (#383).
+
 ## 0.8.0
 
 This release is breaking for callers that build `TestBootstrapSettings` with a

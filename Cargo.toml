@@ -298,7 +298,6 @@ unic-langid = "0.9"
 serial_test = { version = "3.4.0", features = ["file_locks"] }
 tracing-subscriber = { version = "0.3", features = ["fmt"] }
 mockall = "0.15"
-trybuild = "1.0.122"
 insta = "1"
 
 # The development footprint (concordat rule `rust-dev-build-footprint`): no
