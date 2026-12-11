@@ -65,9 +65,10 @@
   `markdownlint`, `lint`, `test`, `test-scripts`, `spelling` and
   `test-workflow-contracts`; `markdownlint` depends on `spelling`. Three gates
   that CI runs are deliberately excluded from the local target:
-  - `make nixie` needs Nixie 1.1.0 and Merman 0.7.0, and Merman compiles under
-    a separate Rust 1.95.0 toolchain. Local Make does not provision either, so
-    run `make nixie` after changing a Mermaid diagram.
+  - `make nixie` needs Nixie 1.1.0 and Merman 0.7.0. CI installs Merman as a
+    prebuilt binary through the shared `install-nixie` action and never
+    compiles it. Local Make does not provision either, so run `make nixie`
+    after changing a Mermaid diagram.
   - `make test-loom` runs the opt-in Loom models behind the `loom-tests`
     feature through `scripts/loom_runner.py`. The models are `#[ignore]`d, so
     `make test` leaves them dormant; the dedicated `Loom` workflow runs them on
