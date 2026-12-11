@@ -386,11 +386,11 @@ or configure a different port.
 
 <!-- tested-example: root-playbook-port -->
 ```bash
-# Find process using the port (assuming default 5432)
-sudo lsof -i :5432
+# Find the process listening on the port (assuming default 5432)
+sudo lsof -nP -iTCP:5432 -sTCP:LISTEN
 
-# Option 1: stop the conflicting process found above
-sudo kill "$(lsof -t -i :5432)"
+# Option 1: stop that listener; replace the placeholder with its PID
+sudo kill "<PID from the lsof output>"
 
 # Option 2: use a different port and start the example
 export PG_PORT="5433"
