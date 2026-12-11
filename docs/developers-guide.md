@@ -1161,8 +1161,8 @@ PG_EMBED_LOOM_PROFILE=pr target/debug/deps/pg_embedded_setup_unpriv-<hash> \
 
 ### Shutdown-hook registration verification
 
-The shutdown-hook models in `src/cluster/shutdown_hook/loom_tests/mod.rs`
-drive the production coordinator in `src/cluster/shutdown_hook/coordinator.rs`
+The shutdown-hook models in `src/cluster/shutdown_hook/loom_tests/mod.rs` drive
+the production coordinator in `src/cluster/shutdown_hook/coordinator.rs`
 through the `loom::sync` adapter in
 `src/cluster/shutdown_hook/loom_tests/harness.rs`. They do not contain a second
 copy of the state machine. The models verify:
@@ -1180,8 +1180,8 @@ copy of the state machine. The models verify:
   unwind, and attempts and successes are counted separately;
 - the non-blocking snapshot used by the `atexit` callback observes `Busy`,
   `NotPublished`, or a fully published value with `callback_installed = true`,
-  never a partially published registration, and a snapshot taken while the
-  slot lock is held reports `Busy`.
+  never a partially published registration, and a snapshot taken while the slot
+  lock is held reports `Busy`.
 
 Every shutdown model has one registrant and at most one waiting caller, so the
 suite verifies that a waiting caller is notified; it does not distinguish
@@ -1197,8 +1197,8 @@ Process exit during registration is explicitly unsupported. The exit callback
 yields no work when the slot is busy or has not published a registration. It
 can observe a published registration if publication completes and unlocks the
 slot before registration returns. It also provides no guarantee for `abort`,
-forced termination, or process-level `_exit` paths that skip `atexit`
-handlers. Do not present the registration models as exit-race coverage.
+forced termination, or process-level `_exit` paths that skip `atexit` handlers.
+Do not present the registration models as exit-race coverage.
 
 ### Scoped environment modelling
 
