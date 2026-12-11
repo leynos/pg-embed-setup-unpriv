@@ -209,7 +209,8 @@ fn a_supplied_password_reaches_each_setup_command_unchanged() {
         let calls = stubs.calls().expect("the guarded command ran");
         assert!(
             calls.contains(guarded_command(guarded.command())),
-            "the fence ran the wrong command:\n{calls}",
+            "the fence ran the wrong command:\n{}",
+            redact(&calls, SECRET),
         );
     }
 }
@@ -277,11 +278,13 @@ fn a_supplied_psql_password_reaches_every_command() {
     let calls = stubs.calls().expect("psql ran");
     assert!(
         calls.lines().count() >= 2,
-        "the fence should show both documented psql uses:\n{calls}",
+        "the fence should show both documented psql uses:\n{}",
+        redact(&calls, SECRET),
     );
     assert!(
         calls.lines().all(|line| line.contains("-d postgres")),
-        "every documented psql call must name the postgres database:\n{calls}",
+        "every documented psql call must name the postgres database:\n{}",
+        redact(&calls, SECRET),
     );
 }
 
