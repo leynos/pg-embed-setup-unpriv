@@ -115,7 +115,7 @@ fn fence_opening(line: &str) -> Option<(&'static str, &str)> {
     FENCE_DELIMITERS.into_iter().find_map(|delimiter| {
         candidate
             .strip_prefix(delimiter)
-            .map(|language| (delimiter, language))
+            .map(|language| (delimiter, language.trim()))
     })
 }
 
@@ -245,5 +245,33 @@ pub(crate) fn guarded_command(fence: Script<'_>) -> &'static str {
         EXAMPLE_MARKER
     } else {
         SETUP_MARKER
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! Parser regressions for the tested-example markers.
+
+    use std::process::Command;
+
+    use super::parse_examples;
+
+    /// Whitespace before a language tag does not hide a shell fence.
+    #[test]
+    fn whitespace_prefixed_bash_tag_is_normalised() {
+        const DOC: &str = concat!(
+            "<!-- tested-example: spaced -->\n",
+            "``` bash\n",
+            "if true; then\n",
+            "```\n",
+        );
+        let examples = parse_examples(DOC);
+        let documented = examples.first().expect("one parsed example");
+        assert_eq!(documented.language(), "bash");
+        let output = Command::new("bash")
+            .args(["-n", "-c", documented.script().text()])
+            .output()
+            .expect("run bash -n");
+        assert!(!output.status.success(), "the incomplete if must not parse");
     }
 }
