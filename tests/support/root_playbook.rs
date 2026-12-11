@@ -1,10 +1,11 @@
 //! Helpers for the root-playbook password guard tests.
 //!
-//! The playbook asks the reader to supply a strong, unique password without
-//! echoing it, refuses an unset or empty value, and never embeds a known
-//! password in a copy-pastable recipe. These helpers extract the documented
-//! fences and run them against stub commands, so each guard test asserts the
-//! same contract. Nothing here prints a secret.
+//! The playbook marks every fenced example with a stable identifier. These
+//! helpers load those examples from the published document, validate the
+//! markers, and run the password fences against stub commands, so a later edit
+//! cannot silently drop a guard, accept an empty password, run the helper
+//! anyway, or print the secret in an ordinary or traced shell. Nothing here
+//! prints a secret.
 
 use std::{
     fs,
@@ -13,11 +14,33 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Output, Stdio},
 };
-#[cfg(target_os = "linux")]
-use std::{io::Read as _, thread, time::Duration};
 
 /// The playbook these helpers read.
 pub(crate) const PLAYBOOK: &str = include_str!("../../docs/testing-playbook-root.md");
+
+/// The identifier of the full-bootstrap fence.
+pub(crate) const FULL_BOOTSTRAP: &str = "root-playbook-full-bootstrap";
+/// The identifier of the incremental setup fence.
+pub(crate) const INCREMENTAL_SETUP: &str = "root-playbook-incremental-setup";
+/// The identifier of the `psql` fence.
+pub(crate) const PSQL: &str = "root-playbook-psql";
+/// The diagnostic the setup guard must print.
+pub(crate) const MISSING_MESSAGE: &str = "PG_PASSWORD is unset or empty";
+/// The diagnostic the `psql` guard must print.
+pub(crate) const MISSING_PSQL_MESSAGE: &str = "PGPASSWORD is unset or empty";
+/// The command that keeps a cluster alive.
+pub(crate) const EXAMPLE_MARKER: &str = "--example root_playbook_cluster";
+/// The setup-only command.
+pub(crate) const SETUP_MARKER: &str = "--bin pg_embedded_setup_unpriv";
+/// The password the documented blocks must hand to their commands.
+pub(crate) const SECRET: Secret<'static> = Secret("root-playbook-secret");
+/// A password with the characters a careless read or echo would alter.
+pub(crate) const TRICKY_SECRET: Secret<'static> = Secret("  spaced secret \\ with backslashes  ");
+
+/// The prefix of a fence's tested-example marker.
+const MARKER_PREFIX: &str = "<!-- tested-example: ";
+/// The suffix of a fence's tested-example marker.
+const MARKER_SUFFIX: &str = " -->";
 
 /// A password used by the guard tests.
 #[derive(Clone, Copy)]
@@ -46,76 +69,123 @@ impl<'a> Context<'a> {
     pub(crate) const fn text(self) -> &'a str { self.0 }
 }
 
-/// A marker that identifies a documented fence.
-#[derive(Clone, Copy)]
-struct Marker(&'static str);
-
-impl Marker {
-    const fn text(self) -> &'static str { self.0 }
+/// A documented example fence and its stable identifier.
+pub(crate) struct Example {
+    /// The identifier from the preceding marker.
+    id: &'static str,
+    /// The fence's language tag.
+    language: &'static str,
+    /// The fence body, including each line's newline.
+    script: String,
 }
 
-/// The guard marker shared by both setup fences.
-const GUARD_MARKER: Marker = Marker("[ -z \"${PG_PASSWORD:+set}\" ]");
-/// The guard marker of the `psql` fence.
-const PSQL_GUARD_MARKER: Marker = Marker("[ -z \"${PGPASSWORD:+set}\" ]");
-/// The diagnostic the setup guard must print.
-pub(crate) const MISSING_MESSAGE: &str = "PG_PASSWORD is unset or empty";
-/// The diagnostic the `psql` guard must print.
-pub(crate) const MISSING_PSQL_MESSAGE: &str = "PGPASSWORD is unset or empty";
-/// The command that keeps a cluster alive.
-pub(crate) const EXAMPLE_MARKER: &str = "--example root_playbook_cluster";
-/// The setup-only command.
-pub(crate) const SETUP_MARKER: &str = "--bin pg_embedded_setup_unpriv";
-/// The password the documented blocks must hand to their commands.
-pub(crate) const SECRET: Secret<'static> = Secret("root-playbook-secret");
-/// A password with the characters a careless read or echo would alter.
-pub(crate) const TRICKY_SECRET: Secret<'static> = Secret("  spaced secret \\ with backslashes  ");
+impl Example {
+    /// The stable identifier from the preceding marker.
+    pub(crate) fn id(&self) -> &'static str { self.id }
 
-/// Returns every fenced Bash block that contains `marker`.
-fn fences_containing(marker: Marker) -> Vec<Script<'static>> {
-    PLAYBOOK
-        .split("```bash\n")
-        .skip(1)
-        .filter_map(|chunk| chunk.split("```").next())
-        .filter(|block| block.contains(marker.text()))
-        .map(Script)
-        .collect()
+    /// The fence's language tag.
+    pub(crate) fn language(&self) -> &'static str { self.language }
+
+    /// The fence body as a shell script.
+    pub(crate) fn script(&self) -> Script<'_> { Script(&self.script) }
 }
 
-/// Extracts the two guarded setup fences.
-pub(crate) fn setup_fences() -> Vec<Script<'static>> {
-    let fences = fences_containing(GUARD_MARKER);
-    assert_eq!(
-        fences.len(),
-        2,
-        "expected the full-bootstrap and incremental setup fences, found {}",
-        fences.len(),
+/// Returns a marker's identifier when `line` is a tested-example comment.
+fn marker_id(line: &'static str) -> Option<&'static str> {
+    let id = line
+        .trim()
+        .strip_prefix(MARKER_PREFIX)?
+        .strip_suffix(MARKER_SUFFIX)?;
+    assert!(!id.is_empty(), "empty tested-example identifier");
+    assert!(
+        id.chars()
+            .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-'),
+        "invalid tested-example identifier: {id}",
     );
-    for fence in &fences {
-        let commands = usize::from(fence.text().contains(EXAMPLE_MARKER))
-            + usize::from(fence.text().contains(SETUP_MARKER));
-        assert_eq!(
-            commands, 1,
-            "each setup fence must guard exactly one documented command",
-        );
+    Some(id)
+}
+
+/// Reads a fence body up to its closing fence.
+fn fence_body<'a>(lines: &mut impl Iterator<Item = &'a str>, id: &str) -> String {
+    let mut body = String::new();
+    loop {
+        let Some(line) = lines.next() else {
+            panic!("unterminated fence: {id}");
+        };
+        if line.trim() == "```" {
+            return body;
+        }
+        body.push_str(line);
+        body.push('\n');
     }
-    fences
 }
 
-/// Extracts the guarded `psql` fence.
-pub(crate) fn psql_fence() -> Script<'static> {
-    let fences = fences_containing(PSQL_GUARD_MARKER);
-    assert_eq!(
-        fences.len(),
-        1,
-        "expected one guarded psql fence, found {}",
-        fences.len(),
+/// Loads every marked fence from the published playbook.
+///
+/// Panics on an unmarked fence, an unterminated fence, a malformed or
+/// duplicate identifier, or a marker that is not immediately followed by its
+/// fence.
+pub(crate) fn documented_examples() -> Vec<Example> {
+    let mut examples: Vec<Example> = Vec::new();
+    let mut lines = PLAYBOOK.lines();
+    let mut pending: Option<&'static str> = None;
+    while let Some(line) = lines.next() {
+        if let Some(id) = marker_id(line) {
+            assert!(
+                pending.is_none(),
+                "marker {id} follows marker {}",
+                pending.unwrap_or_default(),
+            );
+            pending = Some(id);
+            continue;
+        }
+        if let Some(language) = line.trim().strip_prefix("```") {
+            assert!(
+                !language.is_empty(),
+                "unexpected closing fence before an opening fence",
+            );
+            let id = pending
+                .take()
+                .unwrap_or_else(|| panic!("unmarked fence: {language}"));
+            assert!(
+                !examples.iter().any(|documented| documented.id == id),
+                "duplicate tested-example identifier: {id}",
+            );
+            let script = fence_body(&mut lines, id);
+            examples.push(Example {
+                id,
+                language,
+                script,
+            });
+            continue;
+        }
+        if let Some(id) = pending {
+            panic!("marker {id} is not immediately followed by a fence");
+        }
+    }
+    assert!(pending.is_none(), "trailing tested-example marker");
+    assert!(
+        !examples.is_empty(),
+        "the playbook contains no marked fences"
     );
-    fences
-        .first()
-        .copied()
-        .expect("the playbook contains a guarded psql fence")
+    examples
 }
+
+/// Returns the fence with `id`.
+pub(crate) fn example(id: &str) -> Example {
+    documented_examples()
+        .into_iter()
+        .find(|documented| documented.id == id)
+        .unwrap_or_else(|| panic!("missing tested-example identifier: {id}"))
+}
+
+/// Returns the full-bootstrap and incremental setup fences.
+pub(crate) fn setup_examples() -> Vec<Example> {
+    vec![example(FULL_BOOTSTRAP), example(INCREMENTAL_SETUP)]
+}
+
+/// Returns the `psql` fence.
+pub(crate) fn psql_example() -> Example { example(PSQL) }
 
 /// The documented command a setup fence guards.
 pub(crate) fn guarded_command(fence: Script<'_>) -> &'static str {
@@ -172,19 +242,28 @@ impl Stubs {
         std::env::join_paths(paths).expect("join the stub and inherited PATH entries")
     }
 
+    /// Applies the stub-first environment to `command`.
+    pub(crate) fn apply_env(&self, command: &mut Command) {
+        command.env("PATH", self.path());
+        command.env("STUB_CAPTURE", &self.capture);
+        command.env("STUB_CALLS", &self.calls);
+    }
+
     /// Returns the password the last stub invocation inherited.
     pub(crate) fn captured(&self) -> Option<String> { fs::read_to_string(&self.capture).ok() }
 
     /// Returns the arguments of every stub invocation.
     pub(crate) fn calls(&self) -> Option<String> { fs::read_to_string(&self.calls).ok() }
 
+    /// Returns the stub directory for the pseudo-terminal harness.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn directory(&self) -> &Path { self._directory.path() }
+
     /// Builds a Bash command with `options` before `-c`.
     fn command_with(&self, options: &[&str], script: Script<'_>) -> Command {
         let mut command = Command::new("bash");
         command.args(options).arg("-c").arg(script.text());
-        command.env("PATH", self.path());
-        command.env("STUB_CAPTURE", &self.capture);
-        command.env("STUB_CALLS", &self.calls);
+        self.apply_env(&mut command);
         // Only the documented read and export may give a command a password.
         command.env_remove("PG_PASSWORD");
         command.env_remove("PGPASSWORD");
@@ -248,84 +327,4 @@ pub(crate) fn assert_hides(output: &Output, secret: Secret<'_>, context: Context
         "{}: the password was printed:\n{stdout}\n{stderr}",
         context.text(),
     );
-}
-
-/// Resolves an absolute Bash path for `script -c`.
-///
-/// util-linux `script` runs its command with `execl(shell, shell, "-c", ...)`,
-/// which does not search `PATH`, so the child needs an absolute interpreter
-/// path. The inherited `SHELL` may name a shell without `read -s`, such as
-/// dash, so resolve Bash from `PATH` instead.
-#[cfg(target_os = "linux")]
-fn bash_path() -> PathBuf {
-    let inherited = std::env::var_os("PATH").unwrap_or_default();
-    std::env::split_paths(&inherited)
-        .map(|directory| directory.join("bash"))
-        .find(|candidate| is_executable(candidate))
-        .unwrap_or_else(|| PathBuf::from("/bin/bash"))
-}
-
-/// Returns whether `path` names an executable regular file.
-#[cfg(target_os = "linux")]
-fn is_executable(path: &Path) -> bool {
-    fs::metadata(path)
-        .is_ok_and(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
-}
-
-/// The marker the pseudo-terminal block prints once the shell is running.
-#[cfg(target_os = "linux")]
-const READY: &[u8] = b"READY\r\n";
-
-/// Runs `script` on a pseudo-terminal and types `typed` into the read.
-///
-/// `script(1)` supplies the terminal whose line discipline echoes input unless
-/// `-s` turns echo off. The composed block prints `READY` before the
-/// documented fence; waiting for that and pausing keeps typed input from
-/// echoing during shell start-up.
-#[cfg(target_os = "linux")]
-pub(crate) fn run_in_pty(script: Script<'_>, typed: Secret<'_>, stubs: &Stubs) -> Output {
-    let mut child = Command::new("script")
-        .args(["-q", "-e", "-c", script.text(), "/dev/null"])
-        .env("SHELL", bash_path())
-        .env("PATH", stubs.path())
-        .env("STUB_CAPTURE", &stubs.capture)
-        .env("STUB_CALLS", &stubs.calls)
-        .env_remove("PG_PASSWORD")
-        .env_remove("PGPASSWORD")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("invoke script(1)");
-
-    let mut stdin = child.stdin.take().expect("script stdin is piped");
-    let mut stdout = child.stdout.take().expect("script stdout is piped");
-    let mut captured = Vec::new();
-    let mut chunk = [0_u8; 128];
-    while !captured.windows(READY.len()).any(|window| window == READY) {
-        let read = stdout.read(&mut chunk).expect("read the pseudo-terminal");
-        assert!(read > 0, "the documented block never signalled READY");
-        captured.extend_from_slice(chunk.get(..read).expect("read is within the chunk"));
-    }
-    thread::sleep(Duration::from_millis(200));
-    writeln!(stdin, "{}", typed.value()).expect("type the password");
-    drop(stdin);
-    stdout
-        .read_to_end(&mut captured)
-        .expect("read the pseudo-terminal");
-
-    let mut stderr = Vec::new();
-    child
-        .stderr
-        .take()
-        .expect("script stderr is piped")
-        .read_to_end(&mut stderr)
-        .expect("read script stderr");
-    let status = child.wait().expect("wait for script(1)");
-
-    Output {
-        status,
-        stdout: captured,
-        stderr,
-    }
 }

@@ -16,6 +16,7 @@ elevated privileges on Linux, where the helper prepares directories for the
 
 Build both binaries and point the helper at the worker before running a recipe:
 
+<!-- tested-example: root-playbook-prerequisites -->
 ```bash
 cargo build --release --bins
 export PG_EMBEDDED_WORKER="$PWD/target/release/pg_worker"
@@ -40,6 +41,7 @@ The example prints the host, port, and superuser name, but never the password.
 Read a strong, unique password from your password manager or generator without
 echoing it, then export the configuration and start the example:
 
+<!-- tested-example: root-playbook-full-bootstrap -->
 ```bash
 # Keep the password out of shell traces and the terminal.
 set +x
@@ -83,6 +85,7 @@ For test suites, the `TestCluster` RAII wrapper provides automatic lifecycle
 management. The helper detects execution context and routes root operations
 through the worker subprocess.
 
+<!-- tested-example: root-playbook-raii-helper -->
 ```rust
 use pg_embedded_setup_unpriv::TestCluster;
 
@@ -103,6 +106,7 @@ launching the server process. The `pg_embedded_setup_unpriv` CLI is the
 setup-only entry point: it initializes the cluster and leaves the server
 stopped.
 
+<!-- tested-example: root-playbook-incremental-setup -->
 ```bash
 set +x
 IFS= read -rs PG_PASSWORD
@@ -125,6 +129,7 @@ fi
 Apply custom configuration to the data directory if needed, then start the
 server with the example:
 
+<!-- tested-example: root-playbook-incremental-start -->
 ```bash
 # Append custom settings to the data directory's postgresql.conf.
 tee -a "$PG_DATA_DIR/postgresql.conf" < custom_postgresql.conf
@@ -149,6 +154,7 @@ Use the host, port, and superuser name that the example printed. Enter the
 cluster's actual password at the hidden prompt; the recipe never places a known
 password in your shell history.
 
+<!-- tested-example: root-playbook-psql -->
 ```bash
 # In a second terminal, replace each placeholder with the value the example
 # printed. The cluster chooses an ephemeral port unless PG_PORT is set, so a
@@ -190,6 +196,7 @@ recipe below; run `unset PGPASSWORD` when you have finished the session.
 For Rust applications using Diesel, establish a connection to the embedded
 cluster and run migrations programmatically.
 
+<!-- tested-example: root-playbook-diesel -->
 ```rust
 use diesel::prelude::*;
 use diesel_migrations::{MigrationHarness, Migrations};
@@ -212,6 +219,7 @@ diesel::insert_into(users::table)
 For projects using `sqlx`, the embedded cluster works identically to any
 PostgreSQL instance.
 
+<!-- tested-example: root-playbook-sqlx -->
 ```rust
 use sqlx::PgPool;
 
@@ -235,6 +243,7 @@ sqlx::query("INSERT INTO products (name, price) VALUES ($1, $2)")
 For repeatable test fixtures, prepare SQL files and load them after cluster
 initialization.
 
+<!-- tested-example: root-playbook-fixtures -->
 ```bash
 # Create fixture directory structure
 mkdir -p fixtures/data
@@ -269,6 +278,7 @@ intact for subsequent restarts.
 If an example process was killed, stop the server it left behind as the sandbox
 user, then reuse or remove the directories:
 
+<!-- tested-example: root-playbook-stop -->
 ```bash
 sudo -u nobody "$PG_RUNTIME_DIR/bin/pg_ctl" -D "$PG_DATA_DIR" stop -m fast
 ```
@@ -277,6 +287,7 @@ sudo -u nobody "$PG_RUNTIME_DIR/bin/pg_ctl" -D "$PG_DATA_DIR" stop -m fast
 
 Remove all prepared directories when a fresh environment is required.
 
+<!-- tested-example: root-playbook-manual-cleanup -->
 ```bash
 export PG_RUNTIME_DIR="/var/tmp/pg-embedded-testing/install"
 export PG_DATA_DIR="/var/tmp/pg-embedded-testing/data"
@@ -295,6 +306,7 @@ cleanup mode. The default `CleanupMode::DataOnly` removes the data directory
 and keeps the installation directory; `CleanupMode::Full` removes both; the
 playbook example selects `CleanupMode::None` to keep both.
 
+<!-- tested-example: root-playbook-raii-cleanup -->
 ```rust
 use pg_embedded_setup_unpriv::{CleanupMode, TestCluster};
 
@@ -322,6 +334,7 @@ multiple times safely. The first run creates the directories and initializes
 the cluster; later runs verify the setup, reuse the existing cluster, and skip
 redundant work.
 
+<!-- tested-example: root-playbook-rerun-setup -->
 ```bash
 # First setup - creates directories and initializes the cluster.
 cargo run --release --bin pg_embedded_setup_unpriv
@@ -351,6 +364,7 @@ start, including when another process already holds the port.
 If permission errors occur, verify the sandbox user has correct ownership of
 the prepared directories.
 
+<!-- tested-example: root-playbook-permissions -->
 ```bash
 export PG_RUNTIME_DIR="/var/tmp/pg-embedded-testing/install"
 export PG_DATA_DIR="/var/tmp/pg-embedded-testing/data"
@@ -370,12 +384,13 @@ cargo run --release --bin pg_embedded_setup_unpriv
 If the configured port is already in use, either stop the conflicting process
 or configure a different port.
 
+<!-- tested-example: root-playbook-port -->
 ```bash
 # Find process using the port (assuming default 5432)
 sudo lsof -i :5432
 
-# Option 1: stop the conflicting process
-sudo kill <PID>
+# Option 1: stop the conflicting process found above
+sudo kill "$(lsof -t -i :5432)"
 
 # Option 2: use a different port and start the example
 export PG_PORT="5433"
@@ -387,6 +402,7 @@ cargo run --release --example root_playbook_cluster
 If the helper cannot locate the `pg_worker` binary, ensure the build completed
 successfully and point the elevated shell at the worker's absolute path.
 
+<!-- tested-example: root-playbook-worker -->
 ```bash
 # Verify the worker binary exists
 cargo build --release --bin pg_worker
@@ -400,6 +416,7 @@ export PG_EMBEDDED_WORKER="$PWD/target/release/pg_worker"
 
 If the data directory becomes corrupted, remove it and re-run setup.
 
+<!-- tested-example: root-playbook-corruption -->
 ```bash
 export PG_DATA_DIR="/var/tmp/pg-embedded-testing/data"
 

@@ -1,18 +1,24 @@
 //! Regression coverage for the root playbook password guards.
 //!
-//! `docs/testing-playbook-root.md` asks the reader to supply a strong, unique
-//! password without echoing it, refuses an unset or empty value, and never
-//! embeds a known password in a copy-pastable recipe. These tests extract the
-//! documented fences and run them with stub commands, so a later edit cannot
-//! silently drop a guard, accept an empty password, run the helper anyway, or
-//! print the secret in an ordinary or traced shell.
+//! `docs/testing-playbook-root.md` marks every fenced example with a stable
+//! identifier and asks the reader to supply a strong, unique password without
+//! echoing it. These tests load the shipped fences through that marker
+//! protocol, validate that every fence is marked, unique, terminated, and
+//! parses as Bash, and run the password fences with stub commands. A later
+//! edit cannot silently drop a guard, accept an empty password, run the helper
+//! anyway, or print the secret in an ordinary, traced, or interactive shell.
 //!
 //! The fences are Bash, so the tests run only on Unix hosts.
 
 #![cfg(unix)]
 
+use std::process::Command;
+
 #[path = "support/root_playbook.rs"]
 mod playbook;
+#[cfg(target_os = "linux")]
+#[path = "support/root_playbook_pty.rs"]
+mod playbook_pty;
 
 use playbook::{
     Context,
@@ -23,25 +29,54 @@ use playbook::{
     Stubs,
     TRICKY_SECRET,
     assert_hides,
+    documented_examples,
     guarded_command,
-    psql_fence,
+    psql_example,
     run,
     run_command,
-    setup_fences,
+    setup_examples,
     streams,
 };
 #[cfg(target_os = "linux")]
-use playbook::{EXAMPLE_MARKER, Script, run_in_pty};
+use playbook::{FULL_BOOTSTRAP, Script, example};
+#[cfg(target_os = "linux")]
+use playbook_pty::run_in_pty;
+
+/// Proves every fence is marked, unique, terminated, and parses as Bash.
+#[test]
+fn every_documented_fence_is_marked_and_parses() {
+    let examples = documented_examples();
+    assert!(
+        examples.len() >= 3,
+        "expected the playbook's marked examples, found {}",
+        examples.len(),
+    );
+    for documented in &examples {
+        if documented.language() != "bash" {
+            continue;
+        }
+        let output = Command::new("bash")
+            .args(["-n", "-c", documented.script().text()])
+            .output()
+            .expect("run bash -n");
+        assert!(
+            output.status.success(),
+            "{} does not parse:\n{}",
+            documented.id(),
+            String::from_utf8_lossy(&output.stderr),
+        );
+    }
+}
 
 /// Proves an unset or empty password aborts each setup fence.
 #[rstest::rstest]
 #[case::unset(None)]
 #[case::empty(Some(""))]
 fn missing_or_empty_password_aborts_each_setup_fence(#[case] password: Option<&str>) {
-    for fence in setup_fences() {
+    for documented in setup_examples() {
         let stubs = Stubs::new(&["cargo"]);
         let stdin = password.map(|text| format!("{text}\n"));
-        let output = run(fence, stdin.as_deref(), &stubs);
+        let output = run(documented.script(), stdin.as_deref(), &stubs);
         let (_, stderr) = streams(&output);
 
         assert!(
@@ -62,10 +97,10 @@ fn missing_or_empty_password_aborts_each_setup_fence(#[case] password: Option<&s
 /// Proves a supplied password reaches each setup command unchanged.
 #[test]
 fn a_supplied_password_reaches_each_setup_command_unchanged() {
-    for fence in setup_fences() {
+    for documented in setup_examples() {
         let stubs = Stubs::new(&["cargo"]);
-        let input = format!("{}\n", SECRET.value());
-        let output = run(fence, Some(&input), &stubs);
+        let stdin = format!("{}\n", SECRET.value());
+        let output = run(documented.script(), Some(&stdin), &stubs);
         let (_, stderr) = streams(&output);
 
         assert!(
@@ -80,7 +115,7 @@ fn a_supplied_password_reaches_each_setup_command_unchanged() {
         );
         let calls = stubs.calls().expect("the guarded command ran");
         assert!(
-            calls.contains(guarded_command(fence)),
+            calls.contains(guarded_command(documented.script())),
             "the fence ran the wrong command:\n{calls}",
         );
     }
@@ -89,10 +124,10 @@ fn a_supplied_password_reaches_each_setup_command_unchanged() {
 /// Proves surrounding whitespace and backslashes survive the documented read.
 #[test]
 fn whitespace_and_backslashes_survive_the_documented_read() {
-    for fence in setup_fences() {
+    for documented in setup_examples() {
         let stubs = Stubs::new(&["cargo"]);
-        let input = format!("{}\n", TRICKY_SECRET.value());
-        let output = run(fence, Some(&input), &stubs);
+        let stdin = format!("{}\n", TRICKY_SECRET.value());
+        let output = run(documented.script(), Some(&stdin), &stubs);
         let (_, stderr) = streams(&output);
 
         assert!(
@@ -115,10 +150,10 @@ fn whitespace_and_backslashes_survive_the_documented_read() {
 /// reordered `set +x` fail here rather than on a reader's terminal.
 #[test]
 fn shell_tracing_cannot_print_the_password() {
-    for fence in setup_fences() {
+    for documented in setup_examples() {
         let stubs = Stubs::new(&["cargo"]);
-        let input = format!("{}\n", SECRET.value());
-        let output = run_command(stubs.traced_command(fence), Some(&input));
+        let stdin = format!("{}\n", SECRET.value());
+        let output = run_command(stubs.traced_command(documented.script()), Some(&stdin));
         let (_, stderr) = streams(&output);
 
         assert!(
@@ -134,8 +169,9 @@ fn shell_tracing_cannot_print_the_password() {
 #[test]
 fn missing_or_empty_psql_password_aborts() {
     for (case, input) in [("unset", None), ("empty", Some("\n"))] {
+        let documented = psql_example();
         let stubs = Stubs::new(&["psql"]);
-        let output = run(psql_fence(), input, &stubs);
+        let output = run(documented.script(), input, &stubs);
         let (_, stderr) = streams(&output);
 
         assert!(!output.status.success(), "{case}: the guard succeeded");
@@ -150,9 +186,10 @@ fn missing_or_empty_psql_password_aborts() {
 /// Proves the `psql` fence hands every command the entered password.
 #[test]
 fn a_supplied_psql_password_reaches_every_command() {
+    let documented = psql_example();
     let stubs = Stubs::new(&["psql"]);
-    let input = format!("{}\n", SECRET.value());
-    let output = run(psql_fence(), Some(&input), &stubs);
+    let stdin = format!("{}\n", SECRET.value());
+    let output = run(documented.script(), Some(&stdin), &stubs);
     let (_, stderr) = streams(&output);
 
     assert!(
@@ -210,12 +247,9 @@ fn the_playbook_embeds_no_known_password() {
 #[cfg(target_os = "linux")]
 #[test]
 fn an_interactive_paste_is_not_echoed() {
-    let fence = setup_fences()
-        .into_iter()
-        .find(|fence| fence.text().contains(EXAMPLE_MARKER))
-        .expect("the full-bootstrap fence");
+    let documented = example(FULL_BOOTSTRAP);
     let stubs = Stubs::new(&["cargo"]);
-    let script = format!("printf 'READY\\n'\n{}", fence.text());
+    let script = format!("printf 'READY\\n'\n{}", documented.script().text());
     let output = run_in_pty(Script(&script), SECRET, &stubs);
     let (_, stderr) = streams(&output);
 
@@ -229,4 +263,29 @@ fn an_interactive_paste_is_not_echoed() {
         Some(SECRET.value()),
         "the typed password did not reach the command",
     );
+}
+
+/// Proves the echo wait detects a read that never disables terminal echo.
+///
+/// Without this control, the interactive test could pass while the harness
+/// silently stopped checking the documented `-s`.
+#[cfg(target_os = "linux")]
+#[test]
+#[should_panic(expected = "never disabled terminal echo")]
+fn a_read_without_silent_mode_is_detected() {
+    let documented = example(FULL_BOOTSTRAP);
+    let silent = "IFS= read -rs PG_PASSWORD";
+    let replaced = documented
+        .script()
+        .text()
+        .replace(silent, "IFS= read -r PG_PASSWORD");
+    assert_ne!(
+        replaced,
+        documented.script().text(),
+        "the full-bootstrap fence must use a silent read",
+    );
+    let stubs = Stubs::new(&["cargo"]);
+    let script = format!("printf 'READY\\n'\n{replaced}");
+    let output = run_in_pty(Script(&script), SECRET, &stubs);
+    panic!("the non-silent read was not detected: {}", output.status);
 }
