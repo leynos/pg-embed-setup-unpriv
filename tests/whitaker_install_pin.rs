@@ -23,6 +23,8 @@
 //! and an older installer leaves standalone lint libraries beside the suite,
 //! which makes rustc reject the duplicate lint registration.
 
+use proptest::prelude::*;
+
 const CI_WORKFLOW: &str = include_str!("../.github/workflows/ci.yml");
 const STEP_NAME: &str = "- name: Install Whitaker Dylint suite";
 const INSTALL_WHITAKER_ACTION: &str = "leynos/shared-actions/.github/actions/install-whitaker@";
@@ -237,6 +239,18 @@ fn the_install_step_requests_an_explicit_installer_version() {
         .expect("the installer version must use the configured value");
 }
 
+/// Returns whether a version string meets this repository's installer floor.
+///
+/// Each component must parse as a `u32`; a missing component is below the
+/// three-component floor, and a non-numeric one is refused.
+fn meets_installer_floor(version: &str) -> bool {
+    version
+        .split('.')
+        .map(str::parse::<u32>)
+        .collect::<Result<Vec<_>, _>>()
+        .is_ok_and(|parts| parts.as_slice() >= MINIMUM_INSTALLER_VERSION.as_slice())
+}
+
 /// The workflow's installer version is concrete and at least the 0.2.12
 /// release whose staging prunes unrequested libraries. Parsing each component
 /// directly rejects an empty or non-numeric version, so the table below also
@@ -267,20 +281,37 @@ fn the_workflow_installer_version_meets_the_pruning_floor() {
         ("0.2.11", false),
         ("0.2.12", true),
         ("0.3.0", true),
+        ("0.10.0", true),
         ("1.0.0", true),
         ("0.2", false),
         ("0.2.x", false),
         ("", false),
     ];
     for (candidate, accepted) in cases {
-        let is_accepted = candidate
-            .split('.')
-            .map(str::parse::<u32>)
-            .collect::<Result<Vec<_>, _>>()
-            .is_ok_and(|parts| parts.as_slice() >= MINIMUM_INSTALLER_VERSION.as_slice());
         assert_eq!(
-            is_accepted, accepted,
+            meets_installer_floor(candidate),
+            accepted,
             "version {candidate:?} acceptance should be {accepted}",
+        );
+    }
+}
+
+// The floor compares each component numerically, so a generated triple is
+// accepted exactly when it is at least `(0, 2, 12)`. The ranges include
+// multi-digit components, where string ordering and numeric ordering differ.
+proptest! {
+    #[test]
+    fn every_generated_version_meets_the_floor_exactly_when_its_triple_does(
+        major in 0u32..=20,
+        minor in 0u32..=20,
+        patch in 0u32..=20,
+    ) {
+        let version = format!("{major}.{minor}.{patch}");
+        prop_assert_eq!(
+            meets_installer_floor(&version),
+            (major, minor, patch) >= (0, 2, 12),
+            "version {:?}",
+            version,
         );
     }
 }
