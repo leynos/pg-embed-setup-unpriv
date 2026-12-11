@@ -35,7 +35,7 @@ executions automatically delegate setup to the worker subprocess. The example
 keeps the server running until you press Enter, then stops it and leaves both
 directories in place.
 
-The example prints the host, port and superuser name, but never the password.
+The example prints the host, port, and superuser name, but never the password.
 
 Read a strong, unique password from your password manager or generator without
 echoing it, then export the configuration and start the example:
@@ -145,17 +145,18 @@ Connect to the running cluster from a second terminal and execute SQL scripts
 or commands. Keep the example running in the first terminal: stopping it stops
 the server.
 
-Use the host, port and superuser name that the example printed. Enter the
+Use the host, port, and superuser name that the example printed. Enter the
 cluster's actual password at the hidden prompt; the recipe never places a known
 password in your shell history.
 
 ```bash
-# In a second terminal, substitute the values the example printed. The
-# cluster chooses an ephemeral port unless PG_PORT is set, so copy that port
-# from the example's output.
-export PGHOST="localhost"
-export PGPORT="5432"
-export PGUSER="postgres"
+# In a second terminal, replace each placeholder with the value the example
+# printed. The cluster chooses an ephemeral port unless PG_PORT is set, so a
+# placeholder that is left unchanged makes psql fail rather than connect to a
+# stale default.
+export PGHOST="<host printed by the example>"
+export PGPORT="<port printed by the example>"
+export PGUSER="<user printed by the example>"
 
 # Keep the password out of shell traces and the terminal.
 set +x

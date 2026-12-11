@@ -38,7 +38,12 @@ fn main() -> color_eyre::eyre::Result<()> {
     }
 
     let mut line = String::new();
-    io::stdin().read_line(&mut line)?;
+    let read = io::stdin().read_line(&mut line)?;
+    if read == 0 {
+        return Err(color_eyre::eyre::eyre!(
+            "stdin closed before Enter was pressed; stopping the cluster"
+        ));
+    }
 
     drop(cluster);
     Ok(())

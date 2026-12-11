@@ -173,22 +173,37 @@ fn a_supplied_psql_password_reaches_every_command() {
     );
 }
 
-/// Proves the playbook assigns no known password to either variable.
+/// Returns whether `token` assigns a concrete value to a password variable.
+///
+/// A leading `$` marks a variable expansion, which the documented recipes
+/// allow; a quoted expansion is still an expansion. Empty values are rejected
+/// by the documented guards rather than here.
+fn assigns_literal_password(token: &str) -> bool {
+    ["PG_PASSWORD=", "PGPASSWORD="].into_iter().any(|prefix| {
+        token.strip_prefix(prefix).is_some_and(|value| {
+            let unquoted = value.trim_start_matches(['"', '\'']);
+            !unquoted.is_empty() && !unquoted.starts_with('$')
+        })
+    })
+}
+
+/// Proves the playbook assigns no literal password to either variable.
 #[test]
 fn the_playbook_embeds_no_known_password() {
+    let literal_assignments: Vec<&str> = PLAYBOOK
+        .lines()
+        .filter(|line| line.split_whitespace().any(assigns_literal_password))
+        .collect();
+
+    assert!(
+        literal_assignments.is_empty(),
+        "the playbook assigns a literal password:\n{}",
+        literal_assignments.join("\n"),
+    );
     assert!(
         !PLAYBOOK.contains("postgres_pass"),
         "the known password literal is still present",
     );
-    for variable in ["PG_PASSWORD", "PGPASSWORD"] {
-        for quote in ['"', '\''] {
-            let assignment = format!("{variable}={quote}");
-            assert!(
-                !PLAYBOOK.contains(&assignment),
-                "the playbook assigns a literal to {variable}",
-            );
-        }
-    }
 }
 
 /// Proves an interactive paste reaches the command without being echoed.
