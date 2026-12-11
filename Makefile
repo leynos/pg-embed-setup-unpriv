@@ -256,19 +256,18 @@ WHITAKER_CLEAN_ENV = env -u CARGO_ENCODED_RUSTFLAGS \
 	-u CARGO_TARGET_X86_64_APPLE_DARWIN_RUSTFLAGS -u CFLAGS -u LDFLAGS \
 	RUSTFLAGS=
 
-# --lib whitaker_suite: the rolling release now stages a standalone
-# `string_continuation_style` library beside the aggregate suite that already
-# registers that lint, and installer 0.2.11 could not prune it.
-# `--all` would load both and rustc aborts with "duplicate specification of
-# lint" before any source compiles (leynos/whitaker#565). Suite-only selection
-# covers the same lints; installer 0.2.12 (now pinned) prunes by staged file
-# name, so `--all` can be restored in a follow-up once it is shown to work.
+# --all: installer 0.2.12 prunes staged libraries by file name, so every
+# library that the installation did not request is removed and the staging
+# directory holds only the aggregate suite. An earlier installer leaves
+# standalone lint libraries beside the suite, and `--all` then aborts rustc
+# with "duplicate specification of lint" before any consumer source compiles.
+# Keep WHITAKER_INSTALLER_VERSION at 0.2.12 or later.
 # --fail-on-no-libraries keeps a missing suite from passing as a clean lint.
 #
 # --ignore-rust-version: the Whitaker Dylint driver toolchain predates the
 # rust-version of some dependencies; the repo toolchain still enforces MSRV.
 lint-whitaker: ## Run the Whitaker Dylint suite with clean driver inputs and warnings denied
-	$(WHITAKER_CLEAN_ENV) DYLINT_RUSTFLAGS="-D warnings" $(WHITAKER) --lib whitaker_suite --fail-on-no-libraries -- --all-targets --all-features --ignore-rust-version
+	$(WHITAKER_CLEAN_ENV) DYLINT_RUSTFLAGS="-D warnings" $(WHITAKER) --all --fail-on-no-libraries -- --all-targets --all-features --ignore-rust-version
 
 typecheck: ## Typecheck the workspace
 	RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(STANDARD_RUSTFLAGS)" $(CARGO) check --workspace --all-targets --all-features $(BUILD_JOBS)

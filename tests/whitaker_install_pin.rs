@@ -17,14 +17,22 @@
 //! Assertions about the action are made against the extracted install step, not
 //! against the whole file, so an unrelated step or a comment cannot satisfy
 //! them while the real step drifts.
+//!
+//! The installer version must be at least 0.2.12, the first release whose
+//! staging prunes unrequested libraries. `make lint-whitaker` passes `--all`,
+//! and an older installer leaves standalone lint libraries beside the suite,
+//! which makes rustc reject the duplicate lint registration.
 
 const CI_WORKFLOW: &str = include_str!("../.github/workflows/ci.yml");
 const STEP_NAME: &str = "- name: Install Whitaker Dylint suite";
 const INSTALL_WHITAKER_ACTION: &str = "leynos/shared-actions/.github/actions/install-whitaker@";
 const INSTALLER_VERSION_INPUT: &str = "installer-version: ${{ env.WHITAKER_INSTALLER_VERSION }}";
 const SHA_LENGTH: usize = 40;
-/// The oldest installer the shared action accepts; it refuses anything lower.
-const MINIMUM_INSTALLER_VERSION: [u32; 3] = [0, 2, 9];
+/// This repository's floor: 0.2.12 is the first release whose staging
+/// prunes unrequested libraries, which `--all` relies on. The shared
+/// action itself accepts 0.2.9 and later, but that floor does not carry
+/// this contract.
+const MINIMUM_INSTALLER_VERSION: [u32; 3] = [0, 2, 12];
 
 /// Return the number of leading spaces on `line`.
 fn indent_of(line: &str) -> usize { line.len() - line.trim_start().len() }
@@ -229,8 +237,12 @@ fn the_install_step_requests_an_explicit_installer_version() {
         .expect("the installer version must use the configured value");
 }
 
+/// The workflow's installer version is concrete and at least the 0.2.12
+/// release whose staging prunes unrequested libraries. Parsing each component
+/// directly rejects an empty or non-numeric version, so the table below also
+/// covers the floor's edges.
 #[test]
-fn the_workflow_defines_a_concrete_installer_version() {
+fn the_workflow_installer_version_meets_the_pruning_floor() {
     let Some(rest) = CI_WORKFLOW
         .split_once("WHITAKER_INSTALLER_VERSION: '")
         .map(|(_, rest)| rest)
@@ -241,24 +253,36 @@ fn the_workflow_defines_a_concrete_installer_version() {
         panic!("WHITAKER_INSTALLER_VERSION is not a quoted literal");
     };
 
+    let workflow_parts = version
+        .split('.')
+        .map(str::parse::<u32>)
+        .collect::<Result<Vec<_>, _>>()
+        .expect("WHITAKER_INSTALLER_VERSION must be a concrete version");
     assert!(
-        !version.is_empty()
-            && version
-                .split('.')
-                .all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_digit())),
-        "WHITAKER_INSTALLER_VERSION must be a concrete version, found {version:?}",
+        workflow_parts.as_slice() >= MINIMUM_INSTALLER_VERSION.as_slice(),
+        "WHITAKER_INSTALLER_VERSION {version:?} is below the 0.2.12 floor required by --all",
     );
 
-    // Every component must parse; a dropped or overflowing one would otherwise
-    // shift the comparison and let a bad version pass the floor.
-    let parsed: Result<Vec<u32>, _> = version.split('.').map(str::parse::<u32>).collect();
-    let Ok(parts) = parsed else {
-        panic!("WHITAKER_INSTALLER_VERSION has a component that is not a u32: {version:?}");
-    };
-    assert!(
-        parts.as_slice() >= MINIMUM_INSTALLER_VERSION.as_slice(),
-        "WHITAKER_INSTALLER_VERSION {version:?} is below the action's 0.2.9 floor",
-    );
+    let cases = [
+        ("0.2.11", false),
+        ("0.2.12", true),
+        ("0.3.0", true),
+        ("1.0.0", true),
+        ("0.2", false),
+        ("0.2.x", false),
+        ("", false),
+    ];
+    for (candidate, accepted) in cases {
+        let is_accepted = candidate
+            .split('.')
+            .map(str::parse::<u32>)
+            .collect::<Result<Vec<_>, _>>()
+            .is_ok_and(|parts| parts.as_slice() >= MINIMUM_INSTALLER_VERSION.as_slice());
+        assert_eq!(
+            is_accepted, accepted,
+            "version {candidate:?} acceptance should be {accepted}",
+        );
+    }
 }
 
 #[test]
