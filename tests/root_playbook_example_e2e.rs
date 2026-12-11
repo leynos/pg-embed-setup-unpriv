@@ -235,22 +235,40 @@ fn authenticate(metadata: &Metadata) -> Result<()> {
     Ok(())
 }
 
-/// Returns the example binary built beside the running test binary.
+/// Returns the example binary, building it when nextest did not.
 ///
-/// Cargo's target layout is not fixed: a test may run from `target/debug/deps`
-/// or from a nested build-script directory. Walk the ancestors until an
-/// `examples` directory holds the built example.
+/// `cargo nextest run --all-targets` runs tests but does not build examples, so
+/// a test run alone leaves no example binary. Cargo's target layout is also not
+/// fixed: a test may run from `target/debug/deps` or from a nested
+/// build-script directory. Build the example when needed, then walk the
+/// ancestors until an `examples` directory holds it.
 fn example_binary() -> PathBuf {
-    let executable = std::env::current_exe().expect("current test executable");
-    for ancestor in executable.ancestors() {
-        let candidate = ancestor.join("examples").join("root_playbook_cluster");
-        if candidate.is_file() {
-            return candidate;
-        }
+    if let Some(binary) = find_example_binary() {
+        return binary;
     }
-    panic!(
-        "the example must be built with --all-targets; no examples/root_playbook_cluster beside {}",
-        executable.display(),
+    build_example();
+    find_example_binary().expect("the example binary after cargo build --example")
+}
+
+/// Finds the example binary in an ancestor's `examples` directory.
+fn find_example_binary() -> Option<PathBuf> {
+    let executable = std::env::current_exe().expect("current test executable");
+    executable.ancestors().find_map(|ancestor| {
+        let candidate = ancestor.join("examples").join("root_playbook_cluster");
+        candidate.is_file().then_some(candidate)
+    })
+}
+
+/// Builds the example into the workspace target directory.
+fn build_example() {
+    let status = Command::new(env!("CARGO"))
+        .args(["build", "--example", "root_playbook_cluster"])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .status()
+        .expect("run cargo build --example root_playbook_cluster");
+    assert!(
+        status.success(),
+        "cargo build --example root_playbook_cluster failed ({status:?})"
     );
 }
 
