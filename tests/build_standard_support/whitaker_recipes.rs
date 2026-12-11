@@ -54,7 +54,10 @@ pub fn broken_selection_recipes() -> [(&'static str, String); 8] {
         (
             "flags in a quoted assignment",
             WHITAKER_OK
-                .replace("RUSTFLAGS= ", "RUSTFLAGS=\"--all --fail-on-no-libraries\" ")
+                .replace(
+                    "RUSTFLAGS= ",
+                    "RUSTFLAGS= WHITAKER_FLAGS=\"--all --fail-on-no-libraries\" ",
+                )
                 .replace("whitaker --all --fail-on-no-libraries", "whitaker"),
         ),
     ]
