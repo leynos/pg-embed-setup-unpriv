@@ -31,6 +31,7 @@ use playbook::{
     assert_hides,
     documented_examples,
     guarded_command,
+    parse_examples,
     psql_example,
     run,
     run_command,
@@ -66,6 +67,31 @@ fn every_documented_fence_is_marked_and_parses() {
             String::from_utf8_lossy(&output.stderr),
         );
     }
+}
+
+/// Proves tilde fences are recognised and carry their identifiers.
+#[test]
+fn tilde_fences_are_parsed() {
+    const DOC: &str = concat!(
+        "<!-- tested-example: synthetic -->\n",
+        "~~~bash\n",
+        "printf 'ok\\n'\n",
+        "~~~\n",
+    );
+    let examples = parse_examples(DOC);
+    assert_eq!(examples.len(), 1);
+    let documented = examples.first().expect("one parsed example");
+    assert_eq!(documented.id(), "synthetic");
+    assert_eq!(documented.language(), "bash");
+    assert_eq!(documented.script().text(), "printf 'ok\\n'\n");
+}
+
+/// Proves an unmarked tilde fence is rejected.
+#[test]
+#[should_panic(expected = "unmarked fence")]
+fn unmarked_tilde_fence_is_rejected() {
+    const DOC: &str = "~~~bash\nprintf 'ok\\n'\n~~~\n";
+    parse_examples(DOC);
 }
 
 /// Proves an unset or empty password aborts each setup fence.

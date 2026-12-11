@@ -41,6 +41,8 @@ pub(crate) const TRICKY_SECRET: Secret<'static> = Secret("  spaced secret \\ wit
 const MARKER_PREFIX: &str = "<!-- tested-example: ";
 /// The suffix of a fence's tested-example marker.
 const MARKER_SUFFIX: &str = " -->";
+/// The fence delimiters GitHub-flavoured Markdown supports.
+const FENCE_DELIMITERS: [&str; 2] = ["```", "~~~"];
 
 /// A password used by the guard tests.
 #[derive(Clone, Copy)]
@@ -105,14 +107,24 @@ fn marker_id(line: &'static str) -> Option<&'static str> {
     Some(id)
 }
 
-/// Reads a fence body up to its closing fence.
-fn fence_body<'a>(lines: &mut impl Iterator<Item = &'a str>, id: &str) -> String {
+/// Returns the delimiter and language when `line` opens a fenced block.
+fn fence_opening(line: &str) -> Option<(&'static str, &str)> {
+    let candidate = line.trim();
+    FENCE_DELIMITERS.into_iter().find_map(|delimiter| {
+        candidate
+            .strip_prefix(delimiter)
+            .map(|language| (delimiter, language))
+    })
+}
+
+/// Reads a fence body up to its matching closing delimiter.
+fn fence_body<'a>(lines: &mut impl Iterator<Item = &'a str>, id: &str, delimiter: &str) -> String {
     let mut body = String::new();
     loop {
         let Some(line) = lines.next() else {
             panic!("unterminated fence: {id}");
         };
-        if line.trim() == "```" {
+        if line.trim() == delimiter {
             return body;
         }
         body.push_str(line);
@@ -120,14 +132,14 @@ fn fence_body<'a>(lines: &mut impl Iterator<Item = &'a str>, id: &str) -> String
     }
 }
 
-/// Loads every marked fence from the published playbook.
+/// Parses every marked fence from `text`.
 ///
 /// Panics on an unmarked fence, an unterminated fence, a malformed or
 /// duplicate identifier, or a marker that is not immediately followed by its
-/// fence.
-pub(crate) fn documented_examples() -> Vec<Example> {
+/// fence. Both backtick and tilde fences are recognised.
+pub(crate) fn parse_examples(text: &'static str) -> Vec<Example> {
     let mut examples: Vec<Example> = Vec::new();
-    let mut lines = PLAYBOOK.lines();
+    let mut lines = text.lines();
     let mut pending: Option<&'static str> = None;
     while let Some(line) = lines.next() {
         if let Some(id) = marker_id(line) {
@@ -139,7 +151,7 @@ pub(crate) fn documented_examples() -> Vec<Example> {
             pending = Some(id);
             continue;
         }
-        if let Some(language) = line.trim().strip_prefix("```") {
+        if let Some((delimiter, language)) = fence_opening(line) {
             assert!(
                 !language.is_empty(),
                 "unexpected closing fence before an opening fence",
@@ -151,7 +163,7 @@ pub(crate) fn documented_examples() -> Vec<Example> {
                 !examples.iter().any(|documented| documented.id == id),
                 "duplicate tested-example identifier: {id}",
             );
-            let script = fence_body(&mut lines, id);
+            let script = fence_body(&mut lines, id, delimiter);
             examples.push(Example {
                 id,
                 language,
@@ -170,6 +182,9 @@ pub(crate) fn documented_examples() -> Vec<Example> {
     );
     examples
 }
+
+/// Loads every marked fence from the published playbook.
+pub(crate) fn documented_examples() -> Vec<Example> { parse_examples(PLAYBOOK) }
 
 /// Returns the fence with `id`.
 pub(crate) fn example(id: &str) -> Example {

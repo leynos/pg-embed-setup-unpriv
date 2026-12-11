@@ -373,7 +373,7 @@ export PG_DATA_DIR="/var/tmp/pg-embedded-testing/data"
 ls -ld "$PG_RUNTIME_DIR" "$PG_DATA_DIR"
 
 # Re-apply ownership if needed
-chown -R nobody:nobody "$PG_RUNTIME_DIR" "$PG_DATA_DIR"
+chown -R "nobody:$(id -gn nobody)" "$PG_RUNTIME_DIR" "$PG_DATA_DIR"
 
 # Re-run setup to verify
 cargo run --release --bin pg_embedded_setup_unpriv
