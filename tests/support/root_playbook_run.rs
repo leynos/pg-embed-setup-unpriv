@@ -48,11 +48,15 @@ impl Stubs {
     /// Builds a traced Bash command for `script`.
     ///
     /// `PS4` expands both password variables, so a fence that leaves tracing
-    /// enabled after the read prints the secret into the trace.
+    /// enabled after the read prints the secret into the trace. The assignment
+    /// runs inside the shell because Bash does not inherit `PS4` from the
+    /// environment when it runs as root.
     pub(crate) fn traced_command(&self, script: Script<'_>) -> Command {
-        let mut command = self.command_with(&["-x"], script);
-        command.env("PS4", "+ ${PG_PASSWORD-} ${PGPASSWORD-} ");
-        command
+        let traced = format!(
+            "PS4='+ ${{PG_PASSWORD-}} ${{PGPASSWORD-}} '\n{}",
+            script.text(),
+        );
+        self.command_with(&["-x"], Script(&traced))
     }
 
     /// Builds the stub-first `PATH` for a child process.
@@ -173,26 +177,38 @@ pub(crate) fn assert_captured(stubs: &Stubs, secret: Secret<'_>, context: Contex
 
 #[cfg(test)]
 mod tests {
-    //! Trace-safety regression for the documented fences.
+    //! Trace-safety regressions for the documented fences.
 
     use super::{Stubs, assert_hides, run_command};
-    use crate::playbook::{Context, SECRET, Script, setup_examples};
+    use crate::playbook::{Context, GuardedExample, SECRET, Script, psql_example, setup_examples};
 
-    /// A traced command that expands the secret is detected and redacted.
+    /// Runs a documented handoff with tracing left on and expects a leak.
+    fn assert_unsilenced_handoff_is_detected(guarded: &GuardedExample) {
+        let password = guarded.password().text();
+        let unsilenced = password.replace("set +x", "set -x");
+        assert_ne!(unsilenced, password, "the fence must disable tracing");
+        let script = format!("{unsilenced}\n{}", guarded.command().text());
+        let stubs = Stubs::new(&["cargo", "psql"]);
+        let stdin = format!("{}\n", SECRET.value());
+        let output = run_command(stubs.traced_command(Script(&script)), Some(&stdin));
+        assert_hides(&output, SECRET, Context("the traced handoff"));
+    }
+
+    /// Removing `set +x` from the setup handoff is detected under any user.
     #[test]
     #[should_panic(expected = "the password was printed")]
-    fn traced_password_use_is_detected() {
+    fn removed_set_plus_x_from_setup_is_detected() {
         let guarded = setup_examples()
             .into_iter()
             .next()
             .expect("the full-bootstrap pair");
-        let password = guarded.password().text();
-        let unsilenced = password.replace("set +x", "set -x");
-        assert_ne!(unsilenced, password, "the fence must disable tracing");
-        let script = format!("{unsilenced}\n: \"$PG_PASSWORD\"");
-        let stubs = Stubs::new(&[]);
-        let stdin = format!("{}\n", SECRET.value());
-        let output = run_command(stubs.traced_command(Script(&script)), Some(&stdin));
-        assert_hides(&output, SECRET, Context("the traced setup fence"));
+        assert_unsilenced_handoff_is_detected(&guarded);
+    }
+
+    /// Removing `set +x` from the psql handoff is detected under any user.
+    #[test]
+    #[should_panic(expected = "the password was printed")]
+    fn removed_set_plus_x_from_psql_is_detected() {
+        assert_unsilenced_handoff_is_detected(&psql_example());
     }
 }
