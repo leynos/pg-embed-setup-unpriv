@@ -302,13 +302,23 @@ user, then reuse or remove the directories:
 
 <!-- tested-example: root-playbook-stop -->
 ```bash
+# Defaults match the recipes above; values already set are kept.
+: "${PG_RUNTIME_DIR:=/var/tmp/pg-embedded-testing/install}"
+: "${PG_DATA_DIR:=/var/tmp/pg-embedded-testing/data}"
+
 # Select the installed pg_ctl; versioned installs nest it under <version>/bin.
 if [ -x "$PG_RUNTIME_DIR/bin/pg_ctl" ]; then
   PG_CTL="$PG_RUNTIME_DIR/bin/pg_ctl"
 else
-  PG_CTL="$(find "$PG_RUNTIME_DIR" -path '*/bin/pg_ctl' -type f | sort -V | tail -n 1)"
+  PG_CTL="$(find "$PG_RUNTIME_DIR" -path '*/bin/pg_ctl' -type f 2>/dev/null | sort -V | tail -n 1)"
 fi
-sudo -u nobody "$PG_CTL" -D "$PG_DATA_DIR" stop -m fast
+
+if [ ! -x "$PG_CTL" ]; then
+  printf '%s\n' "no pg_ctl found under $PG_RUNTIME_DIR" >&2
+  false
+else
+  sudo -u nobody "$PG_CTL" -D "$PG_DATA_DIR" stop -m fast
+fi
 ```
 
 ### Manual cleanup of data directories
