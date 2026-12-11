@@ -10,9 +10,8 @@
 //!
 //! The fences are Bash, so the tests run only on Unix hosts.
 //!
-//! This playbook follows the style guide's privileged-recipe exception: every
-//! fence is marked and parsed, and the password handoffs run with stubs;
-//! root- and PostgreSQL-dependent recipes need a separate privileged harness.
+//! It follows the style guide's privileged-recipe exception: fences are marked
+//! and parsed, and password handoffs run with stubs.
 
 #![cfg(unix)]
 
@@ -87,13 +86,20 @@ fn every_documented_fence_is_marked_and_parses() {
         examples.len(),
     );
     for documented in &examples {
-        if documented.language() != "bash" {
-            continue;
-        }
-        let output = Command::new("bash")
+        let shell = match documented.language() {
+            "bash" => "bash",
+            "sh" => "sh",
+            "zsh" => "zsh",
+            "rust" => continue,
+            language => panic!("unexpected fence language: {language}"),
+        };
+        let output = match Command::new(shell)
             .args(["-n", "-c", documented.script().text()])
             .output()
-            .expect("run bash -n");
+        {
+            Ok(output) => output,
+            Err(err) => panic!("cannot run {shell} -n: {err}"),
+        };
         assert!(
             output.status.success(),
             "{} does not parse:\n{}",
