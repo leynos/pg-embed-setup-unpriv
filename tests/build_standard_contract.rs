@@ -132,8 +132,9 @@ const WHITAKER_CLEARED: [&str; 13] = [
 /// Returns the complaints about the `make -n lint-whitaker` output of one host. The command is the
 /// line whose program the shell executes is Whitaker (after assignments and the `env` wrapper), so
 /// a line that only prints its name does not count; it must clear every inherited setting, assign
-/// no flag, backend or profile in any spelling, pass the warning policy through Dylint's input and
-/// keep the target and feature selections as words, since other Cargo options may follow them.
+/// no flag, backend or profile in any spelling, pass the warning policy through Dylint's input,
+/// select every staged library with `--all`, and keep the target and feature selections as words,
+/// since other Cargo options may follow them.
 fn whitaker_route_problems(recipe: &str, host: &str) -> Problems {
     let Some(whitaker) = recipe.lines().find(|line| {
         shell::executed_program(line).is_some_and(|word| shell::names_program(word, "whitaker"))
@@ -187,8 +188,9 @@ fn assignment_problems(whitaker: &str) -> Problems {
     Problems::new()
 }
 
-/// Returns the complaints about the warning policy and the target and feature selections, which
-/// are read as words because other Cargo options may follow them.
+/// Returns the complaints about the warning policy, the library selection and the target and
+/// feature selections. The selection is read before the `--` Cargo separator, so an option passed
+/// to Cargo cannot satisfy it; the target and feature flags are read as words after it.
 fn selection_problems(whitaker: &str) -> Problems {
     let mut problems = Problems::new();
     if !whitaker.contains("DYLINT_RUSTFLAGS=\"-D warnings") {
@@ -196,10 +198,32 @@ fn selection_problems(whitaker: &str) -> Problems {
             "warnings must reach the check through Dylint's input: {whitaker}"
         ));
     }
+    let words: Vec<&str> = whitaker.split_whitespace().collect();
+    let separator = words
+        .iter()
+        .position(|word| *word == "--")
+        .unwrap_or(words.len());
+    let (selection, _) = words.split_at(separator);
+    if !selection.contains(&"--all") {
+        problems.push(format!(
+            "the selection before `--` must load every staged library with `--all`: {whitaker}"
+        ));
+    }
+    if !selection.contains(&"--fail-on-no-libraries") {
+        problems.push(format!(
+            "the selection before `--` must keep `--fail-on-no-libraries`: {whitaker}"
+        ));
+    }
+    if selection.contains(&"--lib") {
+        problems.push(format!(
+            "the selection before `--` must not name one library with `--lib`; use `--all`: \
+             {whitaker}"
+        ));
+    }
     problems.extend(
         ["--all-targets", "--all-features"]
             .iter()
-            .filter(|option| !whitaker.split_whitespace().any(|word| word == **option))
+            .filter(|option| !words.contains(&**option))
             .map(|option| {
                 format!(
                     "the check must keep {option}, which is how Whitaker reaches every target: \
@@ -260,13 +284,13 @@ const WHITAKER_OK: &str =
      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS -u CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER \
      -u CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS -u CARGO_TARGET_X86_64_APPLE_DARWIN_LINKER -u \
      CARGO_TARGET_X86_64_APPLE_DARWIN_RUSTFLAGS -u CFLAGS -u LDFLAGS RUSTFLAGS= \
-     DYLINT_RUSTFLAGS=\"-D warnings\" whitaker --all -- --all-targets --all-features";
+     DYLINT_RUSTFLAGS=\"-D warnings\" whitaker --all --fail-on-no-libraries -- --all-targets \
+     --all-features";
 
-/// The readers judge canned recipes, so the checks above cannot pass by finding nothing: the
-/// compliant line passes, with and without a trailing Cargo option, and each broken variant is
-/// refused by name.
+/// The readers judge canned recipes, so the checks above cannot pass by finding nothing. The
+/// compliant line passes, with and without a trailing Cargo option.
 #[test]
-fn the_whitaker_and_lint_readers_refuse_each_broken_recipe() -> Result<(), String> {
+fn the_whitaker_reader_accepts_compliant_recipes() -> Result<(), String> {
     none_of(&whitaker_route_problems(WHITAKER_OK, "Linux"))?;
     none_of(&whitaker_route_problems(
         &format!("{WHITAKER_OK} --locked"),
@@ -275,11 +299,32 @@ fn the_whitaker_and_lint_readers_refuse_each_broken_recipe() -> Result<(), Strin
     none_of(&whitaker_route_problems(
         &format!("{WHITAKER_OK} --note \"a #b\""),
         "Linux",
-    ))?;
-    let broken: [(&str, String); 9] = [
+    ))
+}
+
+/// Each broken Whitaker recipe is refused by name, so the reader cannot pass by finding nothing.
+#[test]
+fn the_whitaker_reader_refuses_each_broken_recipe() -> Result<(), String> {
+    let broken: [(&str, String); 13] = [
         (
             "echoed",
             WHITAKER_OK.replace("whitaker --all", "echo whitaker --all"),
+        ),
+        (
+            "named library",
+            WHITAKER_OK.replace("whitaker --all", "whitaker --lib whitaker_suite"),
+        ),
+        (
+            "no library selection",
+            WHITAKER_OK.replace("whitaker --all", "whitaker"),
+        ),
+        (
+            "no missing-library guard",
+            WHITAKER_OK.replace("--fail-on-no-libraries ", ""),
+        ),
+        (
+            "guard after the Cargo separator",
+            WHITAKER_OK.replace(" --fail-on-no-libraries --", " -- --fail-on-no-libraries"),
         ),
         (
             "single quoted",
@@ -322,6 +367,13 @@ fn the_whitaker_and_lint_readers_refuse_each_broken_recipe() -> Result<(), Strin
             return Err(format!("a recipe with {name} passed: {recipe}"));
         }
     }
+    Ok(())
+}
+
+/// The lint reader rejects a recipe that only prints its commands and accepts one that executes
+/// both Cargo Clippy and Whitaker.
+#[test]
+fn the_lint_reader_refuses_printed_recipes() -> Result<(), String> {
     let printed = "echo cargo clippy --all-targets\necho whitaker --all";
     if lint_problems(printed).len() != 2 {
         return Err(format!("a lint recipe that only prints passed: {printed}"));
