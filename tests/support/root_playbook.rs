@@ -220,11 +220,7 @@ impl GuardedExample {
 
     /// Runs the two fences in one shell, as the reader does in sequence.
     pub(crate) fn combined(&self) -> String {
-        format!(
-            "{}\n{}",
-            self.password.script().text(),
-            self.command.script().text(),
-        )
+        format!("{}\n{}", self.password().text(), self.command().text())
     }
 }
 
