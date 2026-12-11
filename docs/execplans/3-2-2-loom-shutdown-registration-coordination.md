@@ -31,10 +31,12 @@ not verify.
   keep their current behaviour.
 - `make test` and the native shutdown, cleanup and subprocess lifecycle tests
   continue to pass.
-- The `make test-loom` CI step keeps its current invocation and ten-minute
-  timeout. The shared bounds in `src/loom_model.rs` stay at three threads, 64
+- The pull-request Loom exploration keeps the shared bounds: three threads, 64
   branches and a preemption bound of three. Scenarios shrink rather than raise
-  those bounds.
+  those bounds. The original text required the pre-rebase `make test-loom` CI
+  step and its ten-minute timeout to remain unchanged; main has since replaced
+  that step with the dedicated `Loom` workflow and profile-based runner, and
+  the rebase adopts it as a recorded exception (see Decision log).
 - The Loom models must run the production coordinator. No independent copy of
   the state machine remains in test code.
 - No new dependency is introduced; `loom` stays optional behind `loom-tests`.
@@ -132,9 +134,11 @@ implementation pull request.
   - The first bounded runs exceeded 64 branches in the three takeover
     scenarios. Consolidating shared harness state behind one `Arc` and making
     the takeover scripts role-agnostic (two threads, one gate) brought every
-    model inside the shared bounds. `make test-loom` passes: 22 Loom tests,
-    including ten shutdown cases across 7 test functions. The registration and
-    takeover cases each share one `#[rstest]` function.
+    model inside the shared bounds. In the lane as it stood at that date,
+    `make test-loom` passed 22 Loom tests, including ten shutdown cases across
+    7 test functions (historical count; the dedicated lane reports 25
+    inventoried models after the rebase below). The registration and takeover
+    cases each share one `#[rstest]` function.
 - [x] (2026-12-05) M3: record mutation evidence, update developer documentation
   and Rustdoc, and run the full validation set.
   - Developer-guide section and Rustdoc for both registration entry points are
@@ -142,10 +146,28 @@ implementation pull request.
   - All five mutations are detected by both the per-model runs and the full
     `make test-loom` lane; the table is recorded below.
   - CodeRabbit CLI reviews cleared to zero findings.
-  - `make all` and `make test-loom` pass locally; hosted CI run 47566080124
-    at head `0ab1a71`
-    passed every job, including `Run Loom model tests (unprivileged)`.
+  - `make all` and `make test-loom` passed locally in the pre-rebase lane;
+    hosted CI run 47566080124 at head `0ab1a71` passed every job, including
+    the then-current `Run Loom model tests (unprivileged)` step (historical).
   - Pull request #470 carries the change and the evidence above.
+- [x] (2026-12-11) Rebased onto main's dedicated Loom lane and revalidated.
+  - Main had replaced the `Run Loom model tests (unprivileged)` CI step with
+    the `Loom` workflow, `scripts/loom_runner.py` and the
+    `.config/loom-models.toml` inventory. The rebase keeps main's runner,
+    inventory format and profile documentation and adds the ten shutdown
+    cases to the inventory.
+  - `make test-loom` passes all 25 inventoried models under the `pr` profile.
+  - Hosted `Loom` run
+    [48789964022](https://github.com/leynos/pg-embed-setup-unpriv/actions/runs/48789964022)
+    passed 25 models at merge commit `e7ca69f` (base `d159513`) for head
+    `14f22da`, the last code-changing head. The records-only commit that adds
+    this note reruns the same lane, and pull request #470 links that latest
+    run.
+  - Hosted CI run
+    [48789963677](https://github.com/leynos/pg-embed-setup-unpriv/actions/runs/48789963677)
+    passed the Linux and macOS jobs. The two Windows jobs fail in `Setup Rust`
+    because the runner image lacks `unzip` (exit 127), before any repository
+    code runs; reruns reproduce the infrastructure failure.
 
 ## Surprises & discoveries
 
@@ -199,6 +221,13 @@ implementation pull request.
   `main` also counted the MSRV workflow change from #469 in reverse; this
   branch does not touch `.github/workflows/ci.yml`. Date/Author: 2026-12-05 /
   Claude
+- Decision: accept main's dedicated `Loom` workflow as an exception to the
+  constraint that the pre-rebase CI invocation and ten-minute timeout stay
+  unchanged. Rationale: main introduced the workflow and inventory-driven
+  runner before this branch merged, and the pull-request profile preserves the
+  three-thread, 64-branch, preemption-three budget that the constraint existed
+  to protect. The branch adds its models to the inventory instead of keeping a
+  second lane. Date/Author: 2026-12-11 / Claude
 
 ## Outcomes & retrospective
 
@@ -213,16 +242,30 @@ effects, including poisoned-lock recovery through `lock`, `try_lock` and `wait`.
 Validation evidence:
 
 - `make all` passed: formatting, Markdown lint and spelling, Clippy, Whitaker,
-  native and script tests, and workflow contracts.
-- `make test-loom` passed 22 Loom tests, including the ten shutdown cases
-  within the shared bounds.
+  native and script tests, and workflow contracts. This was re-run after the
+  rebase onto the dedicated Loom lane.
+- After the rebase, `make test-loom` passes all 25 inventoried models under
+  the `pr` profile (three threads, 64 branches, preemption three), including
+  the ten shutdown cases.
+- Hosted `Loom` run
+  [48789964022](https://github.com/leynos/pg-embed-setup-unpriv/actions/runs/48789964022)
+  passed 25 models at merge commit `e7ca69f` (base `d159513`), the merge
+  GitHub tested for head `14f22da`, the last code-changing head. The later
+  documentation-only head reruns the same lane; pull request #470 links the
+  latest run.
 - Hosted CI run
+  [48789963677](https://github.com/leynos/pg-embed-setup-unpriv/actions/runs/48789963677)
+  passed the Linux and macOS jobs, including the three required checks. The
+  `Binstall (x86_64-pc-windows-msvc)` and `Test (x86_64-pc-windows-msvc)` jobs
+  fail in `Setup Rust` with `unzip: command not found` (exit 127), before any
+  repository code runs; bounded reruns reproduce it.
+- Historical, pre-rebase evidence: the lane as it then stood passed 22 local
+  Loom tests, and CI run
   [47566080124](https://github.com/leynos/pg-embed-setup-unpriv/actions/runs/47566080124)
-  succeeded on every job at head `0ab1a71` in attempt 2, and its
-  `Run Loom model tests (unprivileged)` step passed with 20 Loom tests.
-  `0ab1a71` was a documentation-only head with the same code as `7555173`, the
-  last code-changing head. The failsafe takeover case was added after that run;
-  the final tree's hosted run is recorded in pull request #470.
+  succeeded on every job at head `0ab1a71` in attempt 2, with 20 Loom tests in
+  the `Run Loom model tests (unprivileged)` step. `0ab1a71` was a
+  documentation-only head with the same code as `7555173`, the last
+  code-changing head. The failsafe takeover case was added after that run.
 - The hosted CodeScene Code Health Review passed, and the local `cs delta`
   between the comparison base and the final head reported no issues.
 
@@ -237,12 +280,18 @@ model shape, not a small addition.
 The upstream artefact is issue
 [#233](https://github.com/leynos/pg-embed-setup-unpriv/issues/233), a follow-up
 to the lifecycle verification delivered under
-[#152](https://github.com/leynos/pg-embed-setup-unpriv/issues/152). The
-existing Loom CI lane comes from
-[#55](https://github.com/leynos/pg-embed-setup-unpriv/issues/55) and is
-preserved unchanged. There is no separate technical design or ADR for this
-narrow coverage repair; the issue body and the user-supplied coding plan are
-the design of record.
+[#152](https://github.com/leynos/pg-embed-setup-unpriv/issues/152). The Loom
+verification lane comes from
+[#55](https://github.com/leynos/pg-embed-setup-unpriv/issues/55). At the audit
+revision it was the `Run Loom model tests (unprivileged)` CI step; main has
+since replaced it with the dedicated `Loom` workflow
+(`.github/workflows/loom.yml`) and the inventory-driven runner
+(`scripts/loom_runner.py`, `.config/loom-models.toml`), which explores a small
+`pr` profile on pull requests and a larger `scheduled` profile daily. This
+branch was rebased onto that change and adds its models to the inventory, so
+the earlier step survives only as historical evidence. There is no separate
+technical design or ADR for this narrow coverage repair; the issue body and the
+user-supplied coding plan are the design of record.
 
 ## Context and orientation
 
@@ -261,10 +310,15 @@ callback. `src/cluster/shutdown_hook/loom_tests.rs` currently reimplements the
 reserve/commit idea with its own enum and a `yield_now` loop; it does not call
 the production functions.
 
-`src/loom_model.rs` holds `run_loom_model`, the shared three-thread, 64-branch,
-preemption-three budget. `make test-loom` runs the ignored library tests with
-the `loom-tests` feature. CI job `Run Loom model tests (unprivileged)` runs the
-same target with a ten-minute timeout.
+`src/loom_model.rs` holds `run_loom_model` and the exploration profiles. The
+`pr` profile keeps the shared three-thread, 64-branch, preemption-three budget
+and sets no duration, permutation or checkpoint ceiling; the daily `scheduled`
+profile raises the branch budget to 65,536 and the preemption bound to ten.
+`make test-loom` runs `scripts/loom_runner.py --profile pr` over the models
+listed in `.config/loom-models.toml`, with the `loom-tests` feature. The
+dedicated `Loom` workflow runs that target on pull requests against the merge
+commit and on a daily schedule; its model step allows 60 minutes within a
+90-minute job.
 
 Native tests live in `src/cluster/shutdown_hook/tests.rs` (PID parsing and
 registration) and `src/cluster/shutdown_hook/exit_hook_tests.rs` (callback
@@ -351,7 +405,7 @@ the file with `git checkout -- src/cluster/shutdown_hook/coordinator.rs`.
   M2 and M3 takeover models, M4 unwind model, M5 unwind model's success count.
 - `make check-fmt`, `make lint`, `make test-doc`, `make markdownlint` and
   `make spelling` pass.
-- A CI run of `Run Loom model tests (unprivileged)` succeeds.
+- A hosted `Loom` workflow run succeeds under the `pr` profile.
 
 ## Idempotence and recovery
 
@@ -369,7 +423,12 @@ committing.
   <https://lody.ai/leynos/sessions/eba4b789-a337-4f79-a819-035a773743ac>
 - Issue comment linking the session:
   <https://github.com/leynos/pg-embed-setup-unpriv/issues/233#issuecomment-7430162026>
-- CI run:
+- CI run for the last code-changing head (`14f22da`, merge commit `e7ca69f`,
+  base `d159513`):
+  <https://github.com/leynos/pg-embed-setup-unpriv/actions/runs/48789963677>
+- Loom run for the same head (25 models, `pr` profile):
+  <https://github.com/leynos/pg-embed-setup-unpriv/actions/runs/48789964022>
+- Historical pre-rebase CI run:
   <https://github.com/leynos/pg-embed-setup-unpriv/actions/runs/47566080124>
 - Pull request: <https://github.com/leynos/pg-embed-setup-unpriv/pull/470>
 
@@ -387,7 +446,7 @@ The pristine coordinator was restored after each run (`cmp` confirmed the
 restore). All five full-lane runs failed with exit status 2. The lane aborts
 inside the first deadlocking model, so the per-model matrix below records the
 complete detector set; M5 failed cleanly with 19 passed and 2 failed. Every run
-ended well inside the ten-minute CI step.
+ended well inside the pre-rebase ten-minute CI step.
 
 Table 1: Mutation evidence for the shutdown registration coordinator.
 
@@ -428,3 +487,8 @@ Initial draft created for issue #233 from the user-supplied coding plan.
 2026-12-05: Recorded the split Loom model layout, the mutation evidence, the
 local and hosted validation, and marked the plan complete after PR #470 reached
 green CI and a clean local CodeScene delta.
+
+2026-12-11: Recorded the rebase onto main's dedicated `Loom` workflow and
+inventory-driven runner, the exception to the original invocation/timeout
+constraint, the 25-model `pr`-profile run, and the current CI/Loom links. The
+earlier 22-test and 20-model results are retained as historical evidence.
