@@ -1146,3 +1146,27 @@ larger `scheduled` profile on the daily `45 17 * * *` UTC schedule; the
 `cargo test --features "loom-tests" --lib -- --ignored` invocation recorded in
 the 2026-01-13 update is superseded. `docs/developers-guide.md` holds the
 profile bounds, the report contract and the triage procedure.
+
+## Implementation update: shared shutdown registration coordinator (2026-12-11)
+
+The shutdown-hook registration protocol no longer lives in
+`src/cluster/shutdown_hook/mod.rs`. The reserve, wait, commit, rollback and
+snapshot transitions moved to `src/cluster/shutdown_hook/coordinator.rs`, which
+takes its synchronization through `RegistrationSync` and its external work
+through `RegistrationEffects`.
+
+- `StdRegistrationSync` wraps `std::sync::Mutex` and `Condvar` for production;
+  the Loom models implement the same trait with `loom::sync`. Both therefore
+  exercise the same decision points rather than parallel copies.
+- `RegistrationEffects` separates the PID-file preflight, the `libc::atexit`
+  callback installation and the platform failsafe, so the coordinator can order
+  them without holding the slot lock.
+- A `Reservation` drop guard returns the slot to `Empty` on an error or an
+  unwind, preserves a recorded callback installation so a retry never installs
+  a second callback, and wakes waiters.
+- `snapshot` is the non-blocking read used by the exit callback. A busy or
+  unpublished slot yields no work; publication can complete and release the
+  slot before registration returns.
+- The verified coordination properties, assumed external effects and
+  unsupported exit windows are recorded in `docs/developers-guide.md` and
+  `docs/execplans/3-2-2-loom-shutdown-registration-coordination.md`.
