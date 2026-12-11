@@ -166,17 +166,71 @@ fn after_assignments(command: &str) -> &str {
 /// executed_program("echo whitaker --all")                == Some("echo")
 /// ```
 pub fn executed_program(command: &str) -> Option<&str> {
+    let rest = after_wrapper(command);
+    let (word, _) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+    if word.is_empty() { None } else { Some(word) }
+}
+
+/// Returns the arguments a shell command passes to the program it executes, after leading
+/// assignments and any `env` wrapper. Quotes are removed, and a quoted word remains one argument,
+/// so a flag inside an environment value cannot be mistaken for a program argument.
+///
+/// ```text
+/// executed_arguments("A=1 whitaker --all -- --all-targets") == ["--all", "--", "--all-targets"]
+/// executed_arguments("env -u X Y=\"a b\" whitaker --all")   == ["--all"]
+/// executed_arguments("whitaker --note \"a #b\" --all")      == ["--note", "a #b", "--all"]
+/// ```
+pub fn executed_arguments(command: &str) -> Vec<String> {
+    let mut words = split_words(after_wrapper(command));
+    if !words.is_empty() {
+        words.remove(0);
+    }
+    words
+}
+
+/// Returns the command text from its program word, after leading assignments and any `env`
+/// wrapper with its options and assignments.
+fn after_wrapper(command: &str) -> &str {
     let mut rest = after_assignments(command.trim());
     loop {
         let (word, after) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
-        if word.is_empty() {
-            return None;
-        }
-        if !names_program(word, "env") {
-            return Some(word);
+        if word.is_empty() || !names_program(word, "env") {
+            return rest;
         }
         rest = skip_env_arguments(after.trim_start());
     }
+}
+
+/// Splits shell words on unquoted whitespace, removing quotes and treating a backslash as an
+/// escape. The recipes this contract reads are single-line POSIX shell, so this does not expand
+/// variables or implement the full shell grammar.
+fn split_words(text: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            (_, '\\') => {
+                if let Some(escaped) = chars.next() {
+                    current.push(escaped);
+                }
+            }
+            (Some(open), c) if c == open => quote = None,
+            (Some(_), c) => current.push(c),
+            (None, '\'' | '"') => quote = Some(c),
+            (None, c) if c.is_whitespace() => {
+                if !current.is_empty() {
+                    words.push(std::mem::take(&mut current));
+                }
+            }
+            (None, c) => current.push(c),
+        }
+    }
+    if !current.is_empty() {
+        words.push(current);
+    }
+    words
 }
 
 /// Skips the options and assignments an `env` wrapper takes before the program it runs.

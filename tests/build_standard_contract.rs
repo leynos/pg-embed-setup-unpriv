@@ -198,23 +198,29 @@ fn selection_problems(whitaker: &str) -> Problems {
             "warnings must reach the check through Dylint's input: {whitaker}"
         ));
     }
-    let words: Vec<&str> = whitaker.split_whitespace().collect();
-    let separator = words
+    let arguments = shell::executed_arguments(whitaker);
+    let separator = arguments
         .iter()
-        .position(|word| *word == "--")
-        .unwrap_or(words.len());
-    let (selection, _) = words.split_at(separator);
-    if !selection.contains(&"--all") {
+        .position(|word| word.as_str() == "--")
+        .unwrap_or(arguments.len());
+    let (selection, _) = arguments.split_at(separator);
+    if !selection.iter().any(|word| word.as_str() == "--all") {
         problems.push(format!(
             "the selection before `--` must load every staged library with `--all`: {whitaker}"
         ));
     }
-    if !selection.contains(&"--fail-on-no-libraries") {
+    if !selection
+        .iter()
+        .any(|word| word.as_str() == "--fail-on-no-libraries")
+    {
         problems.push(format!(
             "the selection before `--` must keep `--fail-on-no-libraries`: {whitaker}"
         ));
     }
-    if selection.contains(&"--lib") {
+    if selection
+        .iter()
+        .any(|word| word.as_str() == "--lib" || word.starts_with("--lib="))
+    {
         problems.push(format!(
             "the selection before `--` must not name one library with `--lib`; use `--all`: \
              {whitaker}"
@@ -223,7 +229,7 @@ fn selection_problems(whitaker: &str) -> Problems {
     problems.extend(
         ["--all-targets", "--all-features"]
             .iter()
-            .filter(|option| !words.contains(&**option))
+            .filter(|option| !arguments.iter().any(|word| word.as_str() == **option))
             .map(|option| {
                 format!(
                     "the check must keep {option}, which is how Whitaker reaches every target: \
@@ -305,7 +311,7 @@ fn the_whitaker_reader_accepts_compliant_recipes() -> Result<(), String> {
 /// Each broken Whitaker recipe is refused by name, so the reader cannot pass by finding nothing.
 #[test]
 fn the_whitaker_reader_refuses_each_broken_recipe() -> Result<(), String> {
-    let broken: [(&str, String); 13] = [
+    let broken: [(&str, String); 15] = [
         (
             "echoed",
             WHITAKER_OK.replace("whitaker --all", "echo whitaker --all"),
@@ -313,6 +319,10 @@ fn the_whitaker_reader_refuses_each_broken_recipe() -> Result<(), String> {
         (
             "named library",
             WHITAKER_OK.replace("whitaker --all", "whitaker --lib whitaker_suite"),
+        ),
+        (
+            "equals-form library",
+            WHITAKER_OK.replace("whitaker --all", "whitaker --lib=whitaker_suite"),
         ),
         (
             "no library selection",
@@ -325,6 +335,12 @@ fn the_whitaker_reader_refuses_each_broken_recipe() -> Result<(), String> {
         (
             "guard after the Cargo separator",
             WHITAKER_OK.replace(" --fail-on-no-libraries --", " -- --fail-on-no-libraries"),
+        ),
+        (
+            "flags in a quoted assignment",
+            WHITAKER_OK
+                .replace("RUSTFLAGS= ", "RUSTFLAGS=\"--all --fail-on-no-libraries\" ")
+                .replace("whitaker --all --fail-on-no-libraries", "whitaker"),
         ),
         (
             "single quoted",
