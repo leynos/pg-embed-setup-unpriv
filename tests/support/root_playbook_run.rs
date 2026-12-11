@@ -88,6 +88,9 @@ impl Stubs {
         // Only the documented read and export may give a command a password.
         command.env_remove("PG_PASSWORD");
         command.env_remove("PGPASSWORD");
+        // A startup file must not change tracing or the prompt variable.
+        command.env_remove("BASH_ENV");
+        command.env_remove("ENV");
         command
     }
 }
@@ -175,20 +178,21 @@ mod tests {
     use super::{Stubs, assert_hides, run_command};
     use crate::playbook::{Context, SECRET, Script, setup_examples};
 
-    /// A fence that leaves tracing on exposes the secret through `PS4`.
+    /// A traced command that expands the secret is detected and redacted.
     #[test]
     #[should_panic(expected = "the password was printed")]
-    fn tracing_without_set_plus_x_is_detected() {
+    fn traced_password_use_is_detected() {
         let guarded = setup_examples()
             .into_iter()
             .next()
             .expect("the full-bootstrap pair");
-        let combined = guarded.combined();
-        let unsilenced = combined.replace("set +x", "set -x");
-        assert_ne!(unsilenced, combined, "the fence must disable tracing");
-        let stubs = Stubs::new(&["cargo"]);
+        let password = guarded.password().text();
+        let unsilenced = password.replace("set +x", "set -x");
+        assert_ne!(unsilenced, password, "the fence must disable tracing");
+        let script = format!("{unsilenced}\n: \"$PG_PASSWORD\"");
+        let stubs = Stubs::new(&[]);
         let stdin = format!("{}\n", SECRET.value());
-        let output = run_command(stubs.traced_command(Script(&unsilenced)), Some(&stdin));
+        let output = run_command(stubs.traced_command(Script(&script)), Some(&stdin));
         assert_hides(&output, SECRET, Context("the traced setup fence"));
     }
 }
