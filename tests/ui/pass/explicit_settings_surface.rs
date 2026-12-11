@@ -1,10 +1,10 @@
 //! Compile-time fixture for the explicit-settings public surface.
 //!
-//! `tests/ui.rs` uses this as a non-Windows trybuild pass fixture and as a
-//! directly included Windows smoke-compile module. It proves that a consumer
-//! crate can name [`TestBootstrapConfig`], build one with every builder, and
-//! pass it to the explicit bootstrap, cluster and shared-singleton
-//! constructors without starting a cluster.
+//! `tests/ui.rs` includes this as a module of the `ui` integration test on
+//! every platform. It proves that a consumer crate can name
+//! [`TestBootstrapConfig`], build one with every builder, and pass it to the
+//! explicit bootstrap, cluster and shared-singleton constructors without
+//! starting a cluster.
 
 use std::time::Duration;
 
@@ -46,12 +46,10 @@ fn constructors_compile(config: TestBootstrapConfig) -> BootstrapResult<()> {
 }
 
 /// Exercises the accessors and the `From<PgEnvCfg>` conversion.
-///
-/// # Errors
-///
-/// Returns an error only if the accessors disagree with the values supplied to
-/// the builders.
-pub fn verify_surface() -> BootstrapResult<()> {
+pub fn verify_surface() {
+    // Reference the constructor signatures without invoking them.
+    const _: fn(TestBootstrapConfig) -> BootstrapResult<()> = constructors_compile;
+
     let config = build_config();
     assert_eq!(config.cfg(), &PgEnvCfg::default());
     assert_eq!(
@@ -66,11 +64,4 @@ pub fn verify_surface() -> BootstrapResult<()> {
 
     let converted: TestBootstrapConfig = PgEnvCfg::default().into();
     assert_eq!(converted, TestBootstrapConfig::new(PgEnvCfg::default()));
-
-    // Reference the constructor signatures without invoking them.
-    let _ = constructors_compile as fn(TestBootstrapConfig) -> BootstrapResult<()>;
-    Ok(())
 }
-
-#[cfg(not(windows))]
-fn main() -> BootstrapResult<()> { verify_surface() }

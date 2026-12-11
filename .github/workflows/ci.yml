@@ -126,17 +126,16 @@ jobs:
         if: ${{ matrix.privilege == 'unprivileged' }}
         run: make nixie
       - name: Fetch dependencies
-        # Tests start their own cargo offline; fetch once so none resolves cold.
+        # Fetch once so the build below does not resolve dependencies while
+        # holding the package-cache lock.
         run: cargo fetch --locked
       - name: Install cargo-nextest
         run: cargo binstall -y cargo-nextest@0.9.122
       - name: Test with all features (unprivileged)
         if: ${{ matrix.privilege == 'unprivileged' }}
-        # setup-rust exports the sccache wrapper for the whole job. The `ui`
-        # tests build trybuild fixtures in nested cargo invocations that
-        # inherit it, and under it they exceeded their 360 s slow-timeout where
-        # they took about 125 s without it. Plain rustc here keeps the job's
-        # prior behaviour.
+        # setup-rust exports the sccache wrapper for the whole job. This step
+        # and the serial-group step below run plain rustc so `show-config`
+        # reuses the build made here rather than recompiling every test target.
         env:
           RUSTC_WRAPPER: ""
         run: >-
@@ -292,7 +291,8 @@ jobs:
           key: pg-embedded-postgresql-${{ env.PG_VERSION_REQ }}-${{ runner.os }}-${{ runner.arch }}
       - name: Fetch dependencies
         shell: bash
-        # Tests start their own cargo offline; fetch once so none resolves cold.
+        # Fetch once so the builds below do not resolve dependencies while
+        # holding the package-cache lock.
         run: cargo fetch --locked
       - name: Install cargo-nextest
         shell: bash
