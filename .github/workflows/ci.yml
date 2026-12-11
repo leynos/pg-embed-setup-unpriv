@@ -109,23 +109,12 @@ jobs:
       - name: Lint
         if: ${{ matrix.privilege == 'unprivileged' }}
         run: make lint
-      - name: Set up isolated Rust for Merman
+      - name: Install Nixie and Merman
         if: ${{ matrix.privilege == 'unprivileged' }}
-        run: rustup toolchain install 1.95.0 --profile minimal
-      - name: Cache Merman
-        if: ${{ matrix.privilege == 'unprivileged' }}
-        id: cache-merman
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        uses: leynos/shared-actions/.github/actions/install-nixie@f6d2b0791f42678d5e7d0061e110dc1320f67566
         with:
-          path: ~/.cargo/bin/merman-cli
-          key: merman-cli-${{ runner.os }}-${{ runner.arch }}-${{ env.MERMAN_CLI_VERSION }}
-      - name: Install Mermaid validation tools
-        if: ${{ matrix.privilege == 'unprivileged' }}
-        run: |
-          uv tool install nixie-cli==1.1.0
-          if [[ "${{ steps.cache-merman.outputs.cache-hit }}" != 'true' ]]; then
-            cargo +1.95.0 install merman-cli --version "=${MERMAN_CLI_VERSION}" --locked
-          fi
+          nixie-version: '1.1.0'
+          merman-version: ${{ env.MERMAN_CLI_VERSION }}
       - name: Validate Mermaid diagrams
         if: ${{ matrix.privilege == 'unprivileged' }}
         run: make nixie

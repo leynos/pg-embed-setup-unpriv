@@ -519,10 +519,11 @@ fixtures without adding broad accepted words that could hide ordinary prose
 mistakes.
 
 `make nixie` validates the repository's Mermaid diagrams. CI installs Nixie
-1.1.0 and caches Merman CLI 0.7.0, compiling Merman with an isolated Rust
-1.95.0 toolchain so the product's pinned nightly toolchain remains unchanged.
-Local Make does not provision Nixie, Merman or that toolchain, so `make all`
-omits `nixie`; run it by hand after changing a Mermaid diagram.
+1.1.0 and Merman CLI 0.7.0 through the shared `install-nixie` action, which
+downloads a prebuilt Merman binary and fails rather than compiling it, so no
+extra Rust toolchain is installed for it. Local Make does not provision Nixie
+or Merman, so `make all` omits `nixie`; run it by hand after changing a Mermaid
+diagram.
 
 ## Vendored OrthoConfig documentation
 
