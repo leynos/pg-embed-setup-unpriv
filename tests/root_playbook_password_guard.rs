@@ -26,6 +26,7 @@ use playbook::{
     MISSING_PSQL_MESSAGE,
     PLAYBOOK,
     SECRET,
+    Script,
     Stubs,
     TRICKY_SECRET,
     assert_hides,
@@ -38,8 +39,6 @@ use playbook::{
     setup_examples,
     streams,
 };
-#[cfg(target_os = "linux")]
-use playbook::{FULL_BOOTSTRAP, Script, example};
 #[cfg(target_os = "linux")]
 use playbook_pty::run_in_pty;
 
@@ -99,10 +98,11 @@ fn unmarked_tilde_fence_is_rejected() {
 #[case::unset(None)]
 #[case::empty(Some(""))]
 fn missing_or_empty_password_aborts_each_setup_fence(#[case] password: Option<&str>) {
-    for documented in setup_examples() {
+    for guarded in setup_examples() {
         let stubs = Stubs::new(&["cargo"]);
         let stdin = password.map(|text| format!("{text}\n"));
-        let output = run(documented.script(), stdin.as_deref(), &stubs);
+        let combined = guarded.combined();
+        let output = run(Script(&combined), stdin.as_deref(), &stubs);
         let (_, stderr) = streams(&output);
 
         assert!(
@@ -123,10 +123,11 @@ fn missing_or_empty_password_aborts_each_setup_fence(#[case] password: Option<&s
 /// Proves a supplied password reaches each setup command unchanged.
 #[test]
 fn a_supplied_password_reaches_each_setup_command_unchanged() {
-    for documented in setup_examples() {
+    for guarded in setup_examples() {
         let stubs = Stubs::new(&["cargo"]);
         let stdin = format!("{}\n", SECRET.value());
-        let output = run(documented.script(), Some(&stdin), &stubs);
+        let combined = guarded.combined();
+        let output = run(Script(&combined), Some(&stdin), &stubs);
         let (_, stderr) = streams(&output);
 
         assert!(
@@ -141,7 +142,7 @@ fn a_supplied_password_reaches_each_setup_command_unchanged() {
         );
         let calls = stubs.calls().expect("the guarded command ran");
         assert!(
-            calls.contains(guarded_command(documented.script())),
+            calls.contains(guarded_command(guarded.command())),
             "the fence ran the wrong command:\n{calls}",
         );
     }
@@ -150,10 +151,11 @@ fn a_supplied_password_reaches_each_setup_command_unchanged() {
 /// Proves surrounding whitespace and backslashes survive the documented read.
 #[test]
 fn whitespace_and_backslashes_survive_the_documented_read() {
-    for documented in setup_examples() {
+    for guarded in setup_examples() {
         let stubs = Stubs::new(&["cargo"]);
         let stdin = format!("{}\n", TRICKY_SECRET.value());
-        let output = run(documented.script(), Some(&stdin), &stubs);
+        let combined = guarded.combined();
+        let output = run(Script(&combined), Some(&stdin), &stubs);
         let (_, stderr) = streams(&output);
 
         assert!(
@@ -176,10 +178,11 @@ fn whitespace_and_backslashes_survive_the_documented_read() {
 /// reordered `set +x` fail here rather than on a reader's terminal.
 #[test]
 fn shell_tracing_cannot_print_the_password() {
-    for documented in setup_examples() {
+    for guarded in setup_examples() {
         let stubs = Stubs::new(&["cargo"]);
         let stdin = format!("{}\n", SECRET.value());
-        let output = run_command(stubs.traced_command(documented.script()), Some(&stdin));
+        let combined = guarded.combined();
+        let output = run_command(stubs.traced_command(Script(&combined)), Some(&stdin));
         let (_, stderr) = streams(&output);
 
         assert!(
@@ -194,10 +197,11 @@ fn shell_tracing_cannot_print_the_password() {
 /// Proves an unset or empty password aborts the `psql` fence.
 #[test]
 fn missing_or_empty_psql_password_aborts() {
+    let guarded = psql_example();
+    let combined = guarded.combined();
     for (case, input) in [("unset", None), ("empty", Some("\n"))] {
-        let documented = psql_example();
         let stubs = Stubs::new(&["psql"]);
-        let output = run(documented.script(), input, &stubs);
+        let output = run(Script(&combined), input, &stubs);
         let (_, stderr) = streams(&output);
 
         assert!(!output.status.success(), "{case}: the guard succeeded");
@@ -212,10 +216,11 @@ fn missing_or_empty_psql_password_aborts() {
 /// Proves the `psql` fence hands every command the entered password.
 #[test]
 fn a_supplied_psql_password_reaches_every_command() {
-    let documented = psql_example();
+    let guarded = psql_example();
+    let combined = guarded.combined();
     let stubs = Stubs::new(&["psql"]);
     let stdin = format!("{}\n", SECRET.value());
-    let output = run(documented.script(), Some(&stdin), &stubs);
+    let output = run(Script(&combined), Some(&stdin), &stubs);
     let (_, stderr) = streams(&output);
 
     assert!(
@@ -273,9 +278,12 @@ fn the_playbook_embeds_no_known_password() {
 #[cfg(target_os = "linux")]
 #[test]
 fn an_interactive_paste_is_not_echoed() {
-    let documented = example(FULL_BOOTSTRAP);
+    let guarded = setup_examples()
+        .into_iter()
+        .next()
+        .expect("the full-bootstrap pair");
     let stubs = Stubs::new(&["cargo"]);
-    let script = format!("printf 'READY\\n'\n{}", documented.script().text());
+    let script = format!("printf 'READY\\n'\n{}", guarded.combined());
     let output = run_in_pty(Script(&script), SECRET, &stubs);
     let (_, stderr) = streams(&output);
 
@@ -299,19 +307,25 @@ fn an_interactive_paste_is_not_echoed() {
 #[test]
 #[should_panic(expected = "never disabled terminal echo")]
 fn a_read_without_silent_mode_is_detected() {
-    let documented = example(FULL_BOOTSTRAP);
+    let guarded = setup_examples()
+        .into_iter()
+        .next()
+        .expect("the full-bootstrap pair");
     let silent = "IFS= read -rs PG_PASSWORD";
-    let replaced = documented
-        .script()
+    let password = guarded
+        .password()
         .text()
         .replace(silent, "IFS= read -r PG_PASSWORD");
     assert_ne!(
-        replaced,
-        documented.script().text(),
+        password,
+        guarded.password().text(),
         "the full-bootstrap fence must use a silent read",
     );
     let stubs = Stubs::new(&["cargo"]);
-    let script = format!("printf 'READY\\n'\n{replaced}");
+    let script = format!(
+        "printf 'READY\\n'\n{password}\n{}",
+        guarded.command().text(),
+    );
     let output = run_in_pty(Script(&script), SECRET, &stubs);
     panic!("the non-silent read was not detected: {}", output.status);
 }

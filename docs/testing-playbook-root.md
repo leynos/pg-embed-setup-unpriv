@@ -39,16 +39,23 @@ directories in place.
 The example prints the host, port, and superuser name, but never the password.
 
 Read a strong, unique password from your password manager or generator without
-echoing it, then export the configuration and start the example:
+echoing it. Run this step on its own, so the hidden prompt reads only the
+password you type:
 
-<!-- tested-example: root-playbook-full-bootstrap -->
+<!-- tested-example: root-playbook-full-bootstrap-password -->
 ```bash
 # Keep the password out of shell traces and the terminal.
 set +x
 
-# Paste the password at the hidden prompt. -r preserves backslashes, and
+# Type the password at the hidden prompt. -r preserves backslashes, and
 # IFS= preserves leading and trailing whitespace.
 IFS= read -rs PG_PASSWORD
+```
+
+Then export the configuration and start the example:
+
+<!-- tested-example: root-playbook-full-bootstrap -->
+```bash
 printf '\n'
 
 export PG_VERSION_REQ="=16.4.0"
@@ -106,10 +113,19 @@ launching the server process. The `pg_embedded_setup_unpriv` CLI is the
 setup-only entry point: it initializes the cluster and leaves the server
 stopped.
 
-<!-- tested-example: root-playbook-incremental-setup -->
+Read a strong, unique password as in the full bootstrap, running this step on
+its own:
+
+<!-- tested-example: root-playbook-incremental-password -->
 ```bash
 set +x
 IFS= read -rs PG_PASSWORD
+```
+
+Then export the configuration and run the setup-only command:
+
+<!-- tested-example: root-playbook-incremental-setup -->
+```bash
 printf '\n'
 
 export PG_VERSION_REQ="=16.4.0"
@@ -151,11 +167,24 @@ or commands. Keep the example running in the first terminal: stopping it stops
 the server.
 
 Use the host, port, and superuser name that the example printed. Enter the
-cluster's actual password at the hidden prompt; the recipe never places a known
-password in your shell history.
+cluster's actual password at the hidden prompt by running this step on its own;
+the recipe never places a known password in your shell history:
+
+<!-- tested-example: root-playbook-psql-password -->
+```bash
+# Keep the password out of shell traces and the terminal.
+set +x
+
+# Type the cluster password at the hidden prompt.
+IFS= read -rs PGPASSWORD
+```
+
+Then replace the placeholders and run the queries:
 
 <!-- tested-example: root-playbook-psql -->
 ```bash
+printf '\n'
+
 # In a second terminal, replace each placeholder with the value the example
 # printed. The cluster chooses an ephemeral port unless PG_PORT is set, so a
 # placeholder that is left unchanged makes psql fail rather than connect to a
@@ -163,13 +192,6 @@ password in your shell history.
 export PGHOST="<host printed by the example>"
 export PGPORT="<port printed by the example>"
 export PGUSER="<user printed by the example>"
-
-# Keep the password out of shell traces and the terminal.
-set +x
-
-# Paste the cluster password at the hidden prompt.
-IFS= read -rs PGPASSWORD
-printf '\n'
 
 if [ -z "${PGPASSWORD:+set}" ]; then
   printf '%s\n' 'PGPASSWORD is unset or empty; supply the cluster password.' >&2

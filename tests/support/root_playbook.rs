@@ -18,11 +18,17 @@ use std::{
 /// The playbook these helpers read.
 pub(crate) const PLAYBOOK: &str = include_str!("../../docs/testing-playbook-root.md");
 
-/// The identifier of the full-bootstrap fence.
+/// The identifier of the full-bootstrap password entry.
+pub(crate) const FULL_BOOTSTRAP_PASSWORD: &str = "root-playbook-full-bootstrap-password";
+/// The identifier of the full-bootstrap command fence.
 pub(crate) const FULL_BOOTSTRAP: &str = "root-playbook-full-bootstrap";
+/// The identifier of the incremental password entry.
+pub(crate) const INCREMENTAL_PASSWORD: &str = "root-playbook-incremental-password";
 /// The identifier of the incremental setup fence.
 pub(crate) const INCREMENTAL_SETUP: &str = "root-playbook-incremental-setup";
-/// The identifier of the `psql` fence.
+/// The identifier of the `psql` password entry.
+pub(crate) const PSQL_PASSWORD: &str = "root-playbook-psql-password";
+/// The identifier of the `psql` command fence.
 pub(crate) const PSQL: &str = "root-playbook-psql";
 /// The diagnostic the setup guard must print.
 pub(crate) const MISSING_MESSAGE: &str = "PG_PASSWORD is unset or empty";
@@ -197,13 +203,49 @@ pub(crate) fn example(id: &str) -> Example {
     documented
 }
 
-/// Returns the full-bootstrap and incremental setup fences.
-pub(crate) fn setup_examples() -> Vec<Example> {
-    vec![example(FULL_BOOTSTRAP), example(INCREMENTAL_SETUP)]
+/// A password-entry fence paired with the guarded command fence it enables.
+pub(crate) struct GuardedExample {
+    /// The password-entry fence.
+    password: Example,
+    /// The guarded command fence.
+    command: Example,
 }
 
-/// Returns the `psql` fence.
-pub(crate) fn psql_example() -> Example { example(PSQL) }
+impl GuardedExample {
+    /// The password-entry fence.
+    pub(crate) fn password(&self) -> Script<'_> { self.password.script() }
+
+    /// The guarded command fence.
+    pub(crate) fn command(&self) -> Script<'_> { self.command.script() }
+
+    /// Runs the two fences in one shell, as the reader does in sequence.
+    pub(crate) fn combined(&self) -> String {
+        format!(
+            "{}\n{}",
+            self.password.script().text(),
+            self.command.script().text(),
+        )
+    }
+}
+
+/// Returns the full-bootstrap and incremental setup fence pairs.
+pub(crate) fn setup_examples() -> Vec<GuardedExample> {
+    vec![
+        guarded(FULL_BOOTSTRAP_PASSWORD, FULL_BOOTSTRAP),
+        guarded(INCREMENTAL_PASSWORD, INCREMENTAL_SETUP),
+    ]
+}
+
+/// Returns the `psql` fence pair.
+pub(crate) fn psql_example() -> GuardedExample { guarded(PSQL_PASSWORD, PSQL) }
+
+/// Pairs a password-entry fence with its guarded command fence.
+fn guarded(password: &str, command: &str) -> GuardedExample {
+    GuardedExample {
+        password: example(password),
+        command: example(command),
+    }
+}
 
 /// The documented command a setup fence guards.
 pub(crate) fn guarded_command(fence: Script<'_>) -> &'static str {
