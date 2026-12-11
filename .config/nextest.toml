@@ -50,6 +50,7 @@ filter = """
   | binary(=password_reuse_e2e)
   | binary(=per_cluster_directories)
   | binary(=quick_start_password_handoff_e2e)
+  | binary(=root_playbook_example_e2e)
   | binary(=runtime_preflight)
   | binary(=settings_logging)
   | binary(=shared_cluster_handle_success)

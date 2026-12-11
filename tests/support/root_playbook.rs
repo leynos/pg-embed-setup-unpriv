@@ -68,26 +68,26 @@ impl<'a> Context<'a> {
 /// A documented example fence and its stable identifier.
 pub(crate) struct Example {
     /// The identifier from the preceding marker.
-    id: &'static str,
+    id: String,
     /// The fence's language tag.
-    language: &'static str,
+    language: String,
     /// The fence body, including each line's newline.
     script: String,
 }
 
 impl Example {
     /// The stable identifier from the preceding marker.
-    pub(crate) fn id(&self) -> &'static str { self.id }
+    pub(crate) fn id(&self) -> &str { &self.id }
 
     /// The fence's language tag.
-    pub(crate) fn language(&self) -> &'static str { self.language }
+    pub(crate) fn language(&self) -> &str { &self.language }
 
     /// The fence body as a shell script.
     pub(crate) fn script(&self) -> Script<'_> { Script(&self.script) }
 }
 
 /// Returns a marker's identifier, rejecting malformed marker-shaped comments.
-fn marker_id(line: &'static str) -> Option<&'static str> {
+fn marker_id(line: &str) -> Option<&str> {
     let candidate = line.trim();
     if !candidate.starts_with(MARKER_CANDIDATE) {
         return None;
@@ -163,10 +163,10 @@ fn fence_body<'a>(lines: &mut impl Iterator<Item = &'a str>, id: &str, fence: Fe
 /// Panics on an unmarked fence, an unterminated fence, a malformed, duplicate,
 /// or invalid identifier, or a marker that is not immediately followed by its
 /// fence. Both backtick and tilde fences are recognised.
-pub(crate) fn parse_examples(text: &'static str) -> Vec<Example> {
+pub(crate) fn parse_examples(text: &str) -> Vec<Example> {
     let mut examples: Vec<Example> = Vec::new();
     let mut lines = text.lines();
-    let mut pending: Option<&'static str> = None;
+    let mut pending: Option<&str> = None;
     while let Some(line) = lines.next() {
         if let Some(id) = marker_id(line) {
             assert!(
@@ -191,8 +191,8 @@ pub(crate) fn parse_examples(text: &'static str) -> Vec<Example> {
             );
             let script = fence_body(&mut lines, id, fence);
             examples.push(Example {
-                id,
-                language,
+                id: id.to_owned(),
+                language: language.to_owned(),
                 script,
             });
             continue;
@@ -216,7 +216,7 @@ pub(crate) fn documented_examples() -> Vec<Example> { parse_examples(PLAYBOOK) }
 pub(crate) fn example(id: &str) -> Example {
     let Some(documented) = documented_examples()
         .into_iter()
-        .find(|documented| documented.id == id)
+        .find(|documented| documented.id() == id)
     else {
         panic!("missing tested-example identifier: {id}");
     };
@@ -278,7 +278,32 @@ mod tests {
 
     use std::process::Command;
 
+    use proptest::prelude::*;
+
     use super::parse_examples;
+
+    proptest! {
+        /// Any supported fence pair preserves its generated body.
+        #[test]
+        fn fence_bodies_round_trip(
+            character in prop::sample::select(['`', '~']),
+            length in 3usize..=6,
+            body in "[a-z0-9 ,.!?\\-]{0,80}",
+        ) {
+            let opener = character.to_string().repeat(length);
+            let closer = character.to_string().repeat(length + 1);
+            let doc = format!(
+                "<!-- tested-example: generated -->\n{opener}bash\n{body}\n{closer}\n"
+            );
+            let examples = parse_examples(&doc);
+            prop_assert_eq!(examples.len(), 1);
+            let example = examples.first().expect("one parsed example");
+            prop_assert_eq!(example.id(), "generated");
+            prop_assert_eq!(example.language(), "bash");
+            let expected = format!("{body}\n");
+            prop_assert_eq!(example.script().text(), expected.as_str());
+        }
+    }
 
     /// Whitespace before a language tag does not hide a shell fence.
     #[test]

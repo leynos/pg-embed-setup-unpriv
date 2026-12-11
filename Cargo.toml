@@ -117,6 +117,11 @@ path = "tests/durability_defaults.rs"
 required-features = ["cluster-unit-tests", "diesel-support"]
 
 [[test]]
+name = "root_playbook_example_e2e"
+path = "tests/root_playbook_example_e2e.rs"
+required-features = ["cluster-unit-tests", "diesel-support"]
+
+[[test]]
 name = "test_cluster_connection"
 path = "tests/test_cluster_connection.rs"
 required-features = ["cluster-unit-tests", "diesel-support"]

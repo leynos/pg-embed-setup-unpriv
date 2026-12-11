@@ -122,6 +122,12 @@ exception these tests follow: root- and PostgreSQL-dependent recipes and
 illustrative fragments need a separate privileged harness, while every fence is
 still marked and parsed and the password handoffs run with stubs.
 
+`tests/root_playbook_example_e2e.rs` runs the built example against a real
+cluster in an isolated sandbox. It authenticates with the supplied password,
+checks that the printed details omit it, stops the example with Enter, and
+proves the data directory survives for a second run that closes stdin. The test
+runs in the cluster timeout tier and takes no scenario lock.
+
 ## Fetching dependencies before tests
 
 Several tests start their own `cargo`, trybuild fixtures among them. Cargo

@@ -71,6 +71,7 @@ CLUSTER_BINARIES: typ.Final[frozenset[str]] = frozenset(
         "password_reuse_e2e",
         "per_cluster_directories",
         "quick_start_password_handoff_e2e",
+        "root_playbook_example_e2e",
         "runtime_preflight",
         "settings_logging",
         "shared_cluster_handle_success",

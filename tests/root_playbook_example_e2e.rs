@@ -1,0 +1,270 @@
+//! End-to-end coverage for the root-playbook cluster example.
+//!
+//! The example is the playbook's live-cluster entry point. This test runs the
+//! built example against an isolated cluster, checks the printed connection
+//! details and password secrecy, authenticates while the server runs, stops it
+//! with a newline, and checks the data directory survives for reuse. A second
+//! run closes stdin without Enter and checks the documented error exit.
+
+#![cfg(all(unix, feature = "diesel-support"))]
+
+use std::{
+    io::{BufRead, BufReader, Read, Write},
+    path::{Path, PathBuf},
+    process::{Child, ChildStderr, ChildStdout, Command, ExitStatus, Stdio},
+};
+
+use color_eyre::eyre::{Report, Result, eyre};
+use diesel::{Connection, PgConnection, RunQueryDsl, sql_query};
+use tracing::warn;
+
+#[path = "support/cap_fs_bootstrap.rs"]
+mod cap_fs;
+#[path = "support/cluster_skip.rs"]
+mod cluster_skip;
+#[path = "support/env.rs"]
+mod env;
+#[path = "support/sandbox.rs"]
+mod sandbox;
+#[path = "support/skip.rs"]
+mod skip;
+
+use cluster_skip::cluster_skip_message;
+use sandbox::TestSandbox;
+
+/// The synthetic superuser password supplied to the isolated cluster.
+const SECRET: &str = "root-playbook-example-secret";
+
+/// The error the example prints when stdin closes before Enter.
+const STDIN_CLOSED: &str = "stdin closed before Enter was pressed";
+
+/// A scenario that cannot run here, or a genuine failure.
+enum Failure {
+    /// The environment cannot start an embedded cluster.
+    Skipped(String),
+    /// The behaviour under test is wrong.
+    Failed(Report),
+}
+
+/// Runs the example twice against one retained sandbox.
+#[test]
+fn the_example_reports_details_and_keeps_its_cluster() -> Result<()> {
+    let sandbox = TestSandbox::new("root-playbook-example-e2e")?;
+    sandbox.reset()?;
+    match scenario(&sandbox) {
+        Ok(()) => Ok(()),
+        Err(Failure::Skipped(reason)) => {
+            warn!("SKIP: {reason}");
+            Ok(())
+        }
+        Err(Failure::Failed(report)) => Err(report),
+    }
+}
+
+/// Starts the example, authenticates, stops it, then checks the closed-stdin path.
+fn scenario(sandbox: &TestSandbox) -> std::result::Result<(), Failure> {
+    let mut run = Run::start(sandbox)?;
+    let metadata = run.read_metadata()?;
+    authenticate(&metadata).map_err(Failure::Failed)?;
+
+    run.child
+        .stdin
+        .take()
+        .expect("example stdin is piped")
+        .write_all(b"\n")
+        .map_err(|err| Failure::Failed(eyre!("write the stop newline: {err}")))?;
+    let (status, transcript, stderr) = run.finish()?;
+    ensure_success(status, &stderr)?;
+    ensure_no_secret(&transcript, &stderr)?;
+    ensure_data_dir_exists(sandbox)?;
+
+    let mut run = Run::start(sandbox)?;
+    let _metadata = run.read_metadata()?;
+    drop(run.child.stdin.take());
+    let (status, _transcript, stderr) = run.finish()?;
+    if status.success() {
+        return Err(Failure::Failed(eyre!(
+            "the example succeeded after stdin closed without Enter"
+        )));
+    }
+    if !stderr.contains(STDIN_CLOSED) {
+        return Err(Failure::Failed(eyre!(
+            "the example did not report the closed stdin:\n{stderr}"
+        )));
+    }
+    ensure_data_dir_exists(sandbox)?;
+    Ok(())
+}
+
+/// The connection details printed before the example waits for Enter.
+#[derive(Default)]
+struct Metadata {
+    /// The printed host.
+    host: String,
+    /// The printed port.
+    port: String,
+    /// The printed superuser name.
+    user: String,
+}
+
+/// A running example process and its captured output.
+struct Run {
+    /// The example process.
+    child: Child,
+    /// Standard output, read line by line for the metadata.
+    stdout: BufReader<ChildStdout>,
+    /// Standard error, read once the process exits.
+    stderr: ChildStderr,
+    /// Every line read while looking for the metadata.
+    transcript: String,
+}
+
+impl Run {
+    /// Starts the example against `sandbox`.
+    fn start(sandbox: &TestSandbox) -> std::result::Result<Self, Failure> {
+        let mut child = Command::new(example_binary())
+            .env("PG_RUNTIME_DIR", sandbox.install_dir())
+            .env("PG_DATA_DIR", sandbox.data_dir())
+            .env("PG_SUPERUSER", "postgres")
+            .env("PG_PASSWORD", SECRET)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|err| Failure::Failed(eyre!("start the example: {err}")))?;
+        let stdout = BufReader::new(child.stdout.take().expect("example stdout is piped"));
+        let stderr = child.stderr.take().expect("example stderr is piped");
+        Ok(Self {
+            child,
+            stdout,
+            stderr,
+            transcript: String::new(),
+        })
+    }
+
+    /// Reads stdout until the example prints all three connection details.
+    fn read_metadata(&mut self) -> std::result::Result<Metadata, Failure> {
+        let mut metadata = Metadata::default();
+        loop {
+            let mut line = String::new();
+            let read = self
+                .stdout
+                .read_line(&mut line)
+                .map_err(|err| Failure::Failed(eyre!("read the example output: {err}")))?;
+            if read == 0 {
+                return self.classify_early_exit();
+            }
+            self.transcript.push_str(&line);
+            let trimmed = line.trim_end();
+            if let Some(value) = trimmed.strip_prefix("host=") {
+                metadata.host = value.to_owned();
+            }
+            if let Some(value) = trimmed.strip_prefix("port=") {
+                metadata.port = value.to_owned();
+            }
+            if let Some(value) = trimmed.strip_prefix("user=") {
+                metadata.user = value.to_owned();
+            }
+            if !metadata.host.is_empty() && !metadata.port.is_empty() && !metadata.user.is_empty() {
+                return Ok(metadata);
+            }
+        }
+    }
+
+    /// Classifies a process that exited before printing the details.
+    fn classify_early_exit(&mut self) -> std::result::Result<Metadata, Failure> {
+        let status = self
+            .child
+            .wait()
+            .map_err(|err| Failure::Failed(eyre!("wait for the example: {err}")))?;
+        let mut stderr = String::new();
+        self.stderr
+            .read_to_string(&mut stderr)
+            .map_err(|err| Failure::Failed(eyre!("read the example error: {err}")))?;
+        if let Some(reason) = cluster_skip_message(&stderr, None) {
+            return Err(Failure::Skipped(reason));
+        }
+        Err(Failure::Failed(eyre!(
+            "the example exited ({status:?}) before printing its details:\n{stderr}"
+        )))
+    }
+
+    /// Reads the remaining output and waits for the process.
+    fn finish(mut self) -> std::result::Result<(ExitStatus, String, String), Failure> {
+        let mut rest = String::new();
+        self.stdout
+            .read_to_string(&mut rest)
+            .map_err(|err| Failure::Failed(eyre!("read the example output: {err}")))?;
+        let mut stderr = String::new();
+        self.stderr
+            .read_to_string(&mut stderr)
+            .map_err(|err| Failure::Failed(eyre!("read the example error: {err}")))?;
+        let status = self
+            .child
+            .wait()
+            .map_err(|err| Failure::Failed(eyre!("wait for the example: {err}")))?;
+        Ok((status, format!("{}{rest}", self.transcript), stderr))
+    }
+}
+
+/// Opens a real connection with the printed details and `SECRET`.
+fn authenticate(metadata: &Metadata) -> Result<()> {
+    let url = format!(
+        "postgres://{}:{}@{}:{}/postgres",
+        metadata.user, SECRET, metadata.host, metadata.port,
+    );
+    let mut connection = PgConnection::establish(&url)
+        .map_err(|err| eyre!("the example cluster rejected the password: {err}"))?;
+    sql_query("SELECT 1").execute(&mut connection)?;
+    Ok(())
+}
+
+/// Returns the example binary built beside the running test binary.
+fn example_binary() -> PathBuf {
+    let executable = std::env::current_exe().expect("current test executable");
+    let profile = executable
+        .parent()
+        .and_then(Path::parent)
+        .expect("cargo profile directory");
+    let binary = profile.join("examples").join("root_playbook_cluster");
+    assert!(
+        binary.is_file(),
+        "the example must be built with --all-targets: {}",
+        binary.display(),
+    );
+    binary
+}
+
+/// Asserts the example exited successfully.
+fn ensure_success(status: ExitStatus, stderr: &str) -> std::result::Result<(), Failure> {
+    if status.success() {
+        Ok(())
+    } else {
+        Err(Failure::Failed(eyre!(
+            "the example failed ({status:?}):\n{stderr}"
+        )))
+    }
+}
+
+/// Asserts neither stream printed the superuser password.
+fn ensure_no_secret(stdout: &str, stderr: &str) -> std::result::Result<(), Failure> {
+    if stdout.contains(SECRET) || stderr.contains(SECRET) {
+        return Err(Failure::Failed(eyre!(
+            "the example printed the superuser password"
+        )));
+    }
+    Ok(())
+}
+
+/// Asserts the data directory survived the stop.
+fn ensure_data_dir_exists(sandbox: &TestSandbox) -> std::result::Result<(), Failure> {
+    let marker = sandbox.data_dir().join("PG_VERSION");
+    if marker.is_file() {
+        Ok(())
+    } else {
+        Err(Failure::Failed(eyre!(
+            "CleanupMode::None did not preserve {}",
+            sandbox.data_dir(),
+        )))
+    }
+}
