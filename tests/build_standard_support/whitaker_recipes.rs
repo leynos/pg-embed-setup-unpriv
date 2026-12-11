@@ -6,14 +6,18 @@
 //! the reader must refuse.
 
 /// A compliant `lint-whitaker` line, as `make -n` prints it.
-pub const WHITAKER_OK: &str =
-    "env -u CARGO_ENCODED_RUSTFLAGS -u CARGO_BUILD_RUSTFLAGS -u CARGO_PROFILE_DEV_CODEGEN_BACKEND \
-     -u CARGO_BUILD_TARGET -u CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER -u \
-     CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS -u CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER \
-     -u CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS -u CARGO_TARGET_X86_64_APPLE_DARWIN_LINKER -u \
-     CARGO_TARGET_X86_64_APPLE_DARWIN_RUSTFLAGS -u CFLAGS -u LDFLAGS RUSTFLAGS= \
-     DYLINT_RUSTFLAGS=\"-D warnings\" whitaker --all --fail-on-no-libraries -- --all-targets \
-     --all-features";
+pub const WHITAKER_OK: &str = concat!(
+    "env -u CARGO_ENCODED_RUSTFLAGS -u CARGO_BUILD_RUSTFLAGS ",
+    "-u CARGO_PROFILE_DEV_CODEGEN_BACKEND -u CARGO_BUILD_TARGET ",
+    "-u CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER ",
+    "-u CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS ",
+    "-u CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER ",
+    "-u CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS ",
+    "-u CARGO_TARGET_X86_64_APPLE_DARWIN_LINKER ",
+    "-u CARGO_TARGET_X86_64_APPLE_DARWIN_RUSTFLAGS -u CFLAGS -u LDFLAGS ",
+    "RUSTFLAGS= DYLINT_RUSTFLAGS=\"-D warnings\" whitaker --all ",
+    "--fail-on-no-libraries -- --all-targets --all-features",
+);
 
 /// Recipes whose library or target selection must be refused: the wrong program, a wrong or
 /// absent library, a missing guard, a guard or target option after the separator, or a flag
