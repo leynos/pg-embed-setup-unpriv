@@ -286,7 +286,7 @@ mod tests {
         /// Any supported fence pair preserves its generated body.
         #[test]
         fn fence_bodies_round_trip(
-            character in prop::sample::select(['`', '~']),
+            character in prop::sample::select(vec!['`', '~']),
             length in 3usize..=6,
             body in "[a-z0-9 ,.!?\\-]{0,80}",
         ) {
