@@ -275,6 +275,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Install unzip on Windows
+        if: ${{ runner.os == 'Windows' }}
+        shell: pwsh
+        # The pinned setup-rust action installs cargo-binstall through a script
+        # that calls unzip, which current windows-latest images do not provide.
+        run: choco install unzip -y --no-progress
       - name: Setup Rust
         uses: leynos/shared-actions/.github/actions/setup-rust@46fdc6895e463f3b4eb6f015cdb983ba4b4e705f
         with:
@@ -366,6 +372,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Install unzip on Windows
+        if: ${{ runner.os == 'Windows' }}
+        shell: pwsh
+        # The pinned setup-rust action installs cargo-binstall through a script
+        # that calls unzip, which current windows-latest images do not provide.
+        run: choco install unzip -y --no-progress
       - name: Setup Rust
         uses: leynos/shared-actions/.github/actions/setup-rust@46fdc6895e463f3b4eb6f015cdb983ba4b4e705f
         with:
