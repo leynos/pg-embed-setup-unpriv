@@ -113,6 +113,31 @@ fn no_cluster_yields_none_without_reading(scratch: Result<Scratch>) {
     assert_eq!(stored, None);
 }
 
+/// A nonregular `PG_VERSION` entry is not an initialized cluster.
+///
+/// The marker counts only when `metadata.is_file()` is true, so a directory
+/// named `PG_VERSION` must read as no cluster rather than as a probe failure.
+#[rstest]
+fn a_nonregular_marker_reads_as_no_cluster(scratch: Result<Scratch>) {
+    let dir = scratch.expect("scratch");
+    std::fs::create_dir(dir.data_dir.join(PG_VERSION_MARKER)).expect("marker directory");
+    let stored = stored_cluster_password(&dir.data_dir, &dir.password_file)
+        .expect("a nonregular marker is not a probe failure");
+    assert_eq!(stored, None);
+}
+
+/// Invalid UTF-8 in the password file is unreadable, not missing.
+#[rstest]
+fn an_invalid_utf8_password_file_is_unreadable(scratch: Result<Scratch>) {
+    let dir = scratch.expect("scratch");
+    dir.with_cluster().expect("cluster");
+    std::fs::write(&dir.password_file, b"\xff\xfe").expect("stored bytes");
+    let err = stored_cluster_password(&dir.data_dir, &dir.password_file)
+        .expect_err("invalid UTF-8 must not read as a password");
+    assert_eq!(err.kind(), BootstrapErrorKind::ClusterPasswordUnreadable);
+    assert!(err.to_string().contains("cannot be read"), "{err}");
+}
+
 /// A cluster without a readable password file fails with a named remedy.
 #[rstest]
 #[case::missing(None, "is missing", BootstrapErrorKind::ClusterPasswordMissing)]
