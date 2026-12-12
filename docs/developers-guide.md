@@ -96,10 +96,10 @@ records the permission limitation by returning early.
 
 ## Fetching dependencies before tests
 
-Several tests start their own `cargo`, trybuild fixtures among them. Cargo
-resolves dependencies while it holds the package-cache lock in `$CARGO_HOME`,
-so a nested `cargo` that resolves cold can wait on another repository's build
-for many minutes. The fix is to fetch once, before any test starts:
+Cargo resolves dependencies while it holds the package-cache lock in
+`$CARGO_HOME`, so a run that starts cold can wait on another repository's build
+for many minutes, and a resolution failure would surface halfway through the
+suite. The fix is to fetch once, before any test starts:
 
 - `make test` depends on the `fetch` target, which runs
   `cargo fetch --locked`. A failed fetch stops the run.
@@ -110,27 +110,20 @@ for many minutes. The fix is to fetch once, before any test starts:
 Prepare a direct or offline run with `cargo fetch --locked` first. The estate
 lint rule `nested-cargo-offline-tests` checks both.
 
-## Warming the trybuild fixtures before the timed passes
+## Public-surface fixtures compile with the test suite
 
-The `ui` test compiles its trybuild fixtures in a generated project under
-`target/tests/trybuild`. Neither `cargo test --no-run` nor nextest's own build
-fills that tree, so on a cold target the timed `ui` test paid for the fixture
-builds inside its slow-timeout allowance. `make test` pays for them first,
-outside nextest's timer: it compiles the test binaries with
-`cargo test --no-run --all-targets --all-features`, then runs the `ui` binary
-once under the first pass's feature set (`--all-features`). The second pass
-(`--no-default-features --features dev-worker`) never builds `ui`, which
-requires the `cluster-unit-tests` feature, so it needs no warm-up. The warm-up
-shares its pass's feature set and build options, so keep the two in step when
-the pass changes. The documentation examples run last, through
-`$(MAKE) test-doc`, because a `test` prerequisite that runs tests would run
-before the warm-up.
+`tests/ui.rs` includes each fixture under `tests/ui/pass` as a module and runs
+its `verify_surface` from the `ui` integration test binary. The fixtures are
+therefore compiled by the same Cargo invocation as the rest of the suite, and
+the test itself only exercises already-built code.
 
-The estate rule `nested-cargo-cold-build` (NC-010) reads this arrangement. It
-reports an indeterminate EN-001 for the two passes: the manifest names its test
-targets (`[[test]]`), so the reader cannot yet tell which binary compiles the
-fixtures, and it does not read `required-features`. The warm-up is real, and
-the findings record reader limits, not a cold build.
+This is deliberate. When the fixtures were compiled through a nested `trybuild`
+build, the test measured the shared compiler queue rather than the public
+surfaces: on a loaded host a cold worktree timed out at 900 s with 160–360
+compiler invocations ahead of its build (#383). Including the fixtures as
+modules also gives Windows the same checks as every other platform. `make test`
+needs no warm-up step, and `.config/nextest.toml` keeps only the cluster tier
+above the default per-test budget.
 
 ## Feature coverage in CI
 
@@ -303,16 +296,16 @@ use an empty `RUSTC_WRAPPER`, which Cargo treats as unset:
   `RUSTC_WRAPPER=` through `sudo -E env`. Root's rustc would otherwise talk to
   a server owned by the runner user, which cannot write into the target
   directory root created, so the first crate fails with "Permission denied".
-- **Unprivileged test step** (`Test with all features (unprivileged)`): nested
-  trybuild compilations have exceeded the slow timeout when using sccache on
-  hosted runners. The non-Windows UI cases now share one trybuild invocation,
-  avoiding competing Cargo processes for the same generated build directory.
+- **Unprivileged test step** (`Test with all features (unprivileged)`): runs
+  plain rustc. It first cleared the wrapper because its UI cases used nested
+  trybuild builds that exceeded their slow timeout under sccache; those
+  fixtures now compile with the test binary, and the wrapper stays empty so the
+  serial-group step below reuses the same build.
 - **Windows test and packaging jobs** use plain rustc because sccache's expanded
   command exceeds the Windows process command-line limit.
 
 `scripts/tests/test_rustc_wrapper_contract.py` checks the root and unprivileged
-steps. Local builds retain the configured compiler admission wrapper, including
-nested trybuild compilations.
+steps. Local builds retain the configured compiler admission wrapper.
 
 ## Test worker staging
 
@@ -1277,12 +1270,12 @@ Four independent timers can end a test run, and the canonical statement of how
 they must be ordered lives in the `generate-coverage` README in
 [`leynos/shared-actions`][shared-actions-coverage]. All four are set here.
 
-| Tier                     | What it bounds                     | Where it is set                               | Current value                                            |
-| ------------------------ | ---------------------------------- | --------------------------------------------- | -------------------------------------------------------- |
-| Per-test `slow-timeout`  | one test                           | `.config/nextest.toml`                        | 180 s default; 30 s, 300 s and 900 s for three overrides |
-| nextest `global-timeout` | the whole test run                 | `.config/nextest.toml`                        | 1,100 s                                                  |
-| Cargo watchdog           | one `cargo` invocation, wall clock | `RUN_RUST_CARGO_WAIT_TIMEOUT` at job level    | 1,800 s (30 m)                                           |
-| Job `timeout-minutes`    | the whole job                      | job level in `ci.yml` and `coverage-main.yml` | 66 m                                                     |
+| Tier                     | What it bounds                     | Where it is set                               | Current value                                   |
+| ------------------------ | ---------------------------------- | --------------------------------------------- | ----------------------------------------------- |
+| Per-test `slow-timeout`  | one test                           | `.config/nextest.toml`                        | 180 s default; 30 s and 300 s for two overrides |
+| nextest `global-timeout` | the whole test run                 | `.config/nextest.toml`                        | 1,100 s                                         |
+| Cargo watchdog           | one `cargo` invocation, wall clock | `RUN_RUST_CARGO_WAIT_TIMEOUT` at job level    | 1,800 s (30 m)                                  |
+| Job `timeout-minutes`    | the whole job                      | job level in `ci.yml` and `coverage-main.yml` | 66 m                                            |
 
 *Table: the timers that can end a run, innermost first.*
 
@@ -1311,8 +1304,9 @@ allowance still covers child startup and waiting. Tier membership and
 serial-group membership are separate questions, and the contracts check each
 list on its own terms.
 
-The cluster tier is 300 s, not the 360 s the `ui` override used before it was
-raised for the macOS trybuild builds. `ui` remains at 900 s.
+The cluster tier is 300 s and is the only override above the default. The `ui`
+fixtures compile with the integration test binary, so that binary runs in
+milliseconds and needs no separate allowance (#383).
 
 A repeat on a warm host of the same class, after the tier was in place, ran the
 same single test in 1.479 s and the whole suite in 920 s: 1,062 of 1,063 tests
@@ -1320,8 +1314,8 @@ passed with no cluster timeout, and the slowest cluster test took 1.900 s. The
 132.893 s figure is the cold, uncontended measurement the tier is sized
 against; the warm repeat shows the allowance stops binding once the install
 tree is cached. The run's one timeout was the `ui` trybuild test, which
-compiles six fixtures inside a shared and heavily loaded compiler pool and has
-its own 900 s tier.
+compiled its fixtures inside a shared and heavily loaded compiler pool; those
+fixtures now compile with the suite.
 
 ### The outermost tier was missing
 

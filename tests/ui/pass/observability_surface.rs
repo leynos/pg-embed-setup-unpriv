@@ -1,10 +1,10 @@
 //! Compile-time fixture for the metrics public surface.
 //!
-//! `tests/ui.rs` uses this as a non-Windows trybuild pass fixture and as a
-//! directly included Windows smoke-compile module, so the `observability`
-//! module's exports stay reachable from a consumer crate: `Metric`, every
-//! bounded outcome type it carries, the `MetricsRecorder` trait,
-//! `install_metrics_recorder` and the guard it returns.
+//! `tests/ui.rs` includes this as a module of the `ui` integration test on
+//! every platform, so the `observability` module's exports stay reachable from
+//! a consumer crate: `Metric`, every bounded outcome type it carries, the
+//! `MetricsRecorder` trait, `install_metrics_recorder` and the guard it
+//! returns.
 //!
 //! The unit tests exercise the same items from inside the crate, where a
 //! `pub(crate)` path or a `#[doc(hidden)]` re-export would still compile. Only
@@ -47,7 +47,7 @@ impl MetricsRecorder for Collected {
 /// The enum is `#[non_exhaustive]`, so a consumer's `match` must carry a
 /// wildcard arm. The fixture spells out every variant a consumer can name
 /// today and proves the required wildcard arm compiles.
-fn describe_outcome(outcome: PasswordReuseOutcomeMetric) -> &'static str {
+const fn describe_outcome(outcome: PasswordReuseOutcomeMetric) -> &'static str {
     match outcome {
         PasswordReuseOutcomeMetric::Reused => "reused",
         PasswordReuseOutcomeMetric::ExplicitPassword => "explicit",
@@ -64,7 +64,7 @@ fn describe_outcome(outcome: PasswordReuseOutcomeMetric) -> &'static str {
 
 /// Names every orphan-watcher outcome the way a consumer would, with the
 /// wildcard arm the `#[non_exhaustive]` enum requires.
-fn describe_watcher_outcome(outcome: OrphanWatcherOutcomeMetric) -> &'static str {
+const fn describe_watcher_outcome(outcome: OrphanWatcherOutcomeMetric) -> &'static str {
     match outcome {
         OrphanWatcherOutcomeMetric::Disabled => "disabled",
         OrphanWatcherOutcomeMetric::NotASlot => "not_a_slot",
@@ -79,7 +79,7 @@ fn describe_watcher_outcome(outcome: OrphanWatcherOutcomeMetric) -> &'static str
 
 /// Names every extension-hook outcome a consumer can match, with the
 /// wildcard arm the `#[non_exhaustive]` enum requires.
-fn describe_hook_outcome(outcome: ExtensionHookOutcomeMetric) -> &'static str {
+const fn describe_hook_outcome(outcome: ExtensionHookOutcomeMetric) -> &'static str {
     match outcome {
         ExtensionHookOutcomeMetric::Installed => "installed",
         ExtensionHookOutcomeMetric::ConfigInvalid => "config_invalid",
@@ -97,7 +97,7 @@ fn describe_hook_outcome(outcome: ExtensionHookOutcomeMetric) -> &'static str {
 }
 
 /// Names every cache-entry state a consumer can match.
-fn describe_cache_state(state: ExtensionCacheStateMetric) -> &'static str {
+const fn describe_cache_state(state: ExtensionCacheStateMetric) -> &'static str {
     match state {
         ExtensionCacheStateMetric::Missing => "missing",
         ExtensionCacheStateMetric::Valid => "valid",
@@ -108,7 +108,7 @@ fn describe_cache_state(state: ExtensionCacheStateMetric) -> &'static str {
 }
 
 /// Names every download outcome a consumer can match.
-fn describe_download_outcome(outcome: ExtensionDownloadOutcomeMetric) -> &'static str {
+const fn describe_download_outcome(outcome: ExtensionDownloadOutcomeMetric) -> &'static str {
     match outcome {
         ExtensionDownloadOutcomeMetric::Completed => "completed",
         ExtensionDownloadOutcomeMetric::PermanentFailure => "permanent_failure",
@@ -121,7 +121,7 @@ fn describe_download_outcome(outcome: ExtensionDownloadOutcomeMetric) -> &'stati
 }
 
 /// Names every download target a consumer can match.
-fn describe_download_target(target: ExtensionDownloadTargetMetric) -> &'static str {
+const fn describe_download_target(target: ExtensionDownloadTargetMetric) -> &'static str {
     match target {
         ExtensionDownloadTargetMetric::Manifest => "manifest",
         ExtensionDownloadTargetMetric::Archive => "archive",
@@ -130,7 +130,7 @@ fn describe_download_target(target: ExtensionDownloadTargetMetric) -> &'static s
 }
 
 /// Names every archive-validation outcome a consumer can match.
-fn describe_archive_outcome(outcome: ExtensionArchiveOutcomeMetric) -> &'static str {
+const fn describe_archive_outcome(outcome: ExtensionArchiveOutcomeMetric) -> &'static str {
     match outcome {
         ExtensionArchiveOutcomeMetric::Accepted => "accepted",
         ExtensionArchiveOutcomeMetric::EntryPathRefused => "entry_path_refused",
@@ -142,7 +142,7 @@ fn describe_archive_outcome(outcome: ExtensionArchiveOutcomeMetric) -> &'static 
 }
 
 /// Names every per-file outcome a consumer can match.
-fn describe_file_outcome(outcome: ExtensionFileOutcomeMetric) -> &'static str {
+const fn describe_file_outcome(outcome: ExtensionFileOutcomeMetric) -> &'static str {
     match outcome {
         ExtensionFileOutcomeMetric::Written => "written",
         ExtensionFileOutcomeMetric::Reused => "reused",
@@ -152,7 +152,7 @@ fn describe_file_outcome(outcome: ExtensionFileOutcomeMetric) -> &'static str {
 
 /// Destructures a `Metric` the way a consumer forwarding to its own backend
 /// would.
-fn describe_metric(metric: Metric) -> &'static str {
+const fn describe_metric(metric: Metric) -> &'static str {
     match metric {
         Metric::PasswordReuse(outcome) => describe_outcome(outcome),
         Metric::OrphanWatcher(outcome) => describe_watcher_outcome(outcome),
@@ -230,6 +230,3 @@ pub fn verify_surface() {
     let seen = recorder.0.lock().unwrap_or_else(PoisonError::into_inner);
     assert_eq!(seen.as_slice(), &[expected]);
 }
-
-#[cfg(not(windows))]
-fn main() { verify_surface(); }

@@ -3,17 +3,16 @@
 nextest's default profile bounds every test at 180 s, and three
 settings can raise or lower that bound: the profile's own table, an
 override matched by a filter, and a test group's slot. This contract
-pins the two above-default tiers, the exact binaries each names, and
+pins the above-default cluster tier, the exact binaries it names, and
 the one-slot group every cross-process lock consumer joins.
 
 Each budget here is written once and derived from nothing, because an
 ordering check alone accepts a wide range of values: a cluster tier
-reverted to nextest's 180 s default would still sit below the 900 s
-``ui`` override and the 1,100 s whole-run budget, so only a pin by
-value catches it. The scope is pinned structurally through the readers
-exercised in ``test_nextest_filters_contract.py``, and the order
-against the outer tiers is checked in
-``test_timeout_ordering_contract.py``.
+reverted to nextest's 180 s default would still sit below the 1,100 s
+whole-run budget, so only a pin by value catches it. The scope is
+pinned structurally through the readers exercised in
+``test_nextest_filters_contract.py``, and the order against the outer
+tiers is checked in ``test_timeout_ordering_contract.py``.
 
 See "Test timeouts: four tiers, outermost last" in
 ``docs/developers-guide.md``.
@@ -39,11 +38,6 @@ from timeout_budgets import (
 #: The default per-test budget, written once here and derived from nothing,
 #: so the configuration cannot drift away from the value the guide records.
 DEFAULT_BUDGET_SECONDS: typ.Final[Fraction] = Fraction(180)
-
-#: The budget the `binary(=ui)` override gives its tests, written once here
-#: and derived from nothing, so the guide and the configuration stay one
-#: statement. The slowest macOS trybuild tests measured 316 s.
-UI_BUDGET_SECONDS: typ.Final[Fraction] = Fraction(900)
 
 #: The budget the cluster tier gives its tests. Sized against the slowest
 #: uncontended cluster test measured on the host #247 was filed from:
@@ -144,9 +138,9 @@ def test_the_default_profile_bounds_a_test_no_override_matches(
 
     ``largest_test_allowance`` reports the largest budget anywhere in
     the file, so deleting ``[profile.default]``'s own ``slow-timeout``
-    and leaving the `ui` and `settings` overrides behind still reports
-    900 s while every test those overrides do not match runs with no
-    bound at all. Nothing else here would notice.
+    and leaving the `settings` and cluster overrides behind still
+    reports 300 s while every test those overrides do not match runs
+    with no bound at all. Nothing else here would notice.
 
     Proved by mutation: commenting out the profile's own
     ``slow-timeout`` fails this test and nothing else.
@@ -158,22 +152,22 @@ def test_the_default_profile_bounds_a_test_no_override_matches(
     )
 
 
-def test_only_ui_and_the_cluster_tier_exceed_the_default_budget(
+def test_only_the_cluster_tier_exceeds_the_default_budget(
     nextest_config: str,
 ) -> None:
-    """Exactly two tiers sit above the default, in the order the guide lists.
+    """Exactly one tier sits above the default, and it is the cluster tier.
 
-    The `ui` tests are trybuild builds that run for about five minutes on a
-    macOS runner, so their budget is the largest in the file. The cluster
-    tier is the other deliberate rise. Widening either override (to
-    ``all()``, or by adding a binary) would quietly give every other test
-    the same allowance, and a real hang in them would then take that long
-    to fail. A duplicate declaration would let a later one win without
-    changing the list this contract checks.
+    The cluster binaries start or share a real PostgreSQL cluster, so their
+    tier is the deliberate rise above the default. Widening the override (to
+    ``all()``, or by adding a binary) would quietly give every other test the
+    same allowance, and a real hang in them would then take that long to fail.
+    A duplicate declaration would let a later one win without changing the
+    list this contract checks. The `ui` fixtures no longer appear here: they
+    compile as modules of the integration test and need no extra budget.
 
-    Proved by mutation: changing either override's filter to ``all()``,
-    adding a third above-default override, removing one, swapping their
-    order, or duplicating a tier each fails this test.
+    Proved by mutation: changing the override's filter to ``all()``, adding a
+    second above-default override, removing it, or duplicating the tier each
+    fails this test.
     """
     profile = tomllib.loads(nextest_config)["profile"]["default"]
     default_budget = _budget(profile["slow-timeout"])
@@ -183,23 +177,16 @@ def test_only_ui_and_the_cluster_tier_exceed_the_default_budget(
         if "slow-timeout" in override
         and _budget(override["slow-timeout"]) > default_budget
     ]
-    assert len(longer) == 2, (
-        f"exactly two overrides may exceed the default {default_budget} s "
+    assert len(longer) == 1, (
+        f"exactly one override may exceed the default {default_budget} s "
         f"per-test budget, but these do: "
         f"{[override['filter'] for override in longer]}"
     )
-    assert longer[0]["filter"] == "binary(=ui)", (
-        f"`binary(=ui)` must be the first above-default override; found "
-        f"{longer[0]['filter']!r}"
+    assert binary_names_in_filter(str(longer[0]["filter"])) == CLUSTER_BINARIES, (
+        "the above-default override must name every cluster binary and "
+        f"nothing else; found {binary_names_in_filter(str(longer[0]['filter']))}"
     )
-    assert _budget(longer[0]["slow-timeout"]) == UI_BUDGET_SECONDS, (
-        f"the `binary(=ui)` override must give {UI_BUDGET_SECONDS:.0f}s"
-    )
-    assert binary_names_in_filter(str(longer[1]["filter"])) == CLUSTER_BINARIES, (
-        "the second above-default override must name every cluster binary and "
-        f"nothing else; found {binary_names_in_filter(str(longer[1]['filter']))}"
-    )
-    assert _budget(longer[1]["slow-timeout"]) == CLUSTER_BUDGET_SECONDS, (
+    assert _budget(longer[0]["slow-timeout"]) == CLUSTER_BUDGET_SECONDS, (
         f"the cluster override must give {CLUSTER_BUDGET_SECONDS:.0f}s"
     )
 
@@ -261,15 +248,14 @@ def test_the_cluster_budget_is_the_one_the_measurement_supports(
     )
 
 
-def test_the_cluster_budget_sits_between_the_default_and_ui(
+def test_the_cluster_budget_sits_above_the_default_and_inside_the_whole_run(
     nextest_config: str,
 ) -> None:
-    """The new tier is inside both its neighbours, and inside the whole run.
+    """The cluster tier is above the default and inside the whole run.
 
-    A cluster budget below the default would make the tier pointless,
-    above `ui` would invert the documented order, and above the
-    whole-run budget would let the run end before a cluster test could
-    use its allowance.
+    A cluster budget below the default would make the tier pointless, and one
+    above the whole-run budget would let the run end before a cluster test
+    could use its allowance.
     """
     profile = tomllib.loads(nextest_config)["profile"]["default"]
     default_budget = _budget(profile["slow-timeout"])
@@ -280,9 +266,9 @@ def test_the_cluster_budget_sits_between_the_default_and_ui(
         f"the default per-test budget is {default_budget:.0f}s, not the "
         f"{DEFAULT_BUDGET_SECONDS:.0f}s the guide states"
     )
-    assert default_budget < cluster < UI_BUDGET_SECONDS, (
-        f"the order must be default < cluster < ui; found "
-        f"{default_budget:.0f}s, {cluster:.0f}s, {UI_BUDGET_SECONDS:.0f}s"
+    assert default_budget < cluster, (
+        f"the order must be default < cluster; found "
+        f"{default_budget:.0f}s, {cluster:.0f}s"
     )
     assert whole_run is not None, "no global-timeout is set"
     assert cluster < whole_run, (
@@ -336,33 +322,6 @@ def test_the_serial_group_holds_every_lock_consumer(nextest_config: str) -> None
     assert EMBEDDED_SERIAL_TERM in filter_text, (
         "the serial group must carry the embedded lock-test term so the "
         "lock's own unit tests do not take it outside the group"
-    )
-
-
-def test_the_ui_binary_budget_is_the_one_the_guide_states(
-    nextest_config: str,
-) -> None:
-    """The `ui` override's budget is pinned by value, not only scoped.
-
-    The scope test above passes for any budget above the default, so
-    reverting the override to its old 360 s would leave it green while the
-    macOS runner's slow trybuild tests (measured up to 316 s) timed out
-    again. The ordering checks accept 360 s as well, because they only
-    compare the budget with the whole-run timeout.
-
-    Proved by mutation: setting the override's period back to ``360s`` fails
-    this test and nothing else.
-    """
-    overrides = tomllib.loads(nextest_config)["profile"]["default"]["overrides"]
-    budgets = [
-        _budget(override["slow-timeout"])
-        for override in overrides
-        if override.get("filter") == "binary(=ui)" and "slow-timeout" in override
-    ]
-    assert budgets == [UI_BUDGET_SECONDS], (
-        f"the `binary(=ui)` override must give a budget of "
-        f"{UI_BUDGET_SECONDS:.0f}s (period times terminate-after); found "
-        f"{[f'{budget:.0f}s' for budget in budgets]}"
     )
 
 
