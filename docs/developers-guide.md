@@ -638,6 +638,11 @@ sidecar on each runner. The release workflow audits published asset URLs with
 the same pinned cargo-binstall bootstrap before the draft release is published,
 and verifies every downloaded sidecar first.
 
+Both Windows matrix jobs in the pull-request workflow (`cross-platform-tests`
+and `binstall-packaging`) install `unzip` through Chocolatey before the pinned
+`Setup Rust` action runs, because that action needs `unzip` to install
+cargo-binstall. The step is skipped on non-Windows runners.
+
 Every pull request also runs `release-dry-run.yml`, which calls
 `release-package.yml` with no tag. The packaging steps of a release are
 therefore exercised on every change, by a workflow that holds only
@@ -1536,35 +1541,59 @@ for the same reason.
 
 ## Password reuse
 
-`src/bootstrap/prepare/password.rs` keeps a reused data directory reachable.
+`src/bootstrap/prepare/password/mod.rs` keeps a reused data directory reachable.
 `stored_cluster_password` is the query: `Ok(None)` when the data directory has
-no `PG_VERSION` marker, the stored password otherwise, and an error (with the
-`PG_PASSWORD` and remove-the-cluster remedies) when the file the bootstrap
-handed to `initdb` is missing, unreadable, or empty. `reuse_existing_password`
-is the command: it applies the query to `settings.password` unless the caller
-supplied an explicit password, and returns a `PasswordReuseOutcome`. That enum
-covers the three success results only. It supplies the bounded `outcome` field
-of the `password_reuse` tracing event on those branches; the four failure
-labels below are values of the same field that the enum does not carry, because
-a failure returns an error rather than an outcome. Neither a path nor a secret
-is ever a label. Both bootstrap paths (`bootstrap_unprivileged` and
-`bootstrap_with_root`) call it immediately after the settings paths are
-resolved and before the sanitized settings are logged, so the password file is
-the one that `resolve_settings_paths_*` derived (`<install>/.pgpass`). Both
-functions and the outcome enum are exported at the crate root.
+no regular-file `PG_VERSION` marker, the stored password otherwise, and an
+error (with the `PG_PASSWORD` and remove-the-cluster remedies) when the file
+the bootstrap handed to `initdb` is missing, unreadable, or empty. A nonregular
+entry named `PG_VERSION` reads as no cluster, and only `NotFound` among probe
+errors means absence; any other probe error is a failure.
+`reuse_existing_password` is the command: it applies the query to
+`settings.password` unless the caller supplied an explicit password, and
+returns a `PasswordReuseOutcome`. That enum covers the three success results
+only. It supplies the bounded `outcome` field of the `password_reuse` tracing
+event on those branches; the four failure labels below are values of the same
+field that the enum does not carry, because a failure returns an error rather
+than an outcome. Neither a path nor a secret is ever a label. Both bootstrap
+paths (`bootstrap_unprivileged` and `bootstrap_with_root`) call it immediately
+after the settings paths are resolved and before the sanitized settings are
+logged, so the password file is the one that `resolve_settings_paths_*` derived
+(`<install>/.pgpass`). Both functions and the outcome enum are exported at the
+crate root.
 
-The query publishes nothing. `stored_cluster_password`, and the two private
-helpers behind it, read and categorize but never emit, so calling the public
-query has no observable effect beyond its return value. A failure carries its
-bounded label to the caller in a private `PasswordQueryFailure`, and
-`reuse_existing_password` is the single place that emits: the `password_reuse`
-event at warning level with `outcome` set to `probe_failed`, `missing_file`,
-`unreadable_file`, or `empty_file`, before the error is returned. Those four
-are additional bounded values of the tracing field, beyond the three the
-returned enum carries, so the field's full label set has seven values and
-matches `PasswordReuseOutcomeMetric` rather than `PasswordReuseOutcome`. A
-bootstrap that refuses a stale cluster is therefore visible in the log without
-the caller rendering the error, while the query stays free of side effects.
+The decision is separate from the filesystem
+([ADR 008](adrs/adr-0008-injected-password-store-boundary.md)). This is the
+targeted private seam permitted by
+[ADR 007](adrs/adr-0007-keep-ambient-input-output-behind-focused-helpers.md),
+not a crate-wide port-and-adapter architecture; the extension hook keeps its
+focused helpers. `src/bootstrap/prepare/password/mod.rs` is the facade;
+`password/policy.rs` holds the private `PasswordStore` port and the decision
+table, and `password/filesystem.rs` is the production adapter that resolves the
+`PG_VERSION` marker and the password file. The policy names no `std::fs`,
+`camino`, `tracing` or `postgresql_embedded` type: an explicit password wins
+before the store is consulted, a cluster must yield a usable password, and the
+adapter translates I/O results into the private `PasswordQueryFailure` that
+carries the bounded label and the categorized error. The plan's typed
+`Cause`/`PasswordFileFailure` shape was not adopted; ADR 008 records why the
+bounded `PasswordQueryFailure` is the domain state. Its functions take
+`&S where S: PasswordStore`, so the policy tests in `password/policy_tests.rs`
+drive every branch with an in-memory store. The decision type redacts the
+adopted password in its `Debug` rendering. The adapter keeps the real directory
+tests in `password_tests.rs` as its fidelity check.
+
+The query publishes nothing. `stored_cluster_password`, and the private policy
+and filesystem adapter behind it, read and categorize but never emit, so
+calling the public query has no observable effect beyond its return value. A
+failure carries its bounded label to the caller in a private
+`PasswordQueryFailure`, and `reuse_existing_password` is the single place that
+emits: the `password_reuse` event at warning level with `outcome` set to
+`probe_failed`, `missing_file`, `unreadable_file`, or `empty_file`, before the
+error is returned. Those four are additional bounded values of the tracing
+field, beyond the three the returned enum carries, so the field's full label
+set has seven values and matches `PasswordReuseOutcomeMetric` rather than
+`PasswordReuseOutcome`. A bootstrap that refuses a stale cluster is therefore
+visible in the log without the caller rendering the error, while the query
+stays free of side effects.
 
 ### Metrics
 
@@ -1808,9 +1837,12 @@ before the password file's permissions are set. When the data directory holds no
 `postgresql_embedded` writes the password the bootstrap reports before `initdb`
 reads it (#259). The design document records the reasoning.
 
-- **Scope.** Call it only from preparation. It reuses `password.rs`'s
-  `has_cluster_marker`, so the "no cluster" test is the one password reuse
-  applies, including its refusal to read an unsearchable directory as empty.
+- **Scope.** Call it only from preparation. It calls the same
+  `filesystem::has_cluster` probe in `password/filesystem.rs` that password
+  reuse reaches through its `PasswordStore` port, so the "no cluster" test is
+  the one password reuse applies, including its refusal to read an unsearchable
+  directory as empty, and the probe shares password reuse's `probe_failed`
+  conversion without opening the password file.
 - **Failure.** A path that cannot be removed returns
   `ClusterPasswordUnreadable` and logs a `warn` event naming the path and the
   I/O error kind, never the password.
