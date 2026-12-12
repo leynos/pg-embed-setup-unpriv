@@ -289,7 +289,7 @@ release does.
 
 ## The sccache wrapper in CI
 
-The pinned `setup-rust` action (`e693d81d`) starts an sccache server and exports
+The pinned `setup-rust` action (`a84a9e93`) starts an sccache server and exports
 `RUSTC_WRAPPER` (and `SCCACHE_CONF`) for the whole job. The following CI steps
 use an empty `RUSTC_WRAPPER`, which Cargo treats as unset:
 
