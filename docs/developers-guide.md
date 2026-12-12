@@ -94,6 +94,40 @@ asserts the load. The test fails the CI lane when that file cannot be created,
 so a passing Windows job proves the anchoring assertion ran; a non-CI checkout
 records the permission limitation by returning early.
 
+### Root playbook password guard tests
+
+`tests/root_playbook_password_guard.rs` (gated on `cfg(unix)`) loads the bash
+fences from `docs/testing-playbook-root.md` and runs the password handoffs
+against stub commands. The document marks every fence with a
+`<!-- tested-example: <id> -->` comment. `tests/support/root_playbook.rs`
+validates those markers and rejects unmarked, malformed, duplicate, or
+unterminated markers. It accepts backtick and tilde fences with runs of three
+or more delimiters, trims the language tag, and syntax-checks every shell tag
+with the shell it names; the illustrative `rust` fences are not shell-checked.
+
+`tests/support/root_playbook_run.rs` installs the stub `cargo` and `psql`
+commands, records every invocation's inherited password, and redacts it from
+failure diagnostics. Traced runs assign `PS4` inside the child shell, because
+Bash running as root ignores an inherited `PS4`; negative controls remove
+`set +x` from the documented setup and `psql` handoffs and prove the leak is
+detected. `tests/support/root_playbook_pty.rs` (Linux only) drives the silent
+read through `script(1)` and waits for the terminal to report both `-echo` and
+`icanon`, which distinguishes the read from Readline. It needs `script` and
+`stty` on the host.
+
+The crate is in the `no_std_fs_operations` exclusion list in `dylint.toml` for
+the same reason as the other integration-test crates: its support modules stage
+stub files through `std::fs`. The style guide records the privileged-recipe
+exception these tests follow: root- and PostgreSQL-dependent recipes and
+illustrative fragments need a separate privileged harness, while every fence is
+still marked and parsed and the password handoffs run with stubs.
+
+`tests/root_playbook_example_e2e.rs` runs the built example against a real
+cluster in an isolated sandbox. It authenticates with the supplied password,
+checks that the printed details omit it, stops the example with Enter, and
+proves the data directory survives for a second run that closes stdin. The test
+runs in the cluster timeout tier and takes no scenario lock.
+
 ## Fetching dependencies before tests
 
 Several tests start their own `cargo`, trybuild fixtures among them. Cargo
