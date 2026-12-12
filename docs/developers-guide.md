@@ -802,8 +802,8 @@ The first `make test-scripts` command runs under pytest-xdist: `-n auto`, with
 tests are independent, so any distribution works. A test that runs steps
 against a stand-in repository, `rustup`, `cargo`, `make` or `gh` must build it
 under pytest's `tmp_path`, never at a fixed path, because workers run tests at
-the same time. The second command, the doctest run, stays serial on purpose:
-it imports a few modules and takes seconds, so worker start-up would cost more
+the same time. The second command, the doctest run, stays serial on purpose: it
+imports a few modules and takes seconds, so worker start-up would cost more
 than it saves.
 
 The same target holds the nextest timeout contracts. They share
