@@ -228,15 +228,16 @@ selects the class with the runner-selection expression, shown here for
 
 ```yaml
 runs-on: >-
-  ${{ (github.event.pull_request.head.repo.fork
+  ${{ (vars.UBICLOUD_RUNNERS == 'off'
+  || github.event.pull_request.head.repo.fork
   || github.event.pull_request.user.login == 'dependabot[bot]')
   && 'ubuntu-24.04' || 'ubicloud-standard-2-ubuntu-2404' }}
 ```
 
 `ci.yml`'s `msrv` job ("Build at the declared rust-version") runs on
-`ubicloud-standard-2`: it is not a required check, nothing waits on it, and its
-warm median is 155 seconds on `standard-4`, so the smaller shape costs less per
-run even if it takes longer.
+`ubuntu-24.04`: it is not a required check, nothing waits on it, and no
+Ubicloud job restores a cache it writes, so it left Ubicloud when the
+`UBICLOUD_RUNNERS` toggle arrived.
 
 `build-test` is `standard-4` on a measured shortfall: its unprivileged leg ran
 out of disk on `standard-2` (`No space left on device`, run 36565376334). A
@@ -263,24 +264,29 @@ a warm run. A fork's pull request restores a hosted cache that main no longer
 refreshes; fork pull requests are rare here, and a second hosted writer would
 pay double on every main push.
 
-`binstall-packaging` places only its Linux row on Ubicloud. Its `runs-on` reads
-`${{ matrix.runner }}`, and the Linux row's `runner` value is the
-runner-selection expression itself, with the pinned `ubuntu-24.04` as the fork
-arm; the macOS and Windows rows are unchanged, and the required check names
-(which carry the target, not the runner) are too. The job's one ceiling covers
-its slowest row: 15 minutes, twice the 5.5 the Windows row took (run
-36721523547), rounded up to 5. The contract reads a matrix-placed job through
-its rows: each row that names Ubicloud is judged as a runner-selection
-expression, the hosted rows are left alone, and Ubicloud named under a key the
-`runs-on` does not read is refused.
+`binstall-packaging` runs every row on a GitHub-hosted runner. Its `runs-on`
+reads `${{ matrix.runner }}`, and the Linux row's `runner` is the pinned
+`ubuntu-24.04`, as it is for the hosted fork arm; the macOS and Windows rows
+are unchanged, and the required check names (which carry the target, not the
+runner) are too. The job's one ceiling covers its slowest row: 15 minutes,
+twice the 5.5 the Windows row took (run 36721523547), rounded up to 5.
 
 `scripts/tests/test_runner_placement.py` holds this to the files. It evaluates
 the expression for a push or dispatch, a same-repository pull request, a fork
 and a Dependabot pull request, rejects a literal label, inverted arms, another
-label, another condition, a missing Dependabot arm and an actor test, and
-asserts an exact inventory of the jobs that can land on Ubicloud with their
-ceilings. A change that adds, removes or re-times such a job fails it until the
-inventory is updated in the same commit.
+label, another condition, a missing Dependabot arm and an actor test. It no
+longer asserts an inventory of the Ubicloud jobs: that test was deleted under
+the waiver on tests that pin runner placement when the `UBICLOUD_RUNNERS`
+toggle arrived.
+
+`UBICLOUD_RUNNERS` is a repository Actions variable. Unset or `on` changes
+nothing; `off` sends `build-test` and `coverage-upload`, the two jobs still on
+Ubicloud, to the hosted pool (`ubuntu-24.04`, not `ubuntu-latest`: an earlier
+`ubuntu-latest` trial failed a process-table-sensitive coverage test). The
+toggle term sits inside the existing guard, next to the fork and Dependabot
+terms, so those pull requests go hosted whatever the variable says. `msrv` and
+`binstall-packaging` are not required and feed no Ubicloud cache, so they run
+hosted outright.
 
 `release-package.yml`, which `release-dry-run.yml` calls for every pull request
 and `release.yml` for a tag, runs on the hosted `ubuntu-24.04` pool whatever
