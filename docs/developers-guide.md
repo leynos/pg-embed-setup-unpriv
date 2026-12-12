@@ -357,14 +357,15 @@ make lint
 1. `interrogate --fail-under 100 .` — Python docstring coverage at 100%.
 2. `cargo doc --workspace --no-deps` with `RUSTDOCFLAGS` set to deny warnings.
 3. `cargo clippy --all-targets --all-features -- -D warnings`.
-4. `$(WHITAKER) --lib whitaker_suite -- --all-targets --all-features`, the
-   Whitaker Dylint suite, with `DYLINT_RUSTFLAGS="-D warnings"` denying lint
-   warnings (the driver's own `RUSTFLAGS` are cleared first). The route selects
-   the aggregate suite rather than `--all` because the rolling release also
-   stages a standalone `string_continuation_style` library that the suite
-   already registers; loading both aborts rustc with a duplicate lint
-   (`leynos/whitaker#565`), and the pinned installer cannot prune the extra
-   library. Key lints include `module_max_lines` (a 400-line cap per module) and
+4. `$(WHITAKER) --all -- --all-targets --all-features`, the Whitaker Dylint
+   suite, with `DYLINT_RUSTFLAGS="-D warnings"` denying lint warnings (the
+   driver's own `RUSTFLAGS` are cleared first). The route uses `--all` because
+   installer 0.2.12 or later prunes staged libraries by file name, removing
+   everything the installation did not request and leaving only the aggregate
+   suite. An older installer leaves standalone lint libraries beside the suite,
+   and rustc then refuses the duplicate lint registration before any consumer
+   source compiles; keep the installer pin at 0.2.12 or later. Key lints include
+   `module_max_lines` (a 400-line cap per module) and
    `no_expect_outside_tests` (bans `.expect()`/`.unwrap()` outside test-only
    code). Cognitive complexity is not gated by Clippy, because Clippy's
    `cognitive_complexity` scores code after macro expansion and counts
@@ -394,10 +395,12 @@ docstring-coverage policy.
 The Whitaker suite itself is installed by the shared `install-whitaker` action,
 pinned to a commit SHA, which resolves a checksum-verified release archive for
 the installer version named by `WHITAKER_INSTALLER_VERSION`, currently
-`0.2.12`, which builds the Dylint driver from a verified Clippy snapshot
-(earlier versions clone Clippy's deleted `master` branch and fail on a cold
-build). The action is pinned to a full commit SHA of shared-actions, which the
-Dependabot shared-actions group bumps.
+`0.2.12`. That release prunes staged libraries by file name, which is what makes
+`--all` safe in `lint-whitaker`: everything the installation did not request
+is removed. Do not lower the pin. It also builds the Dylint driver from a
+verified Clippy snapshot (earlier versions clone Clippy's deleted `master`
+branch and fail on a cold build). The action is pinned to a full commit SHA of
+shared-actions, which the Dependabot shared-actions group bumps.
 
 Which revisions satisfy the concordat QG-002 rule is the rule's decision: its
 `compliant_install_whitaker_refs` list is derived from reviewed roots, not
@@ -2037,13 +2040,15 @@ encoded flags, backend, target and linker settings through
 Cargo fall back to the flags in `.cargo/config.toml`, and the Concordat rule
 reads an explicit empty assignment as the isolation boundary), and passes the
 warning policy through `DYLINT_RUSTFLAGS`. It selects no LLVM backend, and it
-loads only the aggregate `whitaker_suite` library: the rolling release stages a
-standalone `string_continuation_style` library beside the suite that registers
-the same lint, and `--all` would load both (see `leynos/whitaker#565`).
-`tests/build_standard_contract.rs` reads `make -n lint-whitaker` on a Linux and
-a macOS host for exactly that. In CI, the root job's direct `cargo build`
-assigns the standard's flags in its step environment, because `setup-rust`
-would otherwise export `-D warnings` alone.
+passes `--all`: installer 0.2.12 or later prunes staged libraries by file name,
+so everything the installation did not request is removed and the staging
+directory holds only the aggregate suite. An older installer leaves standalone
+lint libraries beside the suite, and `--all` then aborts rustc with a duplicate
+lint before any consumer source compiles, so the installer pin must stay at
+0.2.12 or later. `tests/build_standard_contract.rs` reads
+`make -n lint-whitaker` on a Linux and a macOS host for exactly that. In CI,
+the root job's direct `cargo build` assigns the standard's flags in its step
+environment, because `setup-rust` would otherwise export `-D warnings` alone.
 
 ### The development footprint
 

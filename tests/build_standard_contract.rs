@@ -41,6 +41,10 @@ mod process;
 mod reader_cases;
 #[path = "build_standard_support/shell.rs"]
 mod shell;
+#[path = "build_standard_support/shell_exhaustive.rs"]
+mod shell_exhaustive;
+#[path = "build_standard_support/whitaker_recipes.rs"]
+mod whitaker_recipes;
 #[path = "build_standard_support/workflow_exhaustive.rs"]
 mod workflow_exhaustive;
 use ci_steps::workflow_problems;
@@ -49,6 +53,7 @@ use coverage_env::coverage_recipe_problems;
 use development::development_problems;
 use make::{Host, Target, held_out_problems, held_out_target_count};
 use process::real_make;
+use whitaker_recipes::{WHITAKER_OK, broken_environment_recipes, broken_selection_recipes};
 
 /// Turns a list of complaints into a test result.
 fn none_of(problems: &Problems) -> Result<(), String> {
@@ -132,8 +137,9 @@ const WHITAKER_CLEARED: [&str; 13] = [
 /// Returns the complaints about the `make -n lint-whitaker` output of one host. The command is the
 /// line whose program the shell executes is Whitaker (after assignments and the `env` wrapper), so
 /// a line that only prints its name does not count; it must clear every inherited setting, assign
-/// no flag, backend or profile in any spelling, pass the warning policy through Dylint's input and
-/// keep the target and feature selections as words, since other Cargo options may follow them.
+/// no flag, backend or profile in any spelling, pass the warning policy through Dylint's input,
+/// select every staged library with `--all`, and keep the target and feature selections as words,
+/// since other Cargo options may follow them.
 fn whitaker_route_problems(recipe: &str, host: &str) -> Problems {
     let Some(whitaker) = recipe.lines().find(|line| {
         shell::executed_program(line).is_some_and(|word| shell::names_program(word, "whitaker"))
@@ -187,8 +193,9 @@ fn assignment_problems(whitaker: &str) -> Problems {
     Problems::new()
 }
 
-/// Returns the complaints about the warning policy and the target and feature selections, which
-/// are read as words because other Cargo options may follow them.
+/// Returns the complaints about the warning policy, the library selection and the target and
+/// feature selections. The selection is read before the `--` Cargo separator, so an option passed
+/// to Cargo cannot satisfy it; the target and feature flags are read as words after it.
 fn selection_problems(whitaker: &str) -> Problems {
     let mut problems = Problems::new();
     if !whitaker.contains("DYLINT_RUSTFLAGS=\"-D warnings") {
@@ -196,10 +203,38 @@ fn selection_problems(whitaker: &str) -> Problems {
             "warnings must reach the check through Dylint's input: {whitaker}"
         ));
     }
+    let arguments = shell::executed_arguments(whitaker);
+    let separator = arguments
+        .iter()
+        .position(|word| word.as_str() == "--")
+        .unwrap_or(arguments.len());
+    let (selection, after) = arguments.split_at(separator);
+    if !selection.iter().any(|word| word.as_str() == "--all") {
+        problems.push(format!(
+            "the selection before `--` must load every staged library with `--all`: {whitaker}"
+        ));
+    }
+    if !selection
+        .iter()
+        .any(|word| word.as_str() == "--fail-on-no-libraries")
+    {
+        problems.push(format!(
+            "the selection before `--` must keep `--fail-on-no-libraries`: {whitaker}"
+        ));
+    }
+    if selection
+        .iter()
+        .any(|word| word.as_str() == "--lib" || word.starts_with("--lib="))
+    {
+        problems.push(format!(
+            "the selection before `--` must not name one library with `--lib`; use `--all`: \
+             {whitaker}"
+        ));
+    }
     problems.extend(
         ["--all-targets", "--all-features"]
             .iter()
-            .filter(|option| !whitaker.split_whitespace().any(|word| word == **option))
+            .filter(|option| !after.iter().any(|word| word.as_str() == **option))
             .map(|option| {
                 format!(
                     "the check must keep {option}, which is how Whitaker reaches every target: \
@@ -253,20 +288,10 @@ fn lint_runs_clippy_and_whitaker() -> Result<(), String> {
     none_of(&lint_problems(&real_make(Target("lint"), Host::Linux)?))
 }
 
-/// A compliant `lint-whitaker` line, as `make -n` prints it.
-const WHITAKER_OK: &str =
-    "env -u CARGO_ENCODED_RUSTFLAGS -u CARGO_BUILD_RUSTFLAGS -u CARGO_PROFILE_DEV_CODEGEN_BACKEND \
-     -u CARGO_BUILD_TARGET -u CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER -u \
-     CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS -u CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER \
-     -u CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS -u CARGO_TARGET_X86_64_APPLE_DARWIN_LINKER -u \
-     CARGO_TARGET_X86_64_APPLE_DARWIN_RUSTFLAGS -u CFLAGS -u LDFLAGS RUSTFLAGS= \
-     DYLINT_RUSTFLAGS=\"-D warnings\" whitaker --all -- --all-targets --all-features";
-
-/// The readers judge canned recipes, so the checks above cannot pass by finding nothing: the
-/// compliant line passes, with and without a trailing Cargo option, and each broken variant is
-/// refused by name.
+/// The readers judge canned recipes, so the checks above cannot pass by finding nothing. The
+/// compliant line passes, with and without a trailing Cargo option.
 #[test]
-fn the_whitaker_and_lint_readers_refuse_each_broken_recipe() -> Result<(), String> {
+fn the_whitaker_reader_accepts_compliant_recipes() -> Result<(), String> {
     none_of(&whitaker_route_problems(WHITAKER_OK, "Linux"))?;
     none_of(&whitaker_route_problems(
         &format!("{WHITAKER_OK} --locked"),
@@ -275,53 +300,56 @@ fn the_whitaker_and_lint_readers_refuse_each_broken_recipe() -> Result<(), Strin
     none_of(&whitaker_route_problems(
         &format!("{WHITAKER_OK} --note \"a #b\""),
         "Linux",
-    ))?;
-    let broken: [(&str, String); 9] = [
-        (
-            "echoed",
-            WHITAKER_OK.replace("whitaker --all", "echo whitaker --all"),
-        ),
-        (
-            "single quoted",
-            WHITAKER_OK.replace("DYLINT", "RUSTFLAGS='-Zthreads=8' DYLINT"),
-        ),
-        (
-            "bare",
-            WHITAKER_OK.replace("DYLINT", "RUSTFLAGS=-Zthreads=8 DYLINT"),
-        ),
-        (
-            "LLVM",
-            WHITAKER_OK.replace("DYLINT", "CARGO_PROFILE_DEV_CODEGEN_BACKEND=llvm DYLINT"),
-        ),
-        ("kept flags", WHITAKER_OK.replace("RUSTFLAGS= ", "")),
-        (
-            "options hidden by a comment",
-            WHITAKER_OK.replace(
-                " --all-targets --all-features",
-                " # --all-targets --all-features",
-            ),
-        ),
-        (
-            "options hidden by a tab-led comment",
-            WHITAKER_OK.replace(
-                " --all-targets --all-features",
-                "\t# --all-targets --all-features",
-            ),
-        ),
-        (
-            "kept build flags",
-            WHITAKER_OK.replace("-u CARGO_BUILD_RUSTFLAGS ", ""),
-        ),
-        (
-            "no warning policy",
-            WHITAKER_OK.replace("DYLINT_RUSTFLAGS=\"-D warnings\" ", ""),
-        ),
-    ];
-    for (name, recipe) in broken {
+    ))
+}
+
+/// Each broken Whitaker recipe is refused by name, so the reader cannot pass by finding nothing.
+#[test]
+fn the_whitaker_reader_refuses_each_broken_recipe() -> Result<(), String> {
+    for (name, recipe) in broken_selection_recipes()
+        .into_iter()
+        .chain(broken_environment_recipes())
+    {
         if whitaker_route_problems(&recipe, "Linux").is_empty() {
             return Err(format!("a recipe with {name} passed: {recipe}"));
         }
     }
+    Ok(())
+}
+
+/// The quoted-assignment recipe must fail the selection check itself, not only
+/// the environment checks, so the case proves a flag in an assignment value
+/// cannot satisfy the library selection.
+#[test]
+fn the_quoted_assignment_case_is_refused_by_the_selection_reader() {
+    let (_, recipe) = broken_selection_recipes()
+        .into_iter()
+        .find(|(name, _)| *name == "flags in a quoted assignment")
+        .expect("the quoted-assignment case is present");
+    let problems = whitaker_route_problems(&recipe, "Linux");
+    assert_eq!(
+        problems.len(),
+        2,
+        "expected exactly the selection complaints: {problems:#?}"
+    );
+    assert!(
+        problems
+            .iter()
+            .any(|problem| problem.contains("load every staged library with `--all`")),
+        "{problems:#?}"
+    );
+    assert!(
+        problems
+            .iter()
+            .any(|problem| problem.contains("keep `--fail-on-no-libraries`")),
+        "{problems:#?}"
+    );
+}
+
+/// The lint reader rejects a recipe that only prints its commands and accepts one that executes
+/// both Cargo Clippy and Whitaker.
+#[test]
+fn the_lint_reader_refuses_printed_recipes() -> Result<(), String> {
     let printed = "echo cargo clippy --all-targets\necho whitaker --all";
     if lint_problems(printed).len() != 2 {
         return Err(format!("a lint recipe that only prints passed: {printed}"));
