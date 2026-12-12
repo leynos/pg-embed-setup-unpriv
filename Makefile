@@ -41,6 +41,7 @@ TYPOS_CONFIG_BUILDER = $(UV_ENV) $(UV) tool run --python 3.14 --from \
 CMD_MOX_VERSION ?= 0.2.0
 HYPOTHESIS_VERSION ?= 6.167.1
 PYTEST_VERSION ?= 9.0.2
+PYTEST_XDIST_VERSION ?= 3.8.0
 PYYAML_VERSION ?= 6.0.3
 SCRIPT_PY_TESTS := scripts/tests/test_cluster_sources_loader_contract.py \
 	scripts/tests/test_cluster_sources_properties.py \
@@ -102,6 +103,7 @@ SCRIPT_PYTEST = $(UV_ENV) $(UV) run --no-project --python 3.13 \
 	--with cyclopts==$(CYCLOPTS_VERSION) \
 	--with hypothesis==$(HYPOTHESIS_VERSION) \
 	--with pytest==$(PYTEST_VERSION) \
+	--with pytest-xdist==$(PYTEST_XDIST_VERSION) \
 	--with pyyaml==$(PYYAML_VERSION) python -m pytest
 MANIFEST_VERSION := $(strip $(shell awk '\
 	/^\[package\]$$/ { in_package = 1; next } \
@@ -216,7 +218,8 @@ test-loom: ## Run the Loom model inventory under an exploration profile
 		--cargo "$(CARGO)"
 
 test-scripts: ## Run the Python release-tooling tests
-	$(SCRIPT_PYTEST) $(SCRIPT_PY_TESTS) -c /dev/null --rootdir=. -p no:cacheprovider
+	$(SCRIPT_PYTEST) -n auto $(SCRIPT_PY_TESTS) -c /dev/null --rootdir=. -p no:cacheprovider
+	# The doctest run stays serial: it imports a few modules and takes seconds.
 	$(SCRIPT_PYTEST) --doctest-modules $(SCRIPT_PY_DOCTESTS) -c /dev/null --rootdir=. -p no:cacheprovider
 
 # `show-config` builds every test target before it can resolve the filters, and
@@ -229,6 +232,8 @@ test-scripts: ## Run the Python release-tooling tests
 # other assignment rebuilds the targets.
 SERIAL_GROUP_RUSTFLAGS = $(if $(strip $(RUSTFLAGS)),$(RUSTFLAGS),-D warnings $(STANDARD_RUSTFLAGS))
 
+# Serial: one 1 s test that asks nextest for its group listing, so xdist's worker
+# start-up would cost more than it saves.
 test-serial-group: ## Ask nextest which tests the `serial` group schedules
 	RUSTFLAGS="$(SERIAL_GROUP_RUSTFLAGS)" $(SCRIPT_PYTEST) scripts/tests/test_nextest_serial_group_cli.py -c /dev/null --rootdir=. -p no:cacheprovider
 

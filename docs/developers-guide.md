@@ -803,6 +803,15 @@ archive packager and the workflow contract tests:
 These contracts read the workflows through `release_workflows.py`, which uses
 the strict `workflow_reader.py` loader.
 
+The first `make test-scripts` command runs under pytest-xdist: `-n auto`, with
+`pytest-xdist` pinned by `PYTEST_XDIST_VERSION` in the Makefile (3.8.0). The
+tests are independent, so any distribution works. A test that runs steps
+against a stand-in repository, `rustup`, `cargo`, `make` or `gh` must build it
+under pytest's `tmp_path`, never at a fixed path, because workers run tests at
+the same time. The second command, the doctest run, stays serial on purpose: it
+imports a few modules and takes seconds, so worker start-up would cost more
+than it saves.
+
 The same target holds the nextest timeout contracts. They share
 `scripts/tests/nextest_filters.py`, a reader that accepts only a flat
 disjunction of `binary(=name)` terms and, for the serial group, one exact
