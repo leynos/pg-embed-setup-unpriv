@@ -282,9 +282,14 @@ asserts an exact inventory of the jobs that can land on Ubicloud with their
 ceilings. A change that adds, removes or re-times such a job fails it until the
 inventory is updated in the same commit.
 
+`release-package.yml`, which `release-dry-run.yml` calls for every pull request
+and `release.yml` for a tag, runs on the hosted `ubuntu-24.04` pool whatever
+the origin. A release reads no Ubicloud cache, and the rehearsal runs where the
+release does.
+
 ## The sccache wrapper in CI
 
-The pinned `setup-rust` action (`e693d81d`) starts an sccache server and exports
+The pinned `setup-rust` action (`a84a9e93`) starts an sccache server and exports
 `RUSTC_WRAPPER` (and `SCCACHE_CONF`) for the whole job. The following CI steps
 use an empty `RUSTC_WRAPPER`, which Cargo treats as unset:
 
@@ -545,35 +550,77 @@ historical records.
 
 ## Release process
 
-Tagging a release with `v*` triggers `.github/workflows/release.yml`. The
-workflow creates a draft GitHub release, builds native archives for Linux
-`x86_64`/`aarch64`, macOS Apple Silicon/Intel, and Windows x86-64, then uploads
-`pg-embed-setup-unpriv-{target}-v{version}.tgz` assets containing both
-`pg_embedded_setup_unpriv` and `pg_worker`. Each archive is published alongside
-a `sha256sum`-compatible `.tgz.sha256` sidecar, so consumers can pin and verify
-a download without a second network round trip.
+Pushing a tag that starts with `v` triggers `.github/workflows/release.yml`,
+and nothing else does: the workflow has no `workflow_dispatch` and no
+`workflow_call`. One run publishes the crate to crates.io through Trusted
+Publishing and publishes a GitHub release that carries the binary archives.
+[The releasing guide](releasing.md) gives the procedure and the settings an
+owner must make, and
+[ADR 007](adrs/adr-0007-publish-through-trusted-publishing.md) records the
+decision.
+
+The jobs run in this order, so that every step that can be undone comes before
+the upload to crates.io, which cannot:
+
+1. `prepare` validates the tag and derives the version and the pre-release
+   flag.
+2. `package` calls `release-package.yml`, which packages the crate, records the
+   archive's digest and commit as the release candidate, surveys crates.io, and
+   rehearses the publication with lading.
+3. `require-main` requires the tagged commit to be on `main`.
+4. `create-release` creates a draft GitHub release.
+5. `build-assets` builds native archives for Linux `x86_64`/`aarch64`, macOS
+   Apple Silicon/Intel, and Windows x86-64, then uploads
+   `pg-embed-setup-unpriv-{target}-v{version}.tgz` assets containing both
+   `pg_embedded_setup_unpriv` and `pg_worker`. Each archive is published
+   alongside a `sha256sum`-compatible `.tgz.sha256` sidecar, so consumers can
+   pin and verify a download without a second network round trip.
+6. `audit-draft-assets` verifies every sidecar and installs from the draft's
+   archives with `cargo binstall`.
+7. `publish-crates-io` reproduces the candidate, exchanges the run's GitHub
+   identity for a short-lived crates.io token, and publishes with lading. It is
+   the only job with `id-token: write`, and it runs in the `crates-io`
+   environment, whose reviewer approves each upload.
+8. `verify-crates-io` compares what crates.io serves with the candidate and
+   builds a consumer from crates.io on the minimum Rust version.
+9. `publish-release` attaches the crate archive and its sidecar to the draft
+   and makes the release public.
+10. `verify-published-assets` resolves the public archive URLs with
+    `cargo binstall`.
 
 Tags must look like `vMAJOR.MINOR.PATCH`, optionally followed by a semver
 suffix such as `-beta1`. A prerelease tag creates and publishes the GitHub
 release with `--prerelease`, so it never becomes "Latest"; a stable tag
-publishes with `--latest`. The workflow does not publish to crates.io; that
-remains a manual `cargo publish`.
+publishes with `--latest`.
 
-The `create-release` and `publish-release` jobs deliberately run without a
-checkout: they only call the GitHub API. They therefore set
-`GH_REPO: ${{ github.repository }}`, because `gh` otherwise infers the
-repository from a git remote and fails with `not a git repository`. For the
-same reason `create-release` checks tag existence through
+An interrupted release is completed by re-running the failed jobs of the same
+run. `create-release` reuses an existing draft, lading skips a version whose
+published bytes match the candidate, and `scripts/release/github-release.sh`
+leaves a public release alone. `publish-crates-io` is skipped when the survey
+finds the version already published with the candidate's bytes, so
+`verify-crates-io`, `publish-release` and `verify-published-assets` each state
+their own `!cancelled()` condition: GitHub would otherwise skip every job that
+follows a skipped one.
+
+The workflow sets `permissions: {}` and each job states what it needs. It reads
+the run's own token as `github.token` and names no stored secret. Every
+checkout takes `github.sha`, the commit the tag named when the run started,
+rather than the tag, so a tag moved during a run cannot split one release
+across two trees. The workflow and the scripts it runs therefore always come
+from the tagged commit.
+
+The `create-release` job deliberately runs without a checkout: it only calls
+the GitHub API. It therefore sets `GH_REPO: ${{ github.repository }}`, because
+`gh` otherwise infers the repository from a git remote and fails with
+`not a git repository`. For the same reason it checks tag existence through
 `gh api repos/<owner>/<repo>/git/ref/tags/<tag>` rather than
 `gh release create --verify-tag`, which needs a local clone.
 `audit-draft-assets` requests `contents: write` even though it only reads,
 because draft releases are invisible to read-scoped tokens.
 
-`build-assets` checks out the release tag, so the packaging script always comes
-from the tagged tree while the workflow itself comes from the default branch.
-The job therefore backfills any missing `.sha256` sidecar before uploading,
-which lets tags cut before sidecar support was added still publish a complete
-asset set.
+`build-assets` uploads archives and sidecars by glob, so it guarantees a
+`.sha256` sidecar for each archive before uploading. A packaging script that
+stopped writing sidecars would otherwise publish archives nobody can verify.
 
 The release workflow invokes `scripts/release_archive.py` through `uv run`, so
 Python 3.13 and the script dependencies are provisioned explicitly on every
@@ -591,12 +638,164 @@ sidecar on each runner. The release workflow audits published asset URLs with
 the same pinned cargo-binstall bootstrap before the draft release is published,
 and verifies every downloaded sidecar first.
 
+Both Windows matrix jobs in the pull-request workflow (`cross-platform-tests`
+and `binstall-packaging`) install `unzip` through Chocolatey before the pinned
+`Setup Rust` action runs, because that action needs `unzip` to install
+cargo-binstall. The step is skipped on non-Windows runners.
+
+Every pull request also runs `release-dry-run.yml`, which calls
+`release-package.yml` with no tag. The packaging steps of a release are
+therefore exercised on every change, by a workflow that holds only
+`contents: read`. Publication is deliberately not in the reusable workflow:
+crates.io identifies a trusted publisher by the file that declares the job, and
+anything a reusable workflow does, any caller can reach.
+
+### Release targets
+
+The release targets need [uv](https://docs.astral.sh/uv/), which supplies
+Python 3.14 for lading and for the release scripts.
+`tools/lading/pyproject.toml` pins the lading commit that provides
+`publish --expect-digests` until the next beta ships. `tools/lading/uv.lock`
+records that commit and hashes its registry dependencies. The Makefile runs
+lading with `--locked`, which refuses a lock that no longer matches the pin.
+
+- `make package-crates` runs `cargo package --locked`, which packages the root
+  package and builds it from the package alone.
+- `make publish-check` runs `lading publish` as a dry run. It runs lading's
+  pre-flight first, a workspace check and the unit tests, unless
+  `LADING_SKIP_PREFLIGHT` is set.
+- `make install-lading` runs `uv sync --locked` for `tools/lading`, which
+  installs the locked tool without running it. The release workflow runs it
+  before exchanging its identity for a token, so nothing is downloaded while
+  the token exists. A developer has no reason to run it: `make publish-check`
+  installs the tool itself.
+- `make publish-crates` runs the installed lading in live mode, rejects dirty
+  worktrees, skips lading's pre-flight, and requires `EXPECTED_DIGESTS` for
+  `--expect-digests`. `release.yml` calls it after the token exchange. The
+  target uploads to crates.io and is reserved for the release workflow.
+- `make test-release-scripts` runs the tests and doctests of `scripts/release`
+  on Python 3.14. It is part of `make all`, and CI runs it in the "Release
+  script tests" step.
+
+`publish-check` and `publish-crates` reach lading differently. `LADING`, which
+`publish-check` uses, is `uv run --locked`, so it installs the locked tool when
+it is missing. `LADING_INSTALLED`, which `publish-crates` uses, is
+`uv run --no-sync`, so it runs only what `install-lading` installed, and fails
+rather than downloading anything.
+
+`package-crates`, `publish-check` and `publish-crates` assign `RUSTFLAGS` as the
+`release` recipe does: the caller's own flags and nothing else. The assignment
+displaces the `rustflags` in `.cargo/config.toml`, which name a linker that a
+release runner does not install; the archive bytes do not depend on it.
+[The build standard](#the-build-standard) holds `package-crates` to that form,
+and `scripts/tests/test_lading_config_contract.py` holds all three.
+
+### Release verification scripts
+
+`scripts/release` holds the modules that record a release candidate, observe
+crates.io, and check what a release published. They were imported from
+`leynos/wireframe`, which had imported the registry modules from
+`leynos/netsuke`; [the scripts' README](../scripts/release/README.md) records
+both source commits and what differs here. lading handles registry
+authentication and upload, so no module takes a credential.
+
+`release_workspace_cli` is the entry point the workflows call. Its `record`
+command describes the archive `cargo package` wrote and binds it to a commit
+and tag; `check` requires a repackaged archive to match that record; `survey`
+asks crates.io about the version and writes `publish` or `skip` for the
+workflow, as `plan_publication` or `plan_rehearsal` decides; `digests` writes
+the record's digest for lading; `check-rehearsal` requires lading's summary to
+report the archive as verified; and `verify` downloads the published archive
+and compares its digest.
+
+Each module owns one boundary, and only the transport modules touch the network:
+
+- `workspace_candidate` reads the crate's name from `publish.order` in
+  `lading.toml` and the version from `Cargo.toml`, and refuses an archive that
+  records another commit or was packaged from uncommitted changes.
+- `release_workspace_registry` reads crates.io through the shared transport.
+  `Registry` carries the allowlisted opener and retry delay; `observe_state` and
+  `observe_download` return typed observations; and `survey` collects every
+  crate's state for the policy.
+- `release_workspace_policy` turns those observations into a decision.
+  `plan_publication` and `plan_rehearsal` return `publish` or `skip`, and
+  `verify_published` checks each candidate archive against its expected digest.
+- `rehearsal_report` checks lading's archive summary against the release
+  candidate. The crate must be verified or already published and identical. The
+  checker rejects missing, repeated or unexpected outcomes.
+- `crates_io_registry_http` builds requests and refuses any URL that is not
+  HTTPS on `crates.io` or `static.crates.io`, or that carries userinfo, an
+  explicit port, or a fragment. Its opener rechecks every redirect target
+  against the same allowlist, so a redirect cannot leave the registry.
+- `crates_io_transport_http` reads responses and polls for an archive within a
+  `DownloadPollPolicy`: a fixed number of attempts, a delay between them, and a
+  per-request timeout. It retries absence (403 or 404), server errors, and
+  transport failures, and stops at once on a rejected redirect.
+- `crates_io_transport_cli` and `crates_io_transport_records` are a
+  command-line front end that records one probe or download for an offline
+  check. The workflows here do not call it; it is kept so the import stays
+  whole.
+- `release_registry_response` turns a registry response into a typed
+  observation, and `release_crates_io_adapter` does the same for a download. An
+  empty body or the XML refusal body under status 200 means the archive is
+  absent.
+- `release_reconcile_crates` decides, from an observation alone, what the
+  registry holds for the intended version.
+- `verify_crates_io_bytes` decides whether a downloaded archive is the one the
+  release meant to publish.
+- `release_digest` and `release_digest_files` hash files and compare digests in
+  constant time.
+
+`classify_registry_state` reads the observation against the intended version
+and digest, and `plan_crates_action` maps the result to an action, as the table
+below shows. A yank outranks a matching digest, and the version counts as
+identical only when every record for it carries the intended digest.
+
+| State           | Meaning                                         | Action    |
+| --------------- | ----------------------------------------------- | --------- |
+| `ABSENT`        | The registry has no such version                | `publish` |
+| `IDENTICAL`     | Every record for the version has the same bytes | `skip`    |
+| `CONFLICT`      | The version exists with different bytes         | `fail`    |
+| `YANKED`        | The version exists and was yanked               | `fail`    |
+| `INDETERMINATE` | The response settles nothing                    | `fail`    |
+
+*Table: registry states and the actions `plan_crates_action` returns.*
+
+A tagged run follows that table. A rehearsal, which has no tag, treats a known
+conflict or yank as `skip` instead: a pull request usually carries the last
+published version with newer content, so there is no release to rehearse.
+
+The byte-verification gate is `verify_observation`. It returns the observed
+digest only when the archive was present and its digest equals the trusted one.
+Otherwise it raises: `ArchiveAbsentError` for an absent archive,
+`ArchiveMismatchError` for different bytes, and `UnverifiableObservationError`
+when the download established neither. A release that cannot prove what
+crates.io serves therefore fails rather than passes.
+
+### Release contracts
+
 Run `make test-scripts` to exercise the Python release tooling. It covers the
-archive packager and the workflow contract tests in
-`scripts/tests/test_release_workflow_contract.py`, which assert that every
-`gh`-invoking job has a checkout or `GH_REPO`, that release-writing jobs request
-`contents: write`, and that the staged archive name and members render the
-`[package.metadata.binstall]` templates exactly.
+archive packager and the workflow contract tests:
+
+- `test_release_workflow_contract.py` asserts that every `gh`-invoking job has
+  a checkout or `GH_REPO`, that the jobs that touch the draft release request
+  `contents: write`, and that the staged archive name and members render the
+  `[package.metadata.binstall]` templates exactly.
+- `test_release_publishing_contract.py` pins the one trigger, the denied
+  default permissions, the one job that may use OIDC, the action pins, the job
+  order around the upload, and the commands the publishing steps reach.
+- `test_release_steps.py` runs steps rather than reading them: the ancestry
+  check against a real repository, `consumer-smoke.sh` against stand-in
+  `rustup` and `cargo`, and the rehearsal's report check against a stand-in
+  `make`. `test_github_release_script.py` runs `github-release.sh` against a
+  stand-in `gh`.
+- `test_lading_config_contract.py` holds `lading.toml` to the package the
+  manifest declares, and the lading pin to one hash-locked commit.
+- `test_release_scripts_lane_contract.py` keeps `make test-release-scripts` in
+  CI and in `make all`.
+
+These contracts read the workflows through `release_workflows.py`, which uses
+the strict `workflow_reader.py` loader.
 
 The same target holds the nextest timeout contracts. They share
 `scripts/tests/nextest_filters.py`, a reader that accepts only a flat
@@ -965,6 +1164,47 @@ PG_EMBED_LOOM_PROFILE=pr target/debug/deps/pg_embedded_setup_unpriv-<hash> \
   --exact --ignored --nocapture --test-threads=1
 ```
 
+### Shutdown-hook registration verification
+
+The shutdown-hook models in `src/cluster/shutdown_hook/loom_tests/mod.rs` drive
+the production coordinator in `src/cluster/shutdown_hook/coordinator.rs`
+through the `loom::sync` adapter in
+`src/cluster/shutdown_hook/loom_tests/harness.rs`. They do not contain a second
+copy of the state machine. The models verify:
+
+- a caller that finds `Registering` waits on the production condition variable
+  and rechecks the slot after waking, rather than polling; an early wake while
+  the slot is still `Registering` makes the waiter park again;
+- commit publishes the value and `callback_installed` together and wakes the
+  waiting caller;
+- rollback after a preflight, callback or failsafe failure returns the slot to
+  `Empty` and wakes the waiting caller, so it can take over;
+- rollback during unwinding also releases the reservation, so a panicking
+  constructor cannot strand later callers;
+- the external callback is installed at most once across failure, retry and
+  unwind, and attempts and successes are counted separately;
+- the non-blocking snapshot used by the `atexit` callback observes `Busy`,
+  `NotPublished`, or a fully published value with `callback_installed = true`,
+  never a partially published registration, and a snapshot taken while the slot
+  lock is held reports `Busy`.
+
+Every shutdown model has one registrant and at most one waiting caller, so the
+suite verifies that a waiting caller is notified; it does not distinguish
+`notify_all` from `notify_one`. The production coordinator uses `notify_all`.
+
+These are assumed external effects and are not verified by Loom: `libc::atexit`
+and the real process-exit callback, PID-file contents and identity, platform
+signals and Job Objects, and actual postmaster termination. Native unit tests,
+subprocess lifecycle tests and cleanup tests cover the parts that can be
+exercised in-process.
+
+Process exit during registration is explicitly unsupported. The exit callback
+yields no work when the slot is busy or has not published a registration. It
+can observe a published registration if publication completes and unlocks the
+slot before registration returns. It also provides no guarantee for `abort`,
+forced termination, or process-level `_exit` paths that skip `atexit` handlers.
+Do not present the registration models as exit-race coverage.
+
 ### Scoped environment modelling
 
 Production and Loom both route `ScopedEnv` environment access through the same
@@ -1301,35 +1541,59 @@ for the same reason.
 
 ## Password reuse
 
-`src/bootstrap/prepare/password.rs` keeps a reused data directory reachable.
+`src/bootstrap/prepare/password/mod.rs` keeps a reused data directory reachable.
 `stored_cluster_password` is the query: `Ok(None)` when the data directory has
-no `PG_VERSION` marker, the stored password otherwise, and an error (with the
-`PG_PASSWORD` and remove-the-cluster remedies) when the file the bootstrap
-handed to `initdb` is missing, unreadable, or empty. `reuse_existing_password`
-is the command: it applies the query to `settings.password` unless the caller
-supplied an explicit password, and returns a `PasswordReuseOutcome`. That enum
-covers the three success results only. It supplies the bounded `outcome` field
-of the `password_reuse` tracing event on those branches; the four failure
-labels below are values of the same field that the enum does not carry, because
-a failure returns an error rather than an outcome. Neither a path nor a secret
-is ever a label. Both bootstrap paths (`bootstrap_unprivileged` and
-`bootstrap_with_root`) call it immediately after the settings paths are
-resolved and before the sanitized settings are logged, so the password file is
-the one that `resolve_settings_paths_*` derived (`<install>/.pgpass`). Both
-functions and the outcome enum are exported at the crate root.
+no regular-file `PG_VERSION` marker, the stored password otherwise, and an
+error (with the `PG_PASSWORD` and remove-the-cluster remedies) when the file
+the bootstrap handed to `initdb` is missing, unreadable, or empty. A nonregular
+entry named `PG_VERSION` reads as no cluster, and only `NotFound` among probe
+errors means absence; any other probe error is a failure.
+`reuse_existing_password` is the command: it applies the query to
+`settings.password` unless the caller supplied an explicit password, and
+returns a `PasswordReuseOutcome`. That enum covers the three success results
+only. It supplies the bounded `outcome` field of the `password_reuse` tracing
+event on those branches; the four failure labels below are values of the same
+field that the enum does not carry, because a failure returns an error rather
+than an outcome. Neither a path nor a secret is ever a label. Both bootstrap
+paths (`bootstrap_unprivileged` and `bootstrap_with_root`) call it immediately
+after the settings paths are resolved and before the sanitized settings are
+logged, so the password file is the one that `resolve_settings_paths_*` derived
+(`<install>/.pgpass`). Both functions and the outcome enum are exported at the
+crate root.
 
-The query publishes nothing. `stored_cluster_password`, and the two private
-helpers behind it, read and categorize but never emit, so calling the public
-query has no observable effect beyond its return value. A failure carries its
-bounded label to the caller in a private `PasswordQueryFailure`, and
-`reuse_existing_password` is the single place that emits: the `password_reuse`
-event at warning level with `outcome` set to `probe_failed`, `missing_file`,
-`unreadable_file`, or `empty_file`, before the error is returned. Those four
-are additional bounded values of the tracing field, beyond the three the
-returned enum carries, so the field's full label set has seven values and
-matches `PasswordReuseOutcomeMetric` rather than `PasswordReuseOutcome`. A
-bootstrap that refuses a stale cluster is therefore visible in the log without
-the caller rendering the error, while the query stays free of side effects.
+The decision is separate from the filesystem
+([ADR 008](adrs/adr-0008-injected-password-store-boundary.md)). This is the
+targeted private seam permitted by
+[ADR 007](adrs/adr-0007-keep-ambient-input-output-behind-focused-helpers.md),
+not a crate-wide port-and-adapter architecture; the extension hook keeps its
+focused helpers. `src/bootstrap/prepare/password/mod.rs` is the facade;
+`password/policy.rs` holds the private `PasswordStore` port and the decision
+table, and `password/filesystem.rs` is the production adapter that resolves the
+`PG_VERSION` marker and the password file. The policy names no `std::fs`,
+`camino`, `tracing` or `postgresql_embedded` type: an explicit password wins
+before the store is consulted, a cluster must yield a usable password, and the
+adapter translates I/O results into the private `PasswordQueryFailure` that
+carries the bounded label and the categorized error. The plan's typed
+`Cause`/`PasswordFileFailure` shape was not adopted; ADR 008 records why the
+bounded `PasswordQueryFailure` is the domain state. Its functions take
+`&S where S: PasswordStore`, so the policy tests in `password/policy_tests.rs`
+drive every branch with an in-memory store. The decision type redacts the
+adopted password in its `Debug` rendering. The adapter keeps the real directory
+tests in `password_tests.rs` as its fidelity check.
+
+The query publishes nothing. `stored_cluster_password`, and the private policy
+and filesystem adapter behind it, read and categorize but never emit, so
+calling the public query has no observable effect beyond its return value. A
+failure carries its bounded label to the caller in a private
+`PasswordQueryFailure`, and `reuse_existing_password` is the single place that
+emits: the `password_reuse` event at warning level with `outcome` set to
+`probe_failed`, `missing_file`, `unreadable_file`, or `empty_file`, before the
+error is returned. Those four are additional bounded values of the tracing
+field, beyond the three the returned enum carries, so the field's full label
+set has seven values and matches `PasswordReuseOutcomeMetric` rather than
+`PasswordReuseOutcome`. A bootstrap that refuses a stale cluster is therefore
+visible in the log without the caller rendering the error, while the query
+stays free of side effects.
 
 ### Metrics
 
@@ -1573,9 +1837,12 @@ before the password file's permissions are set. When the data directory holds no
 `postgresql_embedded` writes the password the bootstrap reports before `initdb`
 reads it (#259). The design document records the reasoning.
 
-- **Scope.** Call it only from preparation. It reuses `password.rs`'s
-  `has_cluster_marker`, so the "no cluster" test is the one password reuse
-  applies, including its refusal to read an unsearchable directory as empty.
+- **Scope.** Call it only from preparation. It calls the same
+  `filesystem::has_cluster` probe in `password/filesystem.rs` that password
+  reuse reaches through its `PasswordStore` port, so the "no cluster" test is
+  the one password reuse applies, including its refusal to read an unsearchable
+  directory as empty, and the probe shares password reuse's `probe_failed`
+  conversion without opening the password file.
 - **Failure.** A path that cannot be removed returns
   `ClusterPasswordUnreadable` and logs a `warn` event naming the path and the
   I/O error kind, never the password.
@@ -1741,13 +2008,13 @@ installs mold through `setup-rust`'s `install-mold` input.
 `tests/build_standard_contract.rs` holds the standard. It reads the
 configuration sources, the commands `make -n` prints for each development
 target on a Linux host and a macOS host (each keeping the caller's own
-`RUSTFLAGS`) and for the release target (the coverage exclusion is checked in
-the workflow steps) on a Linux host, and the `setup-rust` steps of the CI
-workflows (each must pass `install-mold`), so a flag lost through a recipe or
-workflow edit fails there. The decision is recorded in
-[ADR 006](adrs/adr-0006-rust-build-standard.md). The contract runs `make -n`,
-so a direct `cargo test` needs GNU make on the `PATH`. It fails when `make` is
-missing instead of skipping, so a missing tool cannot read as a pass.
+`RUSTFLAGS`) and for the `release` and `package-crates` targets (the coverage
+exclusion is checked in the workflow steps) on a Linux host, and the
+`setup-rust` steps of the CI workflows (each must pass `install-mold`), so a
+flag lost through a recipe or workflow edit fails there. The decision is
+recorded in [ADR 006](adrs/adr-0006-rust-build-standard.md). The contract runs
+`make -n`, so a direct `cargo test` needs GNU make on the `PATH`. It fails when
+`make` is missing instead of skipping, so a missing tool cannot read as a pass.
 
 The release recipes assign `RUSTFLAGS` in the Makefile, and the release archive
 script assigns it itself when it runs Cargo (the caller's value, or an empty
@@ -1755,7 +2022,10 @@ one), so the configuration's flags never reach a shipped binary whichever entry
 point reached it: `make release`, `make release-archive` or the release
 workflow's `Build release archive` step. The script tests read that assignment
 from the execution context, and the release workflow contract requires every
-release build in `release.yml` to go through the script.
+release build in `release.yml` to go through the script. The crate's own
+package is verified by `make package-crates`, and published by lading through
+`make publish-crates`; [Release targets](#release-targets) describes their
+assignment.
 
 ### The Whitaker route
 

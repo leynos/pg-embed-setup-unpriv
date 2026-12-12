@@ -117,10 +117,64 @@ spawned_threads = 2
 context_threads = 3
 
 [[models]]
-name = "cluster::shutdown_hook::loom_tests::shutdown_hook_registers_once_under_concurrent_calls"
+name = "cluster::shutdown_hook::loom_tests::shutdown_hook_registers_once_under_concurrent_calls::case_1_concurrent_calls"
+suite = "cluster::shutdown_hook"
+spawned_threads = 1
+context_threads = 2
+
+[[models]]
+name = "cluster::shutdown_hook::loom_tests::shutdown_hook_registers_once_under_concurrent_calls::case_2_success_notification"
+suite = "cluster::shutdown_hook"
+spawned_threads = 1
+context_threads = 2
+
+[[models]]
+name = "cluster::shutdown_hook::loom_tests::shutdown_hook_waiter_rechecks_after_early_notification"
+suite = "cluster::shutdown_hook"
+spawned_threads = 1
+context_threads = 2
+
+[[models]]
+name = "cluster::shutdown_hook::loom_tests::shutdown_hook_waiter_takes_over_after_failure::case_1_preflight_failure"
+suite = "cluster::shutdown_hook"
+spawned_threads = 1
+context_threads = 2
+
+[[models]]
+name = "cluster::shutdown_hook::loom_tests::shutdown_hook_waiter_takes_over_after_failure::case_2_callback_failure"
+suite = "cluster::shutdown_hook"
+spawned_threads = 1
+context_threads = 2
+
+[[models]]
+name = "cluster::shutdown_hook::loom_tests::shutdown_hook_waiter_takes_over_after_failure::case_3_failsafe_failure"
+suite = "cluster::shutdown_hook"
+spawned_threads = 1
+context_threads = 2
+
+[[models]]
+name = "cluster::shutdown_hook::loom_tests::shutdown_hook_retry_succeeds_after_rollback"
+suite = "cluster::shutdown_hook"
+spawned_threads = 1
+context_threads = 2
+
+[[models]]
+name = "cluster::shutdown_hook::loom_tests::shutdown_hook_unwind_releases_reservation"
+suite = "cluster::shutdown_hook"
+spawned_threads = 1
+context_threads = 2
+
+[[models]]
+name = "cluster::shutdown_hook::loom_tests::shutdown_hook_callback_snapshot_never_sees_partial_registration"
 suite = "cluster::shutdown_hook"
 spawned_threads = 2
 context_threads = 3
+
+[[models]]
+name = "cluster::shutdown_hook::loom_tests::shutdown_hook_snapshot_is_busy_while_the_slot_lock_is_held"
+suite = "cluster::shutdown_hook"
+spawned_threads = 0
+context_threads = 1
 
 [[models]]
 name = "test_support::shared_singleton_loom_tests::shared_singleton_initializes_once_for_concurrent_callers"

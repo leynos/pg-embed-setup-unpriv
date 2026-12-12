@@ -28,6 +28,25 @@ actions these changes require.
   pins `ortho_config` itself must move to 0.12 to share one copy. The `json5`,
   `yaml`, and `toml` features remain enabled.
 
+### Release process
+
+- The `Release` workflow now publishes the crate to crates.io through Trusted
+  Publishing, in place of a manual `cargo publish` with a stored token. A tag
+  push packages a release candidate, publishes it with lading under a
+  short-lived credential that one job holds, and compares what crates.io serves
+  with the candidate before the GitHub release becomes public. The release also
+  carries the crate archive and its `.sha256` sidecar beside the
+  `cargo binstall` archives. See [Releasing the crate](docs/releasing.md) and
+  [ADR 007](docs/adrs/adr-0007-publish-through-trusted-publishing.md).
+- The `Release` workflow no longer accepts a manual dispatch. A tag push is its
+  only trigger, and an interrupted release is completed by re-running the
+  failed jobs of the same run.
+- Every pull request now runs a `Release dry run` workflow, which packages the
+  crate as a release would without holding any credential.
+- `make all` gains `test-release-scripts`, which tests the release scripts on
+  Python 3.14 through `uv`. `make package-crates` and `make publish-check`
+  package the crate and rehearse its publication locally.
+
 ## 0.8.0
 
 This release is breaking for callers that build `TestBootstrapSettings` with a

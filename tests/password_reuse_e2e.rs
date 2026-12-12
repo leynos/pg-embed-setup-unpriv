@@ -25,6 +25,9 @@ use pg_embedded_setup_unpriv::{BootstrapError, TestCluster, bootstrap_for_tests}
 use rstest::rstest;
 use tracing::warn;
 
+/// Set this to turn an environment skip into a failure for evidence runs.
+const REQUIRE_LIVE_ENV: &str = "PG_EMBED_REQUIRE_LIVE_PASSWORD_TEST";
+
 #[path = "support/cap_fs_bootstrap.rs"]
 mod cap_fs;
 #[path = "support/cluster_skip.rs"]
@@ -57,7 +60,8 @@ enum Failure {
 /// `PG_PASSWORD`, which is the path that used to invent a fresh password. The
 /// test then opens a real connection with whatever that second bootstrap
 /// decided on, so a regression fails at authentication and not only at a
-/// string comparison.
+/// string comparison. Set [`REQUIRE_LIVE_ENV`] to make an environment skip a
+/// failure, so an evidence run proves the connection and query ran.
 #[rstest]
 fn a_second_bootstrap_adopts_a_password_that_authenticates(
     serial_guard: ScenarioSerialGuard,
@@ -73,6 +77,9 @@ fn a_second_bootstrap_adopts_a_password_that_authenticates(
     match outcome {
         Ok(()) => Ok(()),
         Err(Failure::Skipped(reason)) => {
+            if std::env::var_os(REQUIRE_LIVE_ENV).is_some() {
+                return Err(eyre!("live password test skipped: {reason}"));
+            }
             warn!("SKIP: {reason}");
             Ok(())
         }

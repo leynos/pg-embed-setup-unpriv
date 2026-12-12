@@ -4,6 +4,10 @@ The release workflow publishes assets that `cargo binstall` resolves from
 `[package.metadata.binstall]`. These tests fail when the two drift apart, and
 when a `gh`-invoking job loses the repository context it needs, which is how
 every release before v0.5.2 silently published nothing.
+
+`test_release_publishing_contract.py` holds the other half of the same
+workflow: who may start a release, which job holds the crates.io credential,
+and what must succeed before each irreversible step.
 """
 
 from __future__ import annotations
@@ -285,11 +289,11 @@ def test_upload_step_publishes_archives_and_sidecars() -> None:
 
 
 def test_sidecars_exist_before_the_upload_step() -> None:
-    """A sidecar must be guaranteed before upload, whatever the tag contains.
+    """A sidecar must be guaranteed before upload, whatever the script wrote.
 
-    `build-assets` checks out the release tag, so the packaging script comes
-    from the tagged tree. Tags cut before the script wrote sidecars would
-    otherwise upload nothing to match the `dist/*.tgz.sha256` glob.
+    The upload names archives and sidecars by glob, so a packaging script that
+    stopped writing sidecars would otherwise upload nothing to match
+    `dist/*.tgz.sha256`, and publish archives nobody can verify.
     """
     steps = workflow_job(RELEASE_WORKFLOW, "build-assets")["steps"]
     runs = [str(step.get("run", "")) for step in steps]

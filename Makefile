@@ -1,7 +1,9 @@
 .PHONY: help all clean fetch test test-doc test-loom test-scripts \
 	test-serial-group msrv build release \
 	release-archive lint lint-clippy lint-whitaker fmt \
-	check-fmt markdownlint nixie spelling typecheck test-workflow-contracts
+	check-fmt markdownlint nixie spelling typecheck test-workflow-contracts \
+	package-crates install-lading publish-check publish-crates \
+	test-release-scripts
 
 APP ?= pg_embedded_setup_unpriv
 CARGO ?= cargo
@@ -14,6 +16,13 @@ UV_ENV = UV_CACHE_DIR=.uv-cache UV_TOOL_DIR=.uv-tools
 LOOM_PROFILE ?= pr
 LOOM_MANIFEST ?= .config/loom-models.toml
 LOOM_OUTPUT_DIR ?= target/loom-report
+# lading is pinned once, in `tools/lading`, whose lock hashes it and everything
+# it imports. `--locked` refuses a lock that no longer matches the project.
+LADING ?= $(UV_ENV) $(UV) run --python 3.14 --project tools/lading --locked lading
+LADING_INSTALLED ?= $(UV_ENV) $(UV) run --python 3.14 --project tools/lading --no-sync lading
+# A `sha256sum`-format list of the archives a release may upload, written by
+# `release_workspace_cli.py digests` for lading's staged archive checks.
+EXPECTED_DIGESTS ?=
 
 # The CV-005 CodeScene contracts live in shared-actions and run from a full
 # commit, so a fix is a pin bump. `.github/cv005.toml` holds this repository's
@@ -37,6 +46,8 @@ PYYAML_VERSION ?= 6.0.3
 SCRIPT_PY_TESTS := scripts/tests/test_cluster_sources_loader_contract.py \
 	scripts/tests/test_cluster_sources_properties.py \
 	scripts/tests/test_cluster_tier_coverage_contract.py \
+	scripts/tests/test_github_release_script.py \
+	scripts/tests/test_lading_config_contract.py \
 	scripts/tests/test_loom_cli.py \
 	scripts/tests/test_loom_contracts.py \
 	scripts/tests/test_loom_discovery.py \
@@ -54,6 +65,9 @@ SCRIPT_PY_TESTS := scripts/tests/test_cluster_sources_loader_contract.py \
 	scripts/tests/test_nextest_tier_contract.py \
 	scripts/tests/test_release_archive.py \
 	scripts/tests/test_release_archive_failures.py \
+	scripts/tests/test_release_publishing_contract.py \
+	scripts/tests/test_release_scripts_lane_contract.py \
+	scripts/tests/test_release_steps.py \
 	scripts/tests/test_release_workflow_contract.py \
 	scripts/tests/test_runner_placement.py \
 	scripts/tests/test_rustc_wrapper_contract.py \
@@ -77,6 +91,8 @@ SCRIPT_PY_DOCTESTS := scripts/loom_discovery.py \
 	scripts/tests/loom_runner_fakes.py \
 	scripts/tests/nextest_filters.py \
 	scripts/tests/nextest_serial_group.py \
+	scripts/tests/release_stand_ins.py \
+	scripts/tests/release_workflows.py \
 	scripts/tests/serial_inventory.py \
 	scripts/tests/runner_placement.py \
 	scripts/tests/rustc_wrapper.py \
@@ -130,9 +146,12 @@ INTERROGATE ?= interrogate
 # directory and `*/target/*` a nested crate's. `CARGO_TARGET_DIR` and
 # `CARGO_BUILD_TARGET_DIR` are excluded too, with fnmatch metacharacters in
 # their values escaped. Owned Python under a directory literally named `target`
-# would be skipped, so the lint recipe fails if Git tracks any.
+# would be skipped, so the lint recipe fails if Git tracks any. `uv` creates
+# lading's environment in `tools/lading/.venv` on the first `make
+# publish-check`, and that is third-party Python too.
 fnmatch_escape = $(subst ?,[?],$(subst *,[*],$(subst [,[[],$(1))))
 INTERROGATE_EXCLUDES := --exclude .uv-cache --exclude .uv-tools \
+	--exclude tools/lading/.venv \
 	--exclude 'target/*' --exclude '*/target/*' \
 	$(if $(CARGO_TARGET_DIR),--exclude '$(call fnmatch_escape,$(CARGO_TARGET_DIR))/*') \
 	$(if $(CARGO_BUILD_TARGET_DIR),--exclude '$(call fnmatch_escape,$(CARGO_BUILD_TARGET_DIR))/*')
@@ -159,7 +178,7 @@ release: ## Build release binaries
 # `nixie` and `test-loom` are deliberately outside the local gate. Nixie and
 # Merman are not provisioned by local Make, and Loom is opt-in and bounded at
 # ten minutes in CI. `AGENTS.md` states when each must be run by hand.
-all: check-fmt markdownlint lint test test-scripts spelling test-workflow-contracts ## Perform local commit gates except nixie and test-loom (see AGENTS.md)
+all: check-fmt markdownlint lint test test-scripts test-release-scripts spelling test-workflow-contracts ## Perform local commit gates except nixie and test-loom (see AGENTS.md)
 
 clean: ## Remove build artefacts
 	$(CARGO) clean
@@ -231,6 +250,43 @@ release-archive: ## Package release binaries for cargo-binstall
 		--cargo "$(CARGO)" \
 		$(if $(BUILD_JOBS),--build-jobs "$(BUILD_JOBS)") \
 		$(foreach bin,$(RELEASE_BINARIES),--binary $(bin))
+
+# The release recipes below ship, so they follow `release`: each assigns
+# `RUSTFLAGS`, which displaces the `rustflags` in `.cargo/config.toml` and with
+# them the mold linker a release runner does not install, and each keeps the
+# caller's own flags. Archive bytes do not depend on the flags.
+#
+# Cargo packages the root package, the only one here, so no name is needed.
+package-crates: ## Package and verify the published crate from a clean checkout
+	RUSTFLAGS="$${RUSTFLAGS-}" $(CARGO) package --locked
+
+install-lading: ## Install the locked release tool without running it
+	$(UV_ENV) $(UV) sync --python 3.14 --project tools/lading --locked
+
+# Runs lading's pre-flight first unless `LADING_SKIP_PREFLIGHT` is set. See
+# docs/releasing.md.
+publish-check: ## Rehearse the release with lading, without uploading anything
+	RUSTFLAGS="$${RUSTFLAGS-}" $(LADING) publish --workspace-root .$(if $(strip $(EXPECTED_DIGESTS)), --expect-digests "$(EXPECTED_DIGESTS)")
+
+# For `release.yml`, which has already tested the commit and obtained a
+# short-lived token. `--no-sync` keeps uv from syncing lading's environment.
+# Cargo can fetch dependencies and run build scripts while the token is
+# present. An upload without the candidate digests is refused before lading
+# starts.
+publish-crates: ## Publish the crate to crates.io (release workflow only)
+	$(if $(strip $(EXPECTED_DIGESTS)),,$(error publish-crates needs EXPECTED_DIGESTS, the candidate's archive digests))
+	RUSTFLAGS="$${RUSTFLAGS-}" $(LADING_INSTALLED) publish --workspace-root . --live --forbid-dirty --skip-preflight --expect-digests "$(EXPECTED_DIGESTS)"
+
+# Python 3.14 matches the release workflow, and the modules need it: see
+# scripts/release/README.md. Doctests run too, so each module's examples stay
+# true.
+test-release-scripts: ## Test the scripts that authorize and verify a release
+	PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=scripts/release:scripts/release/tests \
+		$(UV_ENV) $(UV) run --no-project --python 3.14 \
+		--with pytest==$(PYTEST_VERSION) \
+		--with hypothesis==$(HYPOTHESIS_VERSION) \
+		python -m pytest -q -c /dev/null --rootdir=. -p no:cacheprovider \
+		--doctest-modules scripts/release
 
 lint: lint-clippy lint-whitaker yamllint actionlint ## Run Clippy and the Whitaker Dylint suite with warnings denied
 

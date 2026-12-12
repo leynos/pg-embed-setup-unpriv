@@ -8,8 +8,12 @@ use super::{
 };
 
 /// Makefile targets that measure or ship, so every command assigns `RUSTFLAGS`
-/// and none carries a standard flag.
-const HELD_OUT_TARGETS: &[&str] = &["release"];
+/// and none carries a standard flag. `package-crates` verifies the crate a
+/// release uploads, on a runner that installs no mold. The lading targets
+/// (`publish-check`, `publish-crates`) run Cargo through the release tool, so
+/// no Cargo command is printed for this reader;
+/// `scripts/tests/test_lading_config_contract.py` holds their assignment.
+const HELD_OUT_TARGETS: &[&str] = &["release", "package-crates"];
 
 /// The host `make` is told it runs on, through `BUILD_HOST_OS`.
 #[derive(Clone, Copy)]

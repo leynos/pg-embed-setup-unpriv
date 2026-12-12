@@ -5,15 +5,16 @@
 //! from running, leaving the postmaster orphaned after the test binary exits.
 //!
 //! This module provides [`register_shutdown_hook`], which stores cluster
-//! metadata in a [`Mutex`] and registers an `extern "C"` callback via
+//! metadata in a registration slot and registers an `extern "C"` callback via
 //! [`libc::atexit`]. When the process exits, the callback reads the
 //! postmaster PID from disk, asks the platform to stop it, polls for exit, and
 //! escalates to forceful termination if the timeout elapses.
+//!
+//! The slot's reserve, wait, publish and rollback protocol lives in
+//! [`coordinator`], so the Loom models exercise the same transitions as
+//! production rather than a test-only copy.
 
-use std::{
-    sync::{Condvar, Mutex, TryLockError},
-    time::Duration,
-};
+use std::time::Duration;
 
 use platform::{
     force_shutdown,
@@ -26,8 +27,10 @@ use postgresql_embedded::Settings;
 use crate::{CleanupMode, error::BootstrapResult};
 
 mod cleanup;
+mod coordinator;
 mod pidfile;
 mod platform;
+use coordinator::{RegisterOutcome, RegistrationEffects, SnapshotState, StdRegistrationSync};
 use pidfile::read_postmaster_process_from_dir;
 #[cfg(any(doc, test, feature = "cluster-unit-tests", feature = "dev-worker"))]
 pub use pidfile::{
@@ -47,21 +50,13 @@ struct RegisteredShutdownState {
     _exit_failsafe: platform::ProcessExitFailsafe,
 }
 
-/// Registration state for the singleton process-exit hook.
-enum ShutdownRegistrationState {
-    Empty,
-    Registering,
-    Registered(Box<RegisteredShutdownState>),
-}
-
-/// Initialization guard for the atexit callback.
+/// Registration slot for the singleton process-exit hook.
 ///
 /// Uses an explicit state machine rather than `OnceLock` so registration can
 /// be rolled back if preflight or `libc::atexit` registration fails, avoiding a
 /// poisoned state where subsequent calls silently no-op.
-static SHUTDOWN_STATE: Mutex<ShutdownRegistrationState> =
-    Mutex::new(ShutdownRegistrationState::Empty);
-static SHUTDOWN_STATE_CHANGED: Condvar = Condvar::new();
+static SHUTDOWN_SLOT: StdRegistrationSync<Box<RegisteredShutdownState>> =
+    StdRegistrationSync::new();
 
 /// Polling interval when waiting for the postmaster to exit after SIGTERM.
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
@@ -72,103 +67,85 @@ const POST_SIGKILL_GRACE: Duration = Duration::from_millis(100);
 /// Registers an atexit hook that will stop the `PostgreSQL` postmaster on
 /// process exit.
 ///
-/// The hook is registered at most once per process. Subsequent calls are
-/// idempotent no-ops and return `Ok(())`.
+/// The hook is registered at most once per process. Concurrent callers wait
+/// for an in-flight registration: after a success they observe the published
+/// registration, and after a failure one of them takes over. Calls after a
+/// successful registration are idempotent no-ops and return `Ok(())` without
+/// rebuilding the shutdown state.
+///
+/// Preflight (reading the postmaster PID file) and callback installation run
+/// outside the slot lock. If either step fails, or the build unwinds, the
+/// reservation is released and a later caller can retry. A callback that was
+/// already installed successfully is never installed a second time.
+///
+/// Process exit while registration is in progress, while the slot lock is
+/// held, or while the state is being published is not supported. The exit
+/// callback yields no work only when the slot is busy or has not published a
+/// registration; the coordinator can publish and unlock the slot before
+/// registration returns, so a callback racing publication may observe the
+/// registered state. `abort`, forced termination and `_exit` paths that skip
+/// `atexit` handlers are also outside the contract.
 ///
 /// # Errors
 ///
-/// Returns an error if `libc::atexit` reports failure (non-zero return).
+/// Returns an error if the postmaster PID file is malformed or unreadable, or
+/// if `libc::atexit` reports failure (non-zero return).
 pub(super) fn register_shutdown_hook(
     settings: Settings,
     shutdown_timeout: Duration,
     cleanup_mode: CleanupMode,
 ) -> BootstrapResult<()> {
-    if !reserve_shutdown_registration() {
-        return Ok(());
-    }
-
-    let state = match build_shutdown_state(settings, shutdown_timeout, cleanup_mode) {
-        Ok(state) => state,
-        Err(err) => {
-            rollback_shutdown_registration();
-            return Err(err);
-        }
-    };
-
-    commit_shutdown_registration(state);
-    log_registration_success();
-    Ok(())
-}
-
-/// Claims the singleton registration slot before external work starts.
-fn reserve_shutdown_registration() -> bool {
-    let mut guard = SHUTDOWN_STATE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-
-    loop {
-        match &*guard {
-            ShutdownRegistrationState::Empty => {
-                *guard = ShutdownRegistrationState::Registering;
-                return true;
-            }
-            ShutdownRegistrationState::Registered(_) => {
-                log_already_registered();
-                return false;
-            }
-            ShutdownRegistrationState::Registering => {
-                guard = SHUTDOWN_STATE_CHANGED
-                    .wait(guard)
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-            }
-        }
-    }
-}
-
-/// Builds shutdown state without holding the global registration mutex.
-fn build_shutdown_state(
-    settings: Settings,
-    shutdown_timeout: Duration,
-    cleanup_mode: CleanupMode,
-) -> BootstrapResult<RegisteredShutdownState> {
-    let postmaster_process = read_postmaster_process_from_dir(&settings.data_dir)?;
-    register_atexit()?;
-    let exit_failsafe = prepare_process_exit_failsafe(postmaster_process);
-
-    Ok(RegisteredShutdownState {
+    let effects = ProductionRegistrationEffects {
         settings,
         shutdown_timeout,
         cleanup_mode,
-        _exit_failsafe: exit_failsafe,
-    })
+    };
+
+    match coordinator::register(&SHUTDOWN_SLOT, &effects)? {
+        RegisterOutcome::Registered => {
+            log_registration_success();
+            Ok(())
+        }
+        RegisterOutcome::AlreadyRegistered => {
+            log_already_registered();
+            Ok(())
+        }
+    }
 }
 
-/// Stores registered state after all fallible registration work succeeds.
-fn commit_shutdown_registration(state: RegisteredShutdownState) {
-    let mut guard = SHUTDOWN_STATE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    *guard = ShutdownRegistrationState::Registered(Box::new(state));
-    SHUTDOWN_STATE_CHANGED.notify_all();
+/// Production effects for the process-exit shutdown hook.
+struct ProductionRegistrationEffects {
+    settings: Settings,
+    shutdown_timeout: Duration,
+    cleanup_mode: CleanupMode,
 }
 
-/// Releases the registration slot after preflight or atexit registration fails.
-fn rollback_shutdown_registration() {
-    let mut guard = SHUTDOWN_STATE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    *guard = ShutdownRegistrationState::Empty;
-    SHUTDOWN_STATE_CHANGED.notify_all();
+impl RegistrationEffects for ProductionRegistrationEffects {
+    type Preflight = Option<platform::PostmasterProcess>;
+    type Value = Box<RegisteredShutdownState>;
+    type Error = crate::error::BootstrapError;
+
+    fn preflight(&self) -> Result<Self::Preflight, Self::Error> {
+        read_postmaster_process_from_dir(&self.settings.data_dir)
+    }
+
+    fn install_callback(&self) -> Result<(), Self::Error> { register_atexit() }
+
+    fn prepare_failsafe(
+        &self,
+        postmaster_process: Self::Preflight,
+    ) -> Result<Self::Value, Self::Error> {
+        Ok(Box::new(RegisteredShutdownState {
+            settings: self.settings.clone(),
+            shutdown_timeout: self.shutdown_timeout,
+            cleanup_mode: self.cleanup_mode,
+            _exit_failsafe: prepare_process_exit_failsafe(postmaster_process),
+        }))
+    }
 }
 
 #[cfg(all(test, any(unix, feature = "cluster-unit-tests")))]
-fn reset_shutdown_registration_for_tests() {
-    let mut guard = SHUTDOWN_STATE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    *guard = ShutdownRegistrationState::Empty;
-    SHUTDOWN_STATE_CHANGED.notify_all();
-}
+fn reset_shutdown_registration_for_tests() { coordinator::reset_for_tests(&SHUTDOWN_SLOT); }
 
 /// Logs that a duplicate registration was skipped.
 fn log_already_registered() {
@@ -234,32 +211,26 @@ extern "C" fn shutdown_callback() {
     cleanup::best_effort_cleanup(&work);
 }
 
-/// Returns callback work without holding the global shutdown-state mutex.
+/// Returns callback work without blocking inside the `atexit` handler.
 fn shutdown_work() -> Option<ShutdownWork> {
-    let guard = match SHUTDOWN_STATE.try_lock() {
-        Ok(guard) => guard,
-        Err(TryLockError::Poisoned(poisoned)) => {
-            tracing::warn!(
-                target: crate::observability::LOG_TARGET,
-                "shutdown state mutex was poisoned; continuing shutdown cleanup"
-            );
-            poisoned.into_inner()
-        }
-        Err(TryLockError::WouldBlock) => {
-            // Avoid blocking (or deadlocking) inside an atexit handler.
-            return None;
-        }
-    };
+    let snapshot =
+        coordinator::snapshot(&SHUTDOWN_SLOT, |state, _callback_installed| ShutdownWork {
+            settings: state.settings.clone(),
+            shutdown_timeout: state.shutdown_timeout,
+            cleanup_mode: state.cleanup_mode,
+        });
 
-    let ShutdownRegistrationState::Registered(state) = &*guard else {
-        return None;
-    };
+    if snapshot.recovered_poison {
+        tracing::warn!(
+            target: crate::observability::LOG_TARGET,
+            "shutdown state mutex was poisoned; continuing shutdown cleanup"
+        );
+    }
 
-    Some(ShutdownWork {
-        settings: state.settings.clone(),
-        shutdown_timeout: state.shutdown_timeout,
-        cleanup_mode: state.cleanup_mode,
-    })
+    match snapshot.state {
+        SnapshotState::Published(work) => Some(work),
+        SnapshotState::Busy | SnapshotState::NotPublished => None,
+    }
 }
 
 /// Data needed by the atexit callback after releasing the global mutex.
@@ -314,6 +285,9 @@ fn postmaster_process_is_running_for_shutdown(process: platform::PostmasterProce
     })
 }
 
+#[cfg(all(test, feature = "cluster-unit-tests"))]
+#[path = "coordinator_tests.rs"]
+mod coordinator_tests;
 #[cfg(all(test, feature = "loom-tests"))]
 mod loom_tests;
 #[cfg(all(test, feature = "cluster-unit-tests"))]

@@ -55,14 +55,14 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Setup Rust
-        uses: leynos/shared-actions/.github/actions/setup-rust@46fdc6895e463f3b4eb6f015cdb983ba4b4e705f
+        uses: leynos/shared-actions/.github/actions/setup-rust@a84a9e93fef3e4698bc736833c0900e52a9fc3a1
         with:
           install-mold: 'true'
       - name: Install mdtablefix
         # `make check-fmt` runs `mdtablefix --check --git`; 0.6.0 is the
         # first release with `--check` and `--git`.
         if: ${{ matrix.privilege == 'unprivileged' }}
-        uses: leynos/shared-actions/.github/actions/install-mdtablefix@46fdc6895e463f3b4eb6f015cdb983ba4b4e705f
+        uses: leynos/shared-actions/.github/actions/install-mdtablefix@a84a9e93fef3e4698bc736833c0900e52a9fc3a1
         with:
           version: "0.6.1"
 
@@ -89,6 +89,13 @@ jobs:
       - name: Release tooling tests
         if: ${{ matrix.privilege == 'unprivileged' }}
         run: make test-scripts
+      # The scripts that authorize and verify a crates.io release, on the
+      # Python 3.14 the release workflow runs them under. A release is rare, so
+      # a script broken since the last one must fail here, not on release day.
+      - name: Release script tests
+        if: ${{ matrix.privilege == 'unprivileged' }}
+        timeout-minutes: 5
+        run: make test-release-scripts
       - name: Check the CV-005 contracts
         if: ${{ matrix.privilege == 'unprivileged' }}
         run: make test-workflow-contracts
@@ -111,7 +118,7 @@ jobs:
         run: make lint
       - name: Install Nixie and Merman
         if: ${{ matrix.privilege == 'unprivileged' }}
-        uses: leynos/shared-actions/.github/actions/install-nixie@f6d2b0791f42678d5e7d0061e110dc1320f67566
+        uses: leynos/shared-actions/.github/actions/install-nixie@a84a9e93fef3e4698bc736833c0900e52a9fc3a1
         with:
           nixie-version: '1.1.0'
           merman-version: ${{ env.MERMAN_CLI_VERSION }}
@@ -229,7 +236,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Rust
-        uses: leynos/shared-actions/.github/actions/setup-rust@46fdc6895e463f3b4eb6f015cdb983ba4b4e705f
+        uses: leynos/shared-actions/.github/actions/setup-rust@a84a9e93fef3e4698bc736833c0900e52a9fc3a1
         with:
           install-mold: 'true'
       - name: Setup uv
@@ -268,8 +275,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Install unzip on Windows
+        if: ${{ runner.os == 'Windows' }}
+        shell: pwsh
+        # The pinned setup-rust action installs cargo-binstall through a script
+        # that calls unzip, which current windows-latest images do not provide.
+        run: choco install unzip -y --no-progress
       - name: Setup Rust
-        uses: leynos/shared-actions/.github/actions/setup-rust@46fdc6895e463f3b4eb6f015cdb983ba4b4e705f
+        uses: leynos/shared-actions/.github/actions/setup-rust@a84a9e93fef3e4698bc736833c0900e52a9fc3a1
         with:
           install-mold: 'true'
       # sccache expands every dependency search path into its rustc command.
@@ -359,8 +372,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Install unzip on Windows
+        if: ${{ runner.os == 'Windows' }}
+        shell: pwsh
+        # The pinned setup-rust action installs cargo-binstall through a script
+        # that calls unzip, which current windows-latest images do not provide.
+        run: choco install unzip -y --no-progress
       - name: Setup Rust
-        uses: leynos/shared-actions/.github/actions/setup-rust@46fdc6895e463f3b4eb6f015cdb983ba4b4e705f
+        uses: leynos/shared-actions/.github/actions/setup-rust@a84a9e93fef3e4698bc736833c0900e52a9fc3a1
         with:
           install-mold: 'true'
       # See the Windows test job: sccache exceeds the command limit with the
