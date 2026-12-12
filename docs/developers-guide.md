@@ -277,10 +277,17 @@ expression, the hosted rows are left alone, and Ubicloud named under a key the
 `scripts/tests/test_runner_placement.py` holds this to the files. It evaluates
 the expression for a push or dispatch, a same-repository pull request, a fork
 and a Dependabot pull request, rejects a literal label, inverted arms, another
-label, another condition, a missing Dependabot arm and an actor test, and
-asserts an exact inventory of the jobs that can land on Ubicloud with their
-ceilings. A change that adds, removes or re-times such a job fails it until the
-inventory is updated in the same commit.
+label, another condition, a missing Dependabot arm and an actor test. It no
+longer asserts an inventory of the Ubicloud jobs: that test was deleted under
+the waiver on tests that pin runner placement when the `UBICLOUD_RUNNERS`
+toggle arrived.
+
+`UBICLOUD_RUNNERS` is a repository Actions variable. Unset or `on` changes
+nothing; `off` sends `build-test` and `coverage-upload`, the two jobs still on
+Ubicloud, to the hosted pool. The toggle term sits inside the existing guard,
+next to the fork and Dependabot terms, so those pull requests go hosted
+whatever the variable says. `msrv` and `binstall-packaging` are not required
+and feed no Ubicloud cache, so they run hosted outright.
 
 `release-package.yml`, which `release-dry-run.yml` calls for every pull request
 and `release.yml` for a tag, runs on the hosted `ubuntu-24.04` pool whatever

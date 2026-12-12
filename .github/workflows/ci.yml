@@ -24,7 +24,8 @@ jobs:
     # repository). The author is tested, not the actor, which changes when
     # someone else pushes to the branch.
     runs-on: >-
-      ${{ (github.event.pull_request.head.repo.fork
+      ${{ (vars.UBICLOUD_RUNNERS == 'off'
+      || github.event.pull_request.head.repo.fork
       || github.event.pull_request.user.login == 'dependabot[bot]')
       && 'ubuntu-24.04' || 'ubicloud-standard-4-ubuntu-2404' }}
     # Above the 1,800 s cargo watchdog on the coverage step plus the work
@@ -216,12 +217,8 @@ jobs:
           run_as_root make test
   msrv:
     name: Build at the declared rust-version
-    # The same placement as `build-test`: a fork cannot obtain an Ubicloud
-    # runner and falls back to the hosted pool.
-    runs-on: >-
-      ${{ (github.event.pull_request.head.repo.fork
-      || github.event.pull_request.user.login == 'dependabot[bot]')
-      && 'ubuntu-24.04' || 'ubicloud-standard-2' }}
+    # Not required and feeds no Ubicloud cache, so it runs on the hosted pool.
+    runs-on: ubuntu-24.04
     # A cold build of every target on a stable toolchain, with no coverage
     # instrumentation, takes about five minutes. The job is not required and no
     # check waits on it, so it takes the smaller shape; the warm median is 155 s
@@ -342,10 +339,8 @@ jobs:
 
   binstall-packaging:
     name: Binstall (${{ matrix.target }})
-    # The Linux row is on Ubicloud, to avoid the hosted queue; its runner is
-    # taken from the matrix row, which falls back to the hosted pool for a pull
-    # request from a fork, as every Ubicloud lane here does. The macOS and
-    # Windows rows are unchanged. The ceiling is one for the job, so it covers
+    # The job is not required and feeds no Ubicloud cache, so every row,
+    # Linux included, runs on a hosted runner. The ceiling is one for the job, so it covers
     # the slowest row: twice the 5.5 min the Windows row took (run 36721523547),
     # rounded up to 15. The Linux row on Ubicloud took 3.5 min.
     runs-on: ${{ matrix.runner }}
@@ -354,10 +349,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: >-
-              ${{ (github.event.pull_request.head.repo.fork
-              || github.event.pull_request.user.login == 'dependabot[bot]')
-              && 'ubuntu-24.04' || 'ubicloud-standard-2' }}
+          - runner: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
           - runner: macos-latest
             target: aarch64-apple-darwin
