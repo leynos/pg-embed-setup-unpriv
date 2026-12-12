@@ -478,14 +478,14 @@ from within a runtime" because it creates its own internal Tokio runtime. Async
 contexts require enabling the `async-api` feature and using the async
 constructor and shutdown methods.
 
-Enable the feature in your `Cargo.toml`:
+Enable the feature in the consuming crate's `Cargo.toml`:
 
 ```toml
 [dev-dependencies]
 pg-embed-setup-unpriv = { version = "0.8.0", features = ["async-api"] }
 ```
 
-Then use `start_async()` and `stop_async()` in your async tests:
+Then use `start_async()` and `stop_async()` in async tests:
 
 ```rust,no_run
 use pg_embedded_setup_unpriv::{TestCluster, error::BootstrapResult};
@@ -806,8 +806,8 @@ overhead from seconds to milliseconds.
 `TestCluster::connection()` exposes `TestClusterConnection`, a lightweight view
 over the running cluster's connection metadata. Use it to read the host, port,
 superuser name, generated password, or the `.pgpass` path without cloning the
-entire bootstrap struct. When you need to persist those values beyond the guard
-you can call `metadata()` to obtain an owned `ConnectionMetadata`.
+entire bootstrap struct. To persist those values beyond the guard, call
+`metadata()` to obtain an owned `ConnectionMetadata`.
 
 Enable the `diesel-support` feature to call `diesel_connection()` and obtain a
 ready-to-use `diesel::PgConnection`. The default feature set keeps Diesel
@@ -940,7 +940,7 @@ setup panic.
 Rollback uses PostgreSQL's `DROP DATABASE`, which PostgreSQL refuses while the
 template has active connections. A failed rollback can therefore leave the
 partial template in place, and later calls treat it as already existing without
-rerunning setup. If you must not reuse such a template, drop it explicitly or
+rerunning setup. When such a template must not be reused, drop it explicitly or
 choose a different template name. Errors and unwinds release the per-name lock
 in every case.
 
@@ -977,8 +977,8 @@ let template_name = format!("template_{}", &hash[..8]);
 # }
 ```
 
-If you already track a migration version, include it in the template name
-instead (for example, `format!("template_v{SCHEMA_VERSION}")`). This keeps
+When a project already tracks a migration version, include it in the template
+name instead (for example, `format!("template_v{SCHEMA_VERSION}")`). This keeps
 template invalidation explicit without hashing the migration directory.
 
 ### Performance comparison
@@ -1211,7 +1211,7 @@ at all: it is a query, so a caller that wants the event calls the command.
 The same call records one `Metric::PasswordReuse` count, once per call and
 never from the query. The crate takes no metrics dependency, because a library
 should not choose one on a consumer's behalf; install a `MetricsRecorder` and
-forward each count to whatever you already run.
+forward each count to whatever metrics system the application already runs.
 
 ```rust,no_run
 use std::sync::Arc;
@@ -1598,8 +1598,8 @@ still running as `root`, follow these steps:
   `cluster.connection().pgpass_file()`. Do not call `bootstrap_for_tests()`
   again to look up a setup-only CLI path: `run()` does not return the bootstrap
   settings, and a test bootstrap can select a different password-file path.
-- Provide `TZDIR=/usr/share/zoneinfo` (or the correct path for your
-  distribution) if you are running the CLI. The library helper sets `TZ`
+- Provide `TZDIR=/usr/share/zoneinfo` (or the correct path for the
+  host distribution) when running the CLI. The library helper sets `TZ`
   automatically and, on Unix-like hosts, also seeds `TZDIR` when it discovers a
   valid timezone database.
 
@@ -1681,8 +1681,8 @@ the warm step.
   incomplete cache entry before retrying; see
   [binary cache troubleshooting](cache.md#cache-entries-and-stale-time-zone-data).
 - **Download rate limits**: `postgresql_embedded` fetches binaries from the
-  Theseus GitHub releases. Supply a `GITHUB_TOKEN` environment variable if you
-  hit rate limits in CI.
+  Theseus GitHub releases. Supply a `GITHUB_TOKEN` environment variable if CI
+  jobs hit rate limits.
 - **Windows on ARM**: `aarch64-pc-windows-msvc` is not published or tested
   because upstream PostgreSQL binaries are not available for that target.
 - **Windows directory privacy**: Unix `0700`/`0755` modes are skipped, and the
