@@ -167,7 +167,7 @@ jobs:
       # spawns rustc with a command line over the OS limit for this crate
       # (os error 206), so release builds do not use it.
       - name: Setup Rust
-        uses: leynos/shared-actions/.github/actions/setup-rust@a84a9e93fef3e4698bc736833c0900e52a9fc3a1
+        uses: leynos/shared-actions/.github/actions/setup-rust@fe57299d77b1d02ebc0f7fff1bed76919c1b9a9f
         with:
           use-sccache: 'false'
       - name: Setup uv
@@ -257,7 +257,7 @@ jobs:
           # trees.
           ref: ${{ github.sha }}
       - name: Setup Rust
-        uses: leynos/shared-actions/.github/actions/setup-rust@a84a9e93fef3e4698bc736833c0900e52a9fc3a1
+        uses: leynos/shared-actions/.github/actions/setup-rust@fe57299d77b1d02ebc0f7fff1bed76919c1b9a9f
       - name: Download draft release assets
         shell: bash
         env:
@@ -378,7 +378,7 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - name: Setup Rust
-        uses: leynos/shared-actions/.github/actions/setup-rust@a84a9e93fef3e4698bc736833c0900e52a9fc3a1
+        uses: leynos/shared-actions/.github/actions/setup-rust@fe57299d77b1d02ebc0f7fff1bed76919c1b9a9f
       - name: Setup uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
         with:
@@ -445,7 +445,7 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - name: Setup Rust
-        uses: leynos/shared-actions/.github/actions/setup-rust@a84a9e93fef3e4698bc736833c0900e52a9fc3a1
+        uses: leynos/shared-actions/.github/actions/setup-rust@fe57299d77b1d02ebc0f7fff1bed76919c1b9a9f
       - name: Setup uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
         with:
@@ -523,7 +523,7 @@ jobs:
           # trees.
           ref: ${{ github.sha }}
       - name: Setup Rust
-        uses: leynos/shared-actions/.github/actions/setup-rust@a84a9e93fef3e4698bc736833c0900e52a9fc3a1
+        uses: leynos/shared-actions/.github/actions/setup-rust@fe57299d77b1d02ebc0f7fff1bed76919c1b9a9f
       - name: Dry-run published release asset URLs
         run: |
           set -euo pipefail
