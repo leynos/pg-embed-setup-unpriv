@@ -81,7 +81,9 @@ fn scenario(sandbox: &TestSandbox) -> std::result::Result<(), Failure> {
     ensure_install_dir_exists(sandbox)?;
 
     let mut second = Run::start(sandbox)?;
-    let _second_metadata = second.read_metadata()?;
+    let second_metadata = second.read_metadata()?;
+    // The reused cluster must still accept the password, not merely start.
+    authenticate(&second_metadata).map_err(Failure::Failed)?;
     drop(second.child.stdin.take());
     let (second_status, second_transcript, second_stderr) = second.finish()?;
     ensure_no_secret(&second_transcript, &second_stderr)?;
@@ -247,16 +249,15 @@ fn authenticate(metadata: &Metadata) -> Result<()> {
 /// Returns the example binary, building it when nextest did not.
 ///
 /// `cargo nextest run --all-targets` runs tests but does not build examples, so
-/// a test run alone leaves no example binary. Cargo's target layout is also not
-/// fixed: a test may run from `target/debug/deps` or from a nested
-/// build-script directory. Build the example when needed, then walk the
-/// ancestors until an `examples` directory holds it.
+/// a test run alone leaves no example binary. When one already exists beside
+/// the test executable, the ancestor search finds it. Otherwise the fallback
+/// builds the example and returns the exact path Cargo reports, so a
+/// release-profile test still finds the debug binary the fallback produced.
 fn example_binary() -> PathBuf {
     if let Some(binary) = find_example_binary() {
         return binary;
     }
-    build_example();
-    find_example_binary().expect("the example binary after cargo build --example")
+    build_example()
 }
 
 /// Finds the example binary in an ancestor's `examples` directory.
@@ -268,17 +269,57 @@ fn find_example_binary() -> Option<PathBuf> {
     })
 }
 
-/// Builds the example into the workspace target directory.
-fn build_example() {
-    let status = Command::new(env!("CARGO"))
-        .args(["build", "--example", "root_playbook_cluster"])
+/// Builds the example and returns the executable path Cargo reports.
+fn build_example() -> PathBuf {
+    let output = Command::new(env!("CARGO"))
+        .args([
+            "build",
+            "--example",
+            "root_playbook_cluster",
+            "--message-format=json",
+        ])
         .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .status()
+        .stderr(Stdio::inherit())
+        .output()
         .expect("run cargo build --example root_playbook_cluster");
     assert!(
-        status.success(),
-        "cargo build --example root_playbook_cluster failed ({status:?})"
+        output.status.success(),
+        "cargo build --example root_playbook_cluster failed ({:?})",
+        output.status,
     );
+    example_executable(&String::from_utf8_lossy(&output.stdout))
+        .expect("cargo reported the example executable")
+}
+
+/// Returns the `root_playbook_cluster` executable from Cargo's JSON messages.
+fn example_executable(messages: &str) -> Option<PathBuf> {
+    messages.lines().find_map(|line| {
+        let message: serde_json::Value = serde_json::from_str(line).ok()?;
+        if !is_example_artifact(&message) {
+            return None;
+        }
+        message
+            .get("executable")
+            .and_then(serde_json::Value::as_str)
+            .map(std::path::PathBuf::from)
+    })
+}
+
+/// Returns whether `message` is the compiled `root_playbook_cluster` example.
+fn is_example_artifact(message: &serde_json::Value) -> bool {
+    let Some(target) = message.get("target") else {
+        return false;
+    };
+    message.get("reason").and_then(serde_json::Value::as_str) == Some("compiler-artifact")
+        && target.get("name").and_then(serde_json::Value::as_str) == Some("root_playbook_cluster")
+        && target.get("kind").is_some_and(is_example_kind)
+}
+
+/// Returns whether a target `kind` list marks the artifact as an example.
+fn is_example_kind(kinds: &serde_json::Value) -> bool {
+    kinds
+        .as_array()
+        .is_some_and(|items| items.iter().any(|kind| kind == "example"))
 }
 
 /// Asserts the example exited successfully.
