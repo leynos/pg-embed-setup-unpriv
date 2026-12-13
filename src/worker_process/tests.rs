@@ -290,17 +290,40 @@ fn run_kills_a_timed_out_worker_descendant() -> color_eyre::Result<()> {
     Ok(())
 }
 
-/// Whether `pid` no longer exists, polling briefly for the kill to take effect.
+/// Whether `pid` is no longer running, polling briefly for the kill to take
+/// effect.
+///
+/// A successful `kill(pid, 0)` proves the process exists, not that it runs: a
+/// killed-but-not-yet-reaped descendant is a zombie, and signalling it still
+/// succeeds. Treat the `Z` state as gone, so a zombie does not mask a
+/// successful kill, and reserve "still running" for a live state.
 #[cfg(unix)]
 fn descendant_is_gone(pid: u32) -> bool {
     use nix::{errno::Errno, sys::signal::kill, unistd::Pid};
 
     let target = Pid::from_raw(i32::try_from(pid).unwrap_or(i32::MAX));
     for _ in 0..40 {
-        if matches!(kill(target, None), Err(Errno::ESRCH)) {
-            return true;
+        match kill(target, None) {
+            Err(Errno::ESRCH) => return true,
+            Ok(()) if process_is_zombie(pid) => return true,
+            _ => {}
         }
         std::thread::sleep(Duration::from_millis(50));
     }
     false
 }
+
+/// Whether `/proc/<pid>/stat` reports the `Z` (zombie) state on Linux.
+#[cfg(target_os = "linux")]
+fn process_is_zombie(pid: u32) -> bool {
+    std::fs::read_to_string(format!("/proc/{pid}/stat"))
+        .ok()
+        .and_then(|stat| stat.rsplit(')').next().map(str::to_owned))
+        .and_then(|rest| rest.split_whitespace().next().map(str::to_owned))
+        .is_some_and(|state| state == "Z")
+}
+
+/// On non-Linux Unix there is no `/proc`, so the `ESRCH` check is the sole
+/// signal and a zombie is treated as still present.
+#[cfg(all(unix, not(target_os = "linux")))]
+fn process_is_zombie(_pid: u32) -> bool { false }
