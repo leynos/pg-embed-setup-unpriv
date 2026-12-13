@@ -65,7 +65,8 @@ jobs:
         with:
           install-mold: 'true'
       - name: Fetch dependencies
-        # Tests start their own cargo offline; fetch once so none resolves cold.
+        # Fetch once so the build below does not resolve dependencies while
+        # holding the package-cache lock.
         run: cargo fetch --locked
       - name: Generate coverage
         env:

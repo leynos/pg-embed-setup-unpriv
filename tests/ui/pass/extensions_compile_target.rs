@@ -1,5 +1,8 @@
 //! The public extension surface compiles, and the compile target is usable in
 //! a const context because `build.rs` exports `PG_EMBED_TARGET`.
+//!
+//! `tests/ui.rs` includes this as a module of the `ui` integration test on
+//! every platform, so the extension exports stay reachable from a consumer.
 
 use pg_embedded_setup_unpriv::extensions::{
     ALLOWED_PREFIXES,
@@ -67,6 +70,3 @@ fn parse_extension_name() -> Result<ExtensionName, String> {
     }
     Ok(name)
 }
-
-#[cfg(not(windows))]
-fn main() { verify_surface().expect("extension surface should compile and run"); }
