@@ -45,9 +45,11 @@ pub fn resolve_extension_cache_dir() -> Utf8PathBuf {
 ///
 /// Behaves like [`resolve_extension_cache_dir`] but reads
 /// `PG_EXTENSIONS_CACHE_DIR`, `XDG_CACHE_HOME`, `HOME` and `USERPROFILE` from
-/// `env`. When the source names no home, the platform temporary directory
-/// remains the last resort; a host home lookup is deliberately skipped so an
-/// injected source stays closed.
+/// `env`. A source that names no home is asked for its fallback:
+/// [`ProcessEnv`](ortho_config::ProcessEnv) answers with the account home,
+/// while an injected source such as [`MapEnv`](ortho_config::MapEnv) keeps its
+/// default `None`, so a test stays closed to the host. The platform temporary
+/// directory remains the last resort.
 ///
 /// # Examples
 ///
@@ -65,6 +67,7 @@ pub fn resolve_extension_cache_dir_with_env(env: &dyn EnvSource) -> Utf8PathBuf 
         non_empty_env(env, "HOME")
             .or_else(|| non_empty_env(env, "USERPROFILE"))
             .map(PathBuf::from)
+            .or_else(|| env.home_fallback())
     })
 }
 

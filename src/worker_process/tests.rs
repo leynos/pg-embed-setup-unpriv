@@ -98,14 +98,61 @@ fn run_marks_a_transient_exit_as_a_typed_cause() -> color_eyre::Result<()> {
 #[serial(privilege_drop_toggle)]
 fn run_times_out_when_worker_runs_too_long() -> color_eyre::Result<()> {
     // The worker sleeps briefly; the timeout fires well before it exits.
-    // Keep the sleep short because the killed shell's child keeps the
-    // captured output pipe open until it exits, bounding the test runtime.
     let err = run_with_script("#!/bin/sh\nsleep 2\n", Duration::from_millis(150))
         .err()
         .ok_or_else(|| eyre!("slow worker should time out"))?;
     ensure!(
         err.to_string().contains("timed out"),
         "expected timeout error, got: {err}"
+    );
+    Ok(())
+}
+
+#[test]
+#[serial(privilege_drop_toggle)]
+fn run_collects_output_larger_than_a_pipe_buffer() -> color_eyre::Result<()> {
+    // A worker that fills an output pipe before exiting would block until the
+    // parent drains it, and the parent only drains after the worker exits.
+    // With file capture there is no pipe to fill.
+    let err = run_with_script(
+        concat!(
+            "#!/bin/sh\n",
+            "yes o | head -c 1048576\n",
+            "yes e | head -c 1048576 1>&2\n",
+            "exit 3\n",
+        ),
+        Duration::from_secs(30),
+    )
+    .err()
+    .ok_or_else(|| eyre!("non-zero exit should error"))?;
+    let message = err.to_string();
+    ensure!(
+        !message.contains("timed out"),
+        "a worker writing past the pipe capacity must not time out: {message}"
+    );
+    ensure!(
+        message.contains("truncated"),
+        "large captured output must be truncated in the error: {message}"
+    );
+    Ok(())
+}
+
+#[test]
+#[serial(privilege_drop_toggle)]
+fn run_returns_while_a_grandchild_still_holds_the_captured_output() -> color_eyre::Result<()> {
+    // A `Start` worker leaves the postmaster running, and on Windows that
+    // grandchild inherits the worker's captured handles. Capturing into pipes
+    // would block the parent until the grandchild exits; capturing into files
+    // must not. The background `sleep` stands in for the postmaster.
+    let started = std::time::Instant::now();
+    run_with_script(
+        "#!/bin/sh\necho started\nsleep 5 &\nexit 0\n",
+        Duration::from_secs(30),
+    )?;
+    ensure!(
+        started.elapsed() < Duration::from_secs(3),
+        "reaping the worker waited for its grandchild: {:?}",
+        started.elapsed()
     );
     Ok(())
 }

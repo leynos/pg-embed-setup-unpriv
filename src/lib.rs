@@ -10,6 +10,8 @@ pub mod cache;
 mod cleanup_helpers;
 mod cluster;
 mod durability;
+#[cfg(test)]
+mod env_source_double;
 mod error;
 pub mod extensions;
 mod fs;

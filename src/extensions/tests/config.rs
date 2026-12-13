@@ -208,3 +208,25 @@ fn resolve_cache_dir_precedence(
         Utf8PathBuf::from(expected)
     );
 }
+
+/// The home fallback is consulted when the source names no home, so a
+/// process-backed source keeps the per-user cache under the account home.
+#[test]
+fn resolve_cache_dir_uses_the_source_home_fallback() {
+    let source = crate::env_source_double::SourceWithHomeFallback::new("/home/source");
+    assert_eq!(
+        resolve_extension_cache_dir_with_env(&source),
+        Utf8PathBuf::from("/home/source/.cache/pg-embedded/extensions")
+    );
+}
+
+/// A closed injected source keeps the temporary directory, so it never reaches
+/// the host home.
+#[test]
+fn resolve_cache_dir_keeps_a_closed_source_isolated() {
+    let cache = resolve_extension_cache_dir_with_env(&MapEnv::new());
+    assert!(
+        cache.starts_with(std::env::temp_dir().to_string_lossy().as_ref()),
+        "a closed source must fall back to the temporary directory: {cache}"
+    );
+}

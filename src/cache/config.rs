@@ -81,9 +81,12 @@ pub fn resolve_cache_dir() -> Utf8PathBuf { resolve_cache_dir_with(&ProcessEnv, 
 /// Resolves the binary cache directory from an injected environment.
 ///
 /// Behaves like [`resolve_cache_dir`] but reads `PG_BINARY_CACHE_DIR`,
-/// `XDG_CACHE_HOME`, `HOME` and `USERPROFILE` from `env`. When the source names
-/// no home, the platform temporary directory remains the last resort; a host
-/// home lookup is deliberately skipped so an injected source stays closed.
+/// `XDG_CACHE_HOME`, `HOME` and `USERPROFILE` from `env`. A source that names
+/// no home is asked for its fallback: [`ProcessEnv`](ortho_config::ProcessEnv)
+/// answers with the account home, while an injected source such as
+/// [`MapEnv`](ortho_config::MapEnv) keeps its default `None`, so a test stays
+/// closed to the host. The platform temporary directory remains the last
+/// resort.
 ///
 /// # Examples
 ///
@@ -102,6 +105,7 @@ pub fn resolve_cache_dir_with_env(env: &dyn EnvSource) -> Utf8PathBuf {
             .filter(|value| !value.is_empty())
             .or_else(|| env.get("USERPROFILE").filter(|value| !value.is_empty()))
             .map(PathBuf::from)
+            .or_else(|| env.home_fallback())
     })
 }
 
@@ -210,6 +214,28 @@ mod tests {
     fn binary_cache_config_from_env_uses_resolved_dir() {
         let config = BinaryCacheConfig::from_env(&MapEnv::new());
         assert!(config.cache_dir.as_str().contains("pg-embedded"));
+    }
+
+    /// The home fallback is consulted when the source names no home, so a
+    /// process-backed source keeps the per-user cache under the account home.
+    #[test]
+    fn resolve_cache_dir_uses_the_source_home_fallback() {
+        let source = crate::env_source_double::SourceWithHomeFallback::new("/home/source");
+        assert_eq!(
+            resolve_cache_dir_with_env(&source),
+            Utf8PathBuf::from("/home/source/.cache/pg-embedded/binaries")
+        );
+    }
+
+    /// A closed injected source keeps the temporary directory, so it never
+    /// reaches the host home.
+    #[test]
+    fn resolve_cache_dir_keeps_a_closed_source_isolated() {
+        let cache = resolve_cache_dir_with_env(&MapEnv::new());
+        assert!(
+            cache.starts_with(std::env::temp_dir().to_string_lossy().as_ref()),
+            "a closed source must fall back to the temporary directory: {cache}"
+        );
     }
 
     #[test]

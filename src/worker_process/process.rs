@@ -2,7 +2,7 @@
 //! enforces the timeout before classifying the worker's exit.
 
 use std::{
-    io::{ErrorKind, Write as _},
+    io::{ErrorKind, Read as _, Seek as _, SeekFrom, Write as _},
     path::Path,
     process::{Child, Command, Output, Stdio},
 };
@@ -25,6 +25,10 @@ use crate::{
     worker::WorkerPayload,
 };
 
+/// How long `taskkill` may run before the worker is killed directly.
+#[cfg(windows)]
+const TASKKILL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
 pub(super) struct WorkerProcess<'a> {
     request: &'a WorkerRequest<'a>,
 }
@@ -41,7 +45,13 @@ impl<'a> WorkerProcess<'a> {
         );
         let _entered = span.enter();
         let payload_path = self.write_payload()?;
-        let mut command = self.configure_command(payload_path.as_ref())?;
+        let mut stdout = NamedTempFile::new().context("failed to create worker stdout file")?;
+        let mut stderr = NamedTempFile::new().context("failed to create worker stderr file")?;
+        let mut command = self.configure_command(
+            payload_path.as_ref(),
+            Stdio::from(stdout.reopen().context("reopen worker stdout file")?),
+            Stdio::from(stderr.reopen().context("reopen worker stderr file")?),
+        )?;
         info!(
             target: LOG_TARGET,
             operation = self.request.operation.as_str(),
@@ -50,7 +60,7 @@ impl<'a> WorkerProcess<'a> {
             "launching worker command"
         );
 
-        let output = self.run_worker(payload_path, &mut command)?;
+        let output = self.run_worker(payload_path, &mut command, &mut stdout, &mut stderr)?;
         let result = Self::handle_exit(self.request.operation, &output);
         if result.is_ok() {
             info!(
@@ -62,8 +72,14 @@ impl<'a> WorkerProcess<'a> {
         result
     }
 
-    fn run_worker(&self, payload_path: TempPath, command: &mut Command) -> BootstrapResult<Output> {
-        let run_result = self.run_command_with_timeout(command);
+    fn run_worker(
+        &self,
+        payload_path: TempPath,
+        command: &mut Command,
+        stdout: &mut NamedTempFile,
+        stderr: &mut NamedTempFile,
+    ) -> BootstrapResult<Output> {
+        let run_result = self.run_command_with_timeout(command, stdout, stderr);
         let cleanup_result = Self::close_payload(payload_path);
         match (run_result, cleanup_result) {
             (Ok(output), Ok(())) => Ok(output),
@@ -80,7 +96,12 @@ impl<'a> WorkerProcess<'a> {
         Ok(file.into_temp_path())
     }
 
-    fn configure_command(&self, payload_path: &Path) -> BootstrapResult<Command> {
+    fn configure_command(
+        &self,
+        payload_path: &Path,
+        stdout: Stdio,
+        stderr: Stdio,
+    ) -> BootstrapResult<Command> {
         let mut command = Command::new(self.request.worker.as_std_path());
         command.arg(self.request.operation.as_str());
         command.arg(payload_path);
@@ -93,12 +114,26 @@ impl<'a> WorkerProcess<'a> {
             use std::os::unix::process::CommandExt as _;
             command.process_group(0);
         }
-        command.stdout(Stdio::piped());
-        command.stderr(Stdio::piped());
+        // Capture the worker's output in files, not pipes. On Windows,
+        // `pg_ctl start` launches the postmaster through a resident
+        // `cmd.exe /C` wrapper using `CreateRestrictedProcess`, which passes
+        // `bInheritHandles = TRUE` with `STARTF_USESTDHANDLES` taken from
+        // `pg_ctl`'s own handles (`pg_ctl.c`). That wrapper lives for the
+        // server's lifetime, so it keeps the worker's handles open. Reading a
+        // pipe would block until the server stops; a file has no EOF wait.
+        // Files also keep a worker that writes more than a pipe buffer from
+        // blocking before it exits.
+        command.stdout(stdout);
+        command.stderr(stderr);
         Ok(command)
     }
 
-    fn run_command_with_timeout(&self, command: &mut Command) -> BootstrapResult<Output> {
+    fn run_command_with_timeout(
+        &self,
+        command: &mut Command,
+        stdout: &mut NamedTempFile,
+        stderr: &mut NamedTempFile,
+    ) -> BootstrapResult<Output> {
         let mut child = match command.spawn() {
             Ok(child) => child,
             Err(err) => {
@@ -130,13 +165,17 @@ impl<'a> WorkerProcess<'a> {
         };
         let timed_out = wait_result.is_none();
 
+        // Reap the exit status. The worker writes to files rather than pipes,
+        // so this cannot be delayed by a descendant that inherited a handle.
         if timed_out {
             self.handle_timeout(&mut child)?;
         }
-
-        let output = child
-            .wait_with_output()
-            .context("failed to collect worker output")?;
+        let status = child.wait().context("failed to collect worker output")?;
+        let output = Output {
+            status,
+            stdout: read_captured(stdout).context("failed to read worker stdout")?,
+            stderr: read_captured(stderr).context("failed to read worker stderr")?,
+        };
 
         if timed_out {
             let timeout_secs = self.request.timeout.as_secs();
@@ -189,24 +228,40 @@ impl<'a> WorkerProcess<'a> {
     /// Terminates the worker and its descendants on Windows.
     ///
     /// Windows has no `killpg`, so `child.kill()` would leave the worker's
-    /// `initdb`/`pg_ctl` grandchildren running. Those children inherit the
-    /// worker's captured stdout/stderr pipes, so the parent's
-    /// `wait_with_output` would block reading to EOF until they exit. Killing
-    /// the whole tree with `taskkill /T` closes the pipes and bounds the
-    /// wait, mirroring the Unix process-group kill.
+    /// `initdb`/`pg_ctl` grandchildren running and holding the data
+    /// directory. Killing the whole tree with `taskkill /T` bounds the wait
+    /// and mirrors the Unix process-group kill.
+    ///
+    /// `taskkill` itself is bounded: a hung helper must not hang the caller
+    /// that is already recovering from a timed-out worker. When it fails or
+    /// overruns, the worker alone is killed so the caller can still reap it.
     #[cfg(windows)]
     fn terminate_child(child: &mut Child) -> std::io::Result<()> {
         let pid = child.id().to_string();
-        // Best-effort: if taskkill is unavailable, fall back to killing the
-        // worker alone; the caller still reaps it.
-        match std::process::Command::new("taskkill")
+        let mut taskkill = match std::process::Command::new("taskkill")
             .args(["/F", "/T", "/PID", &pid])
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
-            .status()
+            .spawn()
         {
-            Ok(_) => Ok(()),
-            Err(_) => child.kill(),
+            Ok(taskkill) => taskkill,
+            Err(_) => return child.kill(),
+        };
+        // `taskkill` returns non-zero when no matching process remains, which
+        // the worker's own kill covers.
+        let killed_tree = taskkill
+            .wait_timeout(TASKKILL_TIMEOUT)
+            .ok()
+            .flatten()
+            .is_some_and(|status| status.success());
+        if !killed_tree {
+            let _killed = taskkill.kill();
+            let _reaped = taskkill.wait();
+        }
+        match child.try_wait() {
+            Ok(Some(_)) => Ok(()),
+            Ok(None) => child.kill(),
+            Err(err) => Err(err),
         }
     }
 
@@ -216,7 +271,9 @@ impl<'a> WorkerProcess<'a> {
 
     fn handle_wait_error(mut child: Child, error: std::io::Error) -> BootstrapResult<Output> {
         let kill_result = Self::terminate_child(&mut child);
-        let wait_result = child.wait_with_output();
+        // Output was captured to files, so reaping the exit status is all
+        // that remains; there is no pipe to drain.
+        let wait_result = child.wait();
         let mut message = format!("failed to wait for worker command: {error}");
         drop(error);
         if let Err(kill_err) = kill_result {
@@ -230,7 +287,7 @@ impl<'a> WorkerProcess<'a> {
         if let Err(wait_err) = wait_result {
             append_error_context(
                 &mut message,
-                "additionally failed to reap worker output",
+                "additionally failed to reap worker",
                 &wait_err,
                 "; additionally failed to describe worker reap error",
             );
@@ -267,6 +324,18 @@ impl<'a> WorkerProcess<'a> {
             .context("failed to clean up worker payload file")?;
         Ok(())
     }
+}
+
+/// Reads a worker capture file from the start, independent of the write offset.
+///
+/// A descendant may still hold the file open after the worker exits, so this
+/// reads a snapshot of what has been written so far rather than waiting for
+/// the writer to finish; a later flush would simply not be seen.
+fn read_captured(file: &mut NamedTempFile) -> std::io::Result<Vec<u8>> {
+    file.as_file_mut().seek(SeekFrom::Start(0))?;
+    let mut buffer = Vec::new();
+    file.as_file_mut().read_to_end(&mut buffer)?;
+    Ok(buffer)
 }
 
 /// Marks a worker failure as transient so the shared-cluster retry retries it.
