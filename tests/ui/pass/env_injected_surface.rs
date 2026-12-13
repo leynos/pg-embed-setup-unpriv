@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use ortho_config::MapEnv;
+use ortho_config::{EnvSource as _, MapEnv};
 use pg_embedded_setup_unpriv::{
     BootstrapResult,
     PgEnvCfg,
