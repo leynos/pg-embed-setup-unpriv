@@ -133,13 +133,16 @@ jobs:
       - name: Install cargo-nextest
         run: cargo binstall -y cargo-nextest@0.9.122
       # Every cluster lifecycle runs in `pg_worker`, so the unprivileged lane
-      # needs the same accessible worker the root lane installs. Building it
-      # first also means `cargo nextest` reuses the binary rather than racing a
-      # second build of it.
+      # needs the same accessible worker the root lane installs. The step uses
+      # the test step's exact RUSTFLAGS, features and rustc, so Cargo compiles
+      # the worker as part of the single tree the tests reuse.
       - name: Build and stage the worker (unprivileged)
         if: ${{ matrix.privilege == 'unprivileged' }}
+        env:
+          RUSTC_WRAPPER: ""
+          RUSTFLAGS: "-D warnings -Zthreads=8 -Clink-arg=-fuse-ld=mold"
         run: |
-          cargo build --bin pg_worker
+          cargo build --bin pg_worker --all-features
           worker_dir="$(mktemp -d /tmp/pg-worker-ci.XXXXXX)"
           chmod 755 "$worker_dir"
           install -m 755 "$PWD/target/debug/pg_worker" "$worker_dir/pg_worker"
