@@ -13,7 +13,10 @@ use super::TestBootstrapSettings;
 /// Linux only; elsewhere the next bootstrap's sweep reclaims the server.
 pub(super) fn watch_for_owner_death(bootstrap: &TestBootstrapSettings) {
     #[cfg(target_os = "linux")]
-    let _watching = crate::bootstrap::watch_slot_owner(&bootstrap.settings.data_dir);
+    let _watching = crate::bootstrap::watch_slot_owner_with(
+        &bootstrap.settings.data_dir,
+        bootstrap.orphan_watcher_enabled,
+    );
     #[cfg(not(target_os = "linux"))]
     let _ = bootstrap;
 }

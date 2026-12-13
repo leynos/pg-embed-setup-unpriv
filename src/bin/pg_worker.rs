@@ -1,47 +1,38 @@
 //! Privileged `PostgreSQL` bootstrap worker: deserializes [`WorkerPayload`] from `config.json` and
 //! invokes lifecycle calls, allowing the caller to demote credentials before spawning the child.
 
-#[cfg(unix)]
-use {
-    camino::{Utf8Component, Utf8Path, Utf8PathBuf},
-    pg_embedded_setup_unpriv::{
-        ambient_dir_and_path,
-        worker::{PlainSecret, WorkerPayload},
-    },
-    postgresql_embedded::{PostgreSQL, Settings, Status},
-    std::{
-        env,
-        ffi::{OsStr, OsString},
-        io::{ErrorKind, Read},
-        path::PathBuf,
-    },
-    thiserror::Error,
-    tokio::runtime::Builder,
-    tracing::info,
+use std::{
+    env,
+    ffi::{OsStr, OsString},
+    io::{ErrorKind, Read},
+    path::PathBuf,
 };
 
-#[cfg(unix)]
+use camino::{Utf8Component, Utf8Path, Utf8PathBuf};
+use pg_embedded_setup_unpriv::{
+    ambient_dir_and_path,
+    worker::{PlainSecret, WorkerPayload},
+};
+use postgresql_embedded::{PostgreSQL, Settings, Status};
+use thiserror::Error;
+use tokio::runtime::Builder;
+use tracing::info;
+
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
-#[cfg(unix)]
 #[path = "pg_worker/cleanup.rs"]
 mod cleanup;
-#[cfg(unix)]
 #[path = "../cleanup_helpers.rs"]
 mod cleanup_helpers;
-#[cfg(unix)]
 #[path = "pg_worker/removal.rs"]
 mod removal;
-#[cfg(unix)]
 use cleanup::execute_cleanup;
 /// Marker file that indicates a valid `PostgreSQL` data directory.
 ///
 /// This path is created by `initdb` during successful initialization and is used
 /// to distinguish complete setups from partial or interrupted ones. The stub at
 /// `tests/support/fixtures/pg_ctl_stub.sh` must create this file to match.
-#[cfg(unix)]
 const PG_FILENODE_MAP_MARKER: &str = "global/pg_filenode.map";
-#[cfg(unix)]
 #[derive(Debug, Error)]
 enum WorkerError {
     #[error("invalid arguments: {0}")]
@@ -60,9 +51,31 @@ enum WorkerError {
     CleanupFailed(String),
     #[error("data dir recovery: {0}")]
     DataDirRecovery(String),
+    #[error("{0}")]
+    Transient(String),
 }
 
-#[cfg(unix)]
+impl WorkerError {
+    /// Whether the failure is one a caller may retry.
+    const fn is_transient(&self) -> bool { matches!(self, Self::Transient(_)) }
+
+    /// The process exit code that carries this failure across the boundary.
+    ///
+    /// A transient failure exits `TRANSIENT_EXIT_CODE` so the parent can retry
+    /// it; every other failure exits `1`.
+    fn exit_code(&self) -> u8 {
+        if self.is_transient() {
+            u8::try_from(pg_embedded_setup_unpriv::worker::TRANSIENT_EXIT_CODE)
+                .unwrap_or(EXIT_CODE_FAILURE)
+        } else {
+            EXIT_CODE_FAILURE
+        }
+    }
+}
+
+/// The exit code for a non-transient worker failure.
+const EXIT_CODE_FAILURE: u8 = 1;
+
 #[derive(Debug)]
 enum Operation {
     Setup,
@@ -72,7 +85,6 @@ enum Operation {
     CleanupFull,
 }
 
-#[cfg(unix)]
 impl Operation {
     fn parse(arg: &OsStr) -> Result<Self, WorkerError> {
         match arg.to_string_lossy().as_ref() {
@@ -92,10 +104,20 @@ impl Operation {
     }
 }
 
-#[cfg(unix)]
-fn main() -> Result<(), BoxError> { run_worker(env::args_os()).map_err(Into::into) }
+fn main() -> std::process::ExitCode {
+    use std::io::Write as _;
 
-#[cfg(unix)]
+    match run_worker(env::args_os()) {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(err) => {
+            // Standard error may be unavailable; the exit status still
+            // carries the failure.
+            let _report = writeln!(std::io::stderr().lock(), "Error: {err:?}");
+            std::process::ExitCode::from(err.exit_code())
+        }
+    }
+}
+
 fn run_worker(args: impl Iterator<Item = OsString>) -> Result<(), WorkerError> {
     let (op, cfg_path) = parse_args(args)?;
     let payload = load_payload(&cfg_path)?;
@@ -118,7 +140,6 @@ fn run_worker(args: impl Iterator<Item = OsString>) -> Result<(), WorkerError> {
     }
 }
 
-#[cfg(unix)]
 fn parse_args(
     mut args: impl Iterator<Item = OsString>,
 ) -> Result<(Operation, Utf8PathBuf), WorkerError> {
@@ -142,7 +163,6 @@ fn parse_args(
     Ok((op, cfg))
 }
 
-#[cfg(unix)]
 fn load_payload(path: &Utf8Path) -> Result<WorkerPayload, WorkerError> {
     let cfg_err = |e: BoxError| WorkerError::ConfigRead(e);
     let (dir, rel) = ambient_dir_and_path(path).map_err(|e| cfg_err(e.into()))?;
@@ -152,7 +172,6 @@ fn load_payload(path: &Utf8Path) -> Result<WorkerPayload, WorkerError> {
     serde_json::from_slice(&b).map_err(WorkerError::ConfigParse)
 }
 
-#[cfg(unix)]
 fn build_runtime() -> Result<tokio::runtime::Runtime, WorkerError> {
     Builder::new_current_thread()
         .enable_all()
@@ -160,19 +179,16 @@ fn build_runtime() -> Result<tokio::runtime::Runtime, WorkerError> {
         .map_err(WorkerError::RuntimeInit)
 }
 
-#[cfg(unix)]
 fn extract_data_dir(settings: &postgresql_embedded::Settings) -> Result<Utf8PathBuf, WorkerError> {
     Utf8PathBuf::from_path_buf(settings.data_dir.clone())
         .map_err(|_| WorkerError::SettingsConversion("data_dir must be valid UTF-8".into()))
 }
 
-#[cfg(unix)]
 fn extract_install_dir(settings: &Settings) -> Result<Utf8PathBuf, WorkerError> {
     Utf8PathBuf::from_path_buf(settings.installation_dir.clone())
         .map_err(|_| WorkerError::SettingsConversion("installation_dir must be valid UTF-8".into()))
 }
 
-#[cfg(unix)]
 fn extract_install_root(
     settings: &Settings,
     install_dir: &Utf8Path,
@@ -200,35 +216,53 @@ fn extract_install_root(
     Ok(Some(parent.to_owned()))
 }
 
-#[cfg(unix)]
 fn run_setup_op(settings: Settings, data_dir: &Utf8Path) -> Result<(), WorkerError> {
     let runtime = build_runtime()?;
     let mut pg = PostgreSQL::new(settings);
-    runtime.block_on(async { execute_setup(&mut pg, data_dir).await })
-}
-
-#[cfg(unix)]
-fn run_start_op(settings: Settings, data_dir: &Utf8Path) -> Result<(), WorkerError> {
-    let runtime = build_runtime()?;
-    let mut pg = PostgreSQL::new(settings);
-    runtime.block_on(async { execute_start(&mut pg, data_dir).await })?;
+    runtime.block_on(async { execute_setup(&mut pg, data_dir).await })?;
+    // Each lifecycle step is its own worker process. A successful setup must
+    // not let the drop remove a `temporary` cluster: Start runs in the next
+    // worker against the same data directory, and the caller's cleanup policy,
+    // not a drop, decides when the cluster is removed. A failed setup returns
+    // early above, so its drop still clears whatever it left behind.
     std::mem::forget(pg);
     Ok(())
 }
 
-#[cfg(unix)]
+fn run_start_op(settings: Settings, data_dir: &Utf8Path) -> Result<(), WorkerError> {
+    let runtime = build_runtime()?;
+    let mut pg = PostgreSQL::new(settings);
+    runtime.block_on(async { execute_start(&mut pg, data_dir).await })?;
+    // `PostgreSQL` is only a settings holder, so forgetting it leaks nothing
+    // that keeps this process alive; the running server is a detached
+    // postmaster, and dropping the value would try to stop it.
+    std::mem::forget(pg);
+    Ok(())
+}
+
 fn run_stop_op(settings: Settings) -> Result<(), WorkerError> {
     let runtime = build_runtime()?;
     let mut pg = PostgreSQL::new(settings);
-    runtime.block_on(async { execute_stop(&mut pg).await })
+    runtime.block_on(async { execute_stop(&mut pg).await })?;
+    // Whether the cluster outlives the stop is the cleanup mode's decision,
+    // enforced by the Cleanup operation; a `temporary` drop here would ignore
+    // `CleanupMode::None` and delete the cluster unconditionally.
+    std::mem::forget(pg);
+    Ok(())
 }
 
-#[cfg(unix)]
+/// Whether the data directory already holds a usable cluster.
+///
+/// The filenode map is written late in `initdb`, so requiring it keeps a
+/// partial initialisation from being mistaken for a finished one: such a
+/// directory falls through to recovery instead of being reused.
 fn is_setup_complete(pg: &PostgreSQL, data_dir: &Utf8Path) -> bool {
-    data_dir.is_dir() && data_dir.join("PG_VERSION").exists() && pg.status() != Status::NotInstalled
+    data_dir.is_dir()
+        && data_dir.join("PG_VERSION").exists()
+        && data_dir.join(PG_FILENODE_MAP_MARKER).exists()
+        && pg.status() != Status::NotInstalled
 }
 
-#[cfg(unix)]
 async fn run_setup(pg: &mut PostgreSQL) -> Result<(), WorkerError> {
     let settings = pg.settings().clone();
     tokio::task::spawn_blocking(move || {
@@ -236,13 +270,34 @@ async fn run_setup(pg: &mut PostgreSQL) -> Result<(), WorkerError> {
     })
     .await
     .map_err(|e| WorkerError::PostgresOperation(format!("initdb task failed: {e}")))?
-    .map_err(|e| WorkerError::PostgresOperation(format!("setup failed: {e}")))?;
-    pg.setup()
-        .await
-        .map_err(|e| WorkerError::PostgresOperation(format!("setup failed: {e}")))
+    .map_err(|e| WorkerError::Transient(format!("setup failed: {e}")))?;
+    pg.setup().await.map_err(|error| setup_error(&error))
 }
 
-#[cfg(unix)]
+/// Classifies a setup failure for the parent's retry policy.
+///
+/// An I/O failure or an archive download/repository failure may succeed on a
+/// later attempt; a bad version requirement or an invalid data directory will
+/// not. The classification crosses the subprocess boundary as an exit code.
+fn setup_error(error: &postgresql_embedded::Error) -> WorkerError {
+    if is_transient_embedded(error) {
+        WorkerError::Transient(format!("setup failed: {error}"))
+    } else {
+        WorkerError::PostgresOperation(format!("setup failed: {error}"))
+    }
+}
+
+const fn is_transient_embedded(error: &postgresql_embedded::Error) -> bool {
+    match error {
+        postgresql_embedded::Error::IoError(_) => true,
+        postgresql_embedded::Error::ArchiveError(inner) => matches!(
+            inner,
+            postgresql_archive::Error::IoError(_) | postgresql_archive::Error::RepositoryFailure(_)
+        ),
+        _ => false,
+    }
+}
+
 mod log {
     //! Logging helpers for recovery flow; extracted to avoid cognitive complexity inflation.
     use super::{Utf8Path, info};
@@ -254,19 +309,16 @@ mod log {
     }
 }
 
-#[cfg(unix)]
 fn perform_data_dir_reset(path: &Utf8Path) -> Result<(), WorkerError> {
     info!("Reset: path={path}");
     reset_data_dir(path).map_err(|e| WorkerError::DataDirRecovery(format!("reset: {e}")))
 }
 
-#[cfg(unix)]
 fn is_dir_empty(path: &Utf8Path) -> Result<bool, BoxError> {
     let (dir, rel) = ambient_dir_and_path(path)?;
     Ok(dir.read_dir(rel.as_std_path())?.next().is_none())
 }
 
-#[cfg(unix)]
 fn recover_invalid_data_dir(data_dir: &Utf8Path) -> Result<(), WorkerError> {
     let exists = data_dir.exists();
     log::check(data_dir, exists);
@@ -284,7 +336,6 @@ fn recover_invalid_data_dir(data_dir: &Utf8Path) -> Result<(), WorkerError> {
     Ok(())
 }
 
-#[cfg(unix)]
 async fn run_postgres_setup(pg: &mut PostgreSQL, data_dir: &Utf8Path) -> Result<(), WorkerError> {
     if is_setup_complete(pg, data_dir) {
         info!("Setup complete");
@@ -295,13 +346,11 @@ async fn run_postgres_setup(pg: &mut PostgreSQL, data_dir: &Utf8Path) -> Result<
     run_setup(pg).await
 }
 
-#[cfg(unix)]
 async fn ensure_postgres_started(pg: &mut PostgreSQL, d: &Utf8Path) -> Result<(), WorkerError> {
     run_postgres_setup(pg, d).await?;
     start_if_not_started(pg).await
 }
 
-#[cfg(unix)]
 async fn start_if_not_started(pg: &mut PostgreSQL) -> Result<(), WorkerError> {
     if pg.status() == Status::Started {
         info!("PostgreSQL already started");
@@ -312,17 +361,14 @@ async fn start_if_not_started(pg: &mut PostgreSQL) -> Result<(), WorkerError> {
         .map_err(|e| WorkerError::PostgresOperation(format!("start failed: {e}")))
 }
 
-#[cfg(unix)]
 async fn execute_setup(pg: &mut PostgreSQL, data_dir: &Utf8Path) -> Result<(), WorkerError> {
     run_postgres_setup(pg, data_dir).await
 }
 
-#[cfg(unix)]
 async fn execute_start(pg: &mut PostgreSQL, data_dir: &Utf8Path) -> Result<(), WorkerError> {
     ensure_postgres_started(pg, data_dir).await
 }
 
-#[cfg(unix)]
 async fn execute_stop(pg: &mut PostgreSQL) -> Result<(), WorkerError> {
     match pg.stop().await {
         Ok(()) => Ok(()),
@@ -331,7 +377,6 @@ async fn execute_stop(pg: &mut PostgreSQL) -> Result<(), WorkerError> {
     }
 }
 
-#[cfg(unix)]
 #[expect(
     clippy::disallowed_methods,
     reason = "the single-threaded worker process applies its environment before starting \
@@ -347,19 +392,16 @@ fn apply_worker_environment(environment: &[(String, Option<PlainSecret>)]) {
     }
 }
 
-#[cfg(unix)]
 fn stop_missing_pid_is_ok(err: &postgresql_embedded::Error) -> bool {
     use postgresql_embedded::Error::{DatabaseStopError, IoError};
     matches!(err, DatabaseStopError(m) | IoError(m) if m.contains("postmaster.pid") && m.contains("does not exist"))
 }
 
-#[cfg(unix)]
 fn has_valid_data_dir(data_dir: &Utf8Path) -> Result<bool, BoxError> {
     let (dir, rel) = ambient_dir_and_path(data_dir)?;
     Ok(dir.exists(rel.join(PG_FILENODE_MAP_MARKER).as_std_path()))
 }
 
-#[cfg(unix)]
 fn reset_data_dir(data_dir: &Utf8Path) -> Result<(), BoxError> {
     let (dir, rel) = ambient_dir_and_path(data_dir)?;
     if rel.as_str().is_empty() {
@@ -370,12 +412,6 @@ fn reset_data_dir(data_dir: &Utf8Path) -> Result<(), BoxError> {
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
         Err(e) => Err(e.into()),
     }
-}
-
-/// Stub main for non-Unix platforms (returns runtime error).
-#[cfg(not(unix))]
-fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    Err("pg_worker is not supported on non-Unix platforms".into())
 }
 
 #[cfg(all(test, unix, feature = "dev-worker"))]

@@ -133,3 +133,11 @@ paths. Acceptance checks are:
 - Cross-process coordination is out of scope; callers should isolate data and
   runtime directories.
 - Other global state remains unprotected.
+
+## Addendum (2026-12-10)
+
+Superseded in 0.9.0. The `ScopedEnv` guard and its `ENV_LOCK` are removed.
+Environments are injected through `ortho_config::EnvSource`, and the prepared
+`HOME`, XDG, `PGPASSFILE`, `TZ` and `TZDIR` values travel to `pg_worker` in the
+request payload instead of being set in the caller's process. The historical
+decision above is retained for context.

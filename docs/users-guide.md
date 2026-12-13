@@ -25,15 +25,18 @@ tool and integrate it into automated test flows.
 
 ## Platform expectations
 
-- Linux supports both privilege branches. Root executions require
-  `PG_EMBEDDED_WORKER` so the helper can drop to `nobody` for filesystem work.
+- Linux supports both privilege branches. Every cluster lifecycle runs in
+  `pg_worker`; a root execution demotes it to `nobody`, while an unprivileged
+  execution runs it as the current user. Install `pg_worker` on `PATH`, set
+  `PG_EMBEDDED_WORKER`, or pass `TestBootstrapConfig::with_worker_binary`.
 - macOS runs the unprivileged path; root executions are expected to fail fast
-  because privilege dropping is not supported on that target.
-- Windows always behaves as unprivileged, so the helper runs in-process and
-  ignores root-only scenarios. New directories normally inherit inheritable ACL
-  entries from their parent; if none apply, Windows uses the creator token's
-  default DACL. The helper does not set or change ACLs, and Unix `0700`/`0755`
-  privacy modes are not applied there.
+  because privilege dropping is not supported on that target. The worker runs
+  as the current user.
+- Windows always behaves as unprivileged and runs `pg_worker.exe` as the
+  current user. New directories normally inherit inheritable ACL entries from
+  their parent; if none apply, Windows uses the creator token's default DACL.
+  The helper does not set or change ACLs, and Unix `0700`/`0755` privacy modes
+  are not applied there.
 - Windows on ARM is not a supported target because the upstream PostgreSQL
   binary archive does not provide `aarch64-pc-windows-msvc` binaries.
 
@@ -213,17 +216,19 @@ intentionally skip the embedded cluster in mixed environments.
 
 The embedded backend downloads PostgreSQL binaries, initializes the data
 directory, and writes to the configured runtime and data paths. It requires
-outbound network access. On Linux, root workflows must supply
-`PG_EMBEDDED_WORKER` so the helper can drop privileges. On macOS, root
-execution is unsupported and expected to fail fast; on Windows the backend
-always runs in-process.
+outbound network access. Every lifecycle runs in `pg_worker`: supply
+`PG_EMBEDDED_WORKER`, put `pg_worker` on `PATH`, or pass a worker path through
+`TestBootstrapConfig`. A root Linux execution demotes the worker; an
+unprivileged execution, including macOS and Windows, runs it as the current
+user. On macOS, root execution is unsupported and expected to fail fast.
 
 Troubleshooting guidance:
 
 - If tests skip with `SKIP-TEST-CLUSTER: unsupported PG_TEST_BACKEND`, unset
   `PG_TEST_BACKEND` or set it to `postgresql_embedded`.
-- If setup fails under root, verify `PG_EMBEDDED_WORKER` points to the worker
-  binary.
+- If a cluster lifecycle reports a missing worker, verify
+  `PG_EMBEDDED_WORKER` points to the worker binary, or put `pg_worker` on
+  `PATH`.
 
 ## Quick start
 
@@ -605,17 +610,19 @@ can be passed without wrapping it. With the `async-api` feature,
 
 The explicit path deliberately does not read `PG_TEST_BACKEND`, does not call
 `PgEnvCfg::load()`, and ignores `PG_EMBEDDED_WORKER` and
-`PG_SHUTDOWN_TIMEOUT_SECS`. Every `PgEnvCfg` field set on the supplied value
-wins over the environment; fields left at their defaults keep the built-in
-defaults. Supplying a worker binary validates it exactly as the ambient path
-does when the process runs as `root`, and supplying no worker binary falls back
-to `PATH` discovery. An explicit shutdown timeout must be between one and 600
+`PG_SHUTDOWN_TIMEOUT_SECS` from the process environment. Every `PgEnvCfg` field
+set on the supplied value wins over the environment; fields left at their
+defaults keep the built-in defaults. Supplying a worker binary validates it,
+and supplying no worker binary falls back to `PATH` discovery in the selected
+environment source. An explicit shutdown timeout must be between one and 600
 seconds; the default is 15 seconds.
 
-Some inputs are still ambient by design. They are read after configuration
-resolution, and none of them can be supplied through `TestBootstrapConfig`:
+The remaining launch inputs come from one environment source rather than the
+process by default. `bootstrap_for_tests_with(config)` and the other `*_with`
+constructors use the process environment; their `*_with_config_and_env`
+counterparts use the supplied `ortho_config::EnvSource`:
 
-Table 4: Inputs that remain ambient after explicit configuration resolution.
+Table 4: Inputs read from the selected environment source.
 
 | Input                         | When it is read                                                    |
 | ----------------------------- | ------------------------------------------------------------------ |
@@ -628,10 +635,45 @@ Table 4: Inputs that remain ambient after explicit configuration resolution.
 | privilege detection           | deciding whether the worker path applies at all                    |
 | `Settings::default()` lookups | home and current-directory fallbacks inside `postgresql_embedded`  |
 
-The prepared environment produced by the bootstrap is still applied to the
-process for the lifetime of the cluster, exactly as with the ambient
-constructors. The difference is in what is read to build that environment, not
-in whether it is installed.
+To inject every input instead, use the environment-aware constructors:
+
+```rust,no_run
+use ortho_config::MapEnv;
+use pg_embedded_setup_unpriv::{
+    BootstrapResult,
+    PgEnvCfg,
+    TestBootstrapConfig,
+    TestCluster,
+    bootstrap_for_tests_with_config_and_env,
+};
+
+fn injected_cluster() -> BootstrapResult<()> {
+    // The explicit config supplies the worker directly. The explicit path
+    // deliberately ignores `PG_EMBEDDED_WORKER`, so an injected variable would
+    // not select it.
+    let config = TestBootstrapConfig::new(PgEnvCfg {
+        superuser: Some("app".to_owned()),
+        ..PgEnvCfg::default()
+    })
+    .with_worker_binary("/usr/local/bin/pg_worker");
+    let env = MapEnv::new().with_var("TZ", "UTC");
+
+    let bootstrap = bootstrap_for_tests_with_config_and_env(config.clone(), &env)?;
+    let cluster = TestCluster::new_with_config_and_env(config, &env)?;
+    let _ = bootstrap;
+    drop(cluster);
+    Ok(())
+}
+```
+
+`bootstrap_for_tests_with_env(Arc<E>)`, `run_with_env(Arc<E>)`,
+`TestCluster::new_with_env(Arc<E>)` and their split and async variants load
+`PgEnvCfg` from the same source as well, so a test never changes the process
+environment.
+
+The prepared environment is handed to `pg_worker` in the request payload. It is
+never installed in the caller's process, so concurrent clusters may use
+different environments without serializing on a process-wide lock.
 
 ### Shared clusters with explicit configuration
 
@@ -674,18 +716,18 @@ each source its own `binary_cache_dir` in the explicit `PgEnvCfg`.
 ## Observability
 
 Set `RUST_LOG=pg_embed::observability=info` to emit tracing spans that describe
-privilege drops, directory ownership or permission updates, scoped environment
-application, and the `postgresql_embedded` setup/start/stop lifecycle. The log
-target keeps sensitive values redacted: environment changes are rendered as
-`KEY=set` or `KEY=unset`, and PostgreSQL settings avoid echoing passwords.
-Enable `RUST_LOG=pg_embed::observability=debug` to surface a sanitized snapshot
-of the prepared settings, including the version requirement, host and port,
-installation and data directories, and the `.pgpass` location. Passwords log as
-`<redacted>` and configuration entries are reduced to their keys, so secrets
-stay out of the debug stream, even when bootstrap fails early. Subscribers that
-record span enter/exit events, for example via `FmtSpan::ENTER|CLOSE`, can
-reconstruct the lifecycle flow without needing additional instrumentation in
-downstream crates.
+privilege drops, directory ownership or permission updates, worker launch and
+environment handoff, and the `postgresql_embedded` setup/start/stop lifecycle.
+The log target keeps sensitive values redacted: environment changes are
+rendered as `KEY=set` or `KEY=unset`, and PostgreSQL settings avoid echoing
+passwords. Enable `RUST_LOG=pg_embed::observability=debug` to surface a
+sanitized snapshot of the prepared settings, including the version requirement,
+host and port, installation and data directories, and the `.pgpass` location.
+Passwords log as `<redacted>` and configuration entries are reduced to their
+keys, so secrets stay out of the debug stream, even when bootstrap fails early.
+Subscribers that record span enter/exit events, for example via
+`FmtSpan::ENTER|CLOSE`, can reconstruct the lifecycle flow without needing
+additional instrumentation in downstream crates.
 
 Environment change summaries are truncated once they exceed roughly 512
 characters, while the change count is always recorded. Lifecycle failures now
@@ -1579,11 +1621,13 @@ still running as `root`, follow these steps:
   workers. This prepares file ownership, caches the binaries, and records the
   superuser password in a location accessible to `nobody`.
 - Export the `PG_EMBEDDED_WORKER` environment variable with the absolute path
-  to the `pg_worker` helper binary. The library invokes this helper when it
-  needs to execute PostgreSQL lifecycle commands as `nobody`.
+  to the `pg_worker` helper binary. The library invokes this helper for every
+  PostgreSQL lifecycle command; as root it demotes itself to `nobody` before
+  calling into `postgresql_embedded`. An unprivileged run invokes the same
+  helper as the current user, so install it on `PATH` or supply it through
+  `TestBootstrapConfig` rather than changing the process environment.
 - Keep the test process running as `root`; the helper binary demotes itself
-  before calling into `postgresql_embedded` so the main process never changes
-  UID mid-test.
+  so the main process never changes UID mid-test.
 - The selected password file for an explicit `PG_DATA_DIR`, or for a
   setup-only `run()`/CLI bootstrap with a derived root, is `<install>/.pgpass`.
   For a derived-root test bootstrap it is `<root>/data/<name>.pgpass`. See
@@ -1621,22 +1665,28 @@ plainly transient reason:
   PostgreSQL archive;
 - a lifecycle timeout, such as a slow first start under load;
 - an extension archive that could not be downloaded
-  (`BootstrapErrorKind::ExtensionArchiveUnavailable`).
+  (`BootstrapErrorKind::ExtensionArchiveUnavailable`);
+- a transient failure reported by `pg_worker` itself, such as an I/O error
+  during setup, which crosses the subprocess boundary as exit code 75
+  (`TRANSIENT_EXIT_CODE`).
 
 It makes three attempts in all, one and then two seconds apart. A retry is
 logged as a `warn` event. If every attempt fails, the error keeps its
 `BootstrapErrorKind` and gains `bootstrap failed after 3 attempts`, and that
 failure is the one remembered. Any other failure, such as a configuration error
 or a version that does not exist, is returned at once without a retry.
-Root-privileged bootstraps report worker failures as text, so they are never
-retried. `TestCluster::new()` and `TestCluster::new_split()` called directly do
-not retry.
+`pg_worker` reports transient setup failures for both privilege modes, so a
+shared cluster retries them whether it runs as root or unprivileged — unless
+the binaries came from the shared binary cache (see below).
+`TestCluster::new()` and `TestCluster::new_split()` called directly do not
+retry.
 
 A failure on binaries copied from the shared binary cache is treated as
 deterministic, apart from a timeout. The cache holds an extracted installation
 tree rather than an archive, so a retry would copy the same tree again rather
-than download it afresh. Such an error says that the binaries came from the
-cache. Remove that version's directory from the cache (see
+than download it afresh. This includes a worker-reported transient failure: on
+a cache hit it is not retried. Such an error says that the binaries came from
+the cache. Remove that version's directory from the cache (see
 [`cache.md`](cache.md)) to force a fresh download on the next run. Extension
 failures are not affected by the cache hit: they come from the extension hook,
 not the cached tree, so they carry no such advice, and an extension archive

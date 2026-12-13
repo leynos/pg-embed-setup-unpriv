@@ -21,7 +21,8 @@ use std::ffi::OsString;
 
 use color_eyre::eyre::{Report, Result, ensure, eyre};
 use diesel::{Connection, PgConnection, RunQueryDsl, sql_query};
-use pg_embedded_setup_unpriv::{BootstrapError, TestCluster, bootstrap_for_tests};
+use ortho_config::MapEnv;
+use pg_embedded_setup_unpriv::{BootstrapError, TestCluster, bootstrap_for_tests_with_env};
 use rstest::rstest;
 use tracing::warn;
 
@@ -72,7 +73,7 @@ fn a_second_bootstrap_adopts_a_password_that_authenticates(
     // branch is never taken and the test would pass without exercising it.
     let mut vars = sandbox.env_without_timezone();
     vars.push((OsString::from("PG_PASSWORD"), None));
-    let outcome = sandbox.with_env(vars, reuse_against_live_cluster);
+    let outcome = sandbox.with_env(vars, |env| reuse_against_live_cluster(&env));
     drop(serial_guard);
     match outcome {
         Ok(()) => Ok(()),
@@ -87,17 +88,30 @@ fn a_second_bootstrap_adopts_a_password_that_authenticates(
     }
 }
 
+/// Connection details of the cluster the second bootstrap must adopt.
+#[derive(Clone, Copy)]
+struct RunningCluster<'a> {
+    host: &'a str,
+    port: u16,
+    superuser: &'a str,
+    password: &'a str,
+}
+
 /// Starts a cluster, bootstraps again without a password, and logs in.
-fn reuse_against_live_cluster() -> std::result::Result<(), Failure> {
-    let (handle, guard) = TestCluster::new_split().map_err(|err| skip_or_fail(&err))?;
+fn reuse_against_live_cluster(env: &MapEnv) -> std::result::Result<(), Failure> {
+    let (handle, guard) = TestCluster::new_split_with_env(std::sync::Arc::new(env.clone()))
+        .map_err(|err| skip_or_fail(&err))?;
     let running = handle.settings();
     // Borrow the running settings rather than cloning three `String`s out of
     // them: the helper only reads, and the handle outlives the call.
     let checked = bootstrap_and_authenticate(
-        &running.host,
-        running.port,
-        &running.username,
-        &running.password,
+        RunningCluster {
+            host: &running.host,
+            port: running.port,
+            superuser: &running.username,
+            password: &running.password,
+        },
+        env,
     );
     drop(guard);
     checked
@@ -105,13 +119,18 @@ fn reuse_against_live_cluster() -> std::result::Result<(), Failure> {
 
 /// Runs the second bootstrap and proves its password opens a session.
 fn bootstrap_and_authenticate(
-    host: &str,
-    port: u16,
-    superuser: &str,
-    started_with: &str,
+    running: RunningCluster<'_>,
+    env: &MapEnv,
 ) -> std::result::Result<(), Failure> {
-    let second = bootstrap_for_tests().map_err(|err| skip_or_fail(&err))?;
+    let second = bootstrap_for_tests_with_env(std::sync::Arc::new(env.clone()))
+        .map_err(|err| skip_or_fail(&err))?;
     let adopted = second.settings.password;
+    let RunningCluster {
+        host,
+        port,
+        superuser,
+        password: started_with,
+    } = running;
     let verdict = (|| -> Result<()> {
         ensure!(
             adopted == started_with,

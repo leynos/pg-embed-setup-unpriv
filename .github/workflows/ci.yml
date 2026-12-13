@@ -132,11 +132,27 @@ jobs:
         run: cargo fetch --locked
       - name: Install cargo-nextest
         run: cargo binstall -y cargo-nextest@0.9.122
+      # Every cluster lifecycle runs in `pg_worker`, so the unprivileged lane
+      # needs the same accessible worker the root lane installs. The step uses
+      # the test step's exact RUSTFLAGS, features and rustc, so Cargo compiles
+      # the worker as part of the single tree the tests reuse.
+      - name: Build and stage the worker (unprivileged)
+        if: ${{ matrix.privilege == 'unprivileged' }}
+        env:
+          RUSTC_WRAPPER: ""
+          RUSTFLAGS: "-D warnings -Zthreads=8 -Clink-arg=-fuse-ld=mold"
+        run: |
+          cargo build --bin pg_worker --all-features
+          worker_dir="$(mktemp -d /tmp/pg-worker-ci.XXXXXX)"
+          chmod 755 "$worker_dir"
+          install -m 755 "$PWD/target/debug/pg_worker" "$worker_dir/pg_worker"
+          echo "PG_EMBEDDED_WORKER=$worker_dir/pg_worker" >> "$GITHUB_ENV"
       - name: Test with all features (unprivileged)
         if: ${{ matrix.privilege == 'unprivileged' }}
         # setup-rust exports the sccache wrapper for the whole job. This step
         # and the serial-group step below run plain rustc so `show-config`
         # reuses the build made here rather than recompiling every test target.
+        # `PG_EMBEDDED_WORKER` comes from the staging step above.
         env:
           RUSTC_WRAPPER: ""
         run: >-
@@ -331,11 +347,19 @@ jobs:
         run: cargo check --all-targets
       - name: Test unprivileged surface
         shell: bash
-        run: >-
-          cargo nextest run
-          --all-targets
-          --no-default-features
-          --features cluster-unit-tests,async-api
+        # Every cluster lifecycle runs in `pg_worker`. Point the tests at the
+        # worker built above (Windows appends `.exe`), so they can start a
+        # cluster rather than reporting WorkerBinaryMissing.
+        run: |
+          worker="target/debug/pg_worker"
+          if [[ "${{ runner.os }}" == "Windows" ]]; then
+            worker="${worker}.exe"
+          fi
+          export PG_EMBEDDED_WORKER="$PWD/$worker"
+          cargo nextest run \
+            --all-targets \
+            --no-default-features \
+            --features cluster-unit-tests,async-api
 
   binstall-packaging:
     name: Binstall (${{ matrix.target }})

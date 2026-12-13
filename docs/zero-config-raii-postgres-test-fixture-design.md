@@ -9,6 +9,15 @@ no manual setup**, whether running as root (e.g. Codex sandbox) or as an
 unprivileged user (e.g. GitHub CI), using the same code. The design steps and
 features are outlined below:
 
+> **0.9.0 update:** the `ScopedEnv` process-environment guard described below
+> has been removed. Tests and callers now inject an
+> `ortho_config::EnvSource`, and the prepared environment travels to
+> `pg_worker` in the request payload. Every lifecycle now runs in `pg_worker`
+> on all platforms, in both privilege modes, so the unprivileged in-process
+> path described below is superseded and the caller's process never sets the
+> environment or starts the server. The historical design is retained for
+> context.
+
 ## Automatic privilege detection (root vs. unprivileged)
 
 The fixture will **auto-detect the execution context** and adjust accordingly,

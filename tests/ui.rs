@@ -29,6 +29,9 @@ mod const_connection_accessors;
 #[path = "ui/pass/explicit_settings_surface.rs"]
 mod explicit_settings_surface;
 
+#[path = "ui/pass/env_injected_surface.rs"]
+mod env_injected_surface;
+
 /// Compiles and exercises every public-surface fixture.
 ///
 /// # Errors
@@ -43,5 +46,6 @@ fn public_surfaces_compile() -> Result<(), Box<dyn std::error::Error>> {
     extensions_compile_target::verify_surface()?;
     const_connection_accessors::verify_surface();
     explicit_settings_surface::verify_surface();
+    env_injected_surface::verify_surface();
     Ok(())
 }

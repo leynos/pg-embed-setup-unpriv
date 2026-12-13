@@ -7,6 +7,23 @@ All notable changes to this crate are recorded here. The format follows
 
 ### Breaking changes
 
+- Every cluster lifecycle now runs in `pg_worker`, including unprivileged
+  execution and Windows. Bootstrap preparation can still succeed without a
+  worker so settings can be inspected, but starting, stopping or cleaning up a
+  cluster reports `BootstrapErrorKind::WorkerBinaryMissing` when no worker is
+  available. Install `pg_worker` on `PATH`, set `PG_EMBEDDED_WORKER`, or pass
+  `TestBootstrapConfig::with_worker_binary`.
+- The library no longer changes the caller's process environment. The prepared
+  `HOME`, XDG, `PGPASSFILE`, `TZ` and `TZDIR` values travel to the worker in
+  the request payload. `ScopedEnv`, `test_support::scoped_env` and
+  `TestCluster::with_worker_guard` are removed.
+- Environment-aware entry points are added: `run_with_env`,
+  `bootstrap_for_tests_with_env`, `bootstrap_for_tests_with_config_and_env`, the
+  `TestCluster` `*_with_env` and `*_with_config_and_env` constructors, and
+  their async counterparts. They accept an `ortho_config::EnvSource` instead of
+  reading the process environment.
+- `TestBootstrapSettings` gains `orphan_watcher_enabled`, and its
+  `binary_cache_dir` is now always the directory materialized during bootstrap.
 - A non-empty `PG_CONFIG_PATH` now names a required configuration file. A
   missing, unreadable, or malformed selection fails the load even when a valid
   `.pg.toml` is available. An unset or empty `PG_CONFIG_PATH` still selects

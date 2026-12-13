@@ -10,26 +10,26 @@
 //! be primed once per process, so this file must contain only this one test.
 #![cfg(unix)]
 
-use std::ffi::OsString;
-
+use ortho_config::MapEnv;
 use pg_embedded_setup_unpriv::{
     PgEnvCfg,
-    ScopedEnv,
     TestBootstrapConfig,
-    test_support::{scoped_env, shared_cluster_handle, shared_cluster_handle_with},
+    test_support::{
+        injected_env_with,
+        shared_cluster_handle_in,
+        shared_cluster_handle_with_config_in,
+    },
 };
 
 /// Forces bootstrap to fail quickly by pointing `TZDIR` at a missing directory.
-fn setup_failing_environment() -> ScopedEnv {
-    scoped_env(vec![
+fn failing_environment() -> MapEnv {
+    injected_env_with([
         (
-            OsString::from("TZDIR"),
-            Some(OsString::from(
-                "/nonexistent/timezone/directory/that/does/not/exist",
-            )),
+            "TZDIR",
+            Some("/nonexistent/timezone/directory/that/does/not/exist"),
         ),
         // Clear TZ so bootstrap reads from TZDIR.
-        (OsString::from("TZ"), None),
+        ("TZ", None),
     ])
 }
 
@@ -48,11 +48,9 @@ fn config_on_port(port: u16) -> TestBootstrapConfig {
 /// ambient call reuses the cached failure.
 #[test]
 fn explicit_origin_governs_later_callers_after_a_failure() {
-    let _env_guard = setup_failing_environment();
-
     // An unexpected success would leave nothing to assert about, so it fails
     // the test rather than skipping it.
-    let first = shared_cluster_handle_with(config_on_port(54_321))
+    let first = shared_cluster_handle_with_config_in(config_on_port(54_321), failing_environment())
         .expect_err("the priming call must fail with an invalid TZDIR")
         .to_string();
     assert!(
@@ -60,8 +58,9 @@ fn explicit_origin_governs_later_callers_after_a_failure() {
         "the priming call must report the original failure: {first}"
     );
 
-    let conflicting = shared_cluster_handle_with(config_on_port(54_322))
-        .expect_err("a different explicit configuration must conflict");
+    let conflicting =
+        shared_cluster_handle_with_config_in(config_on_port(54_322), failing_environment())
+            .expect_err("a different explicit configuration must conflict");
     assert!(
         conflicting
             .to_string()
@@ -69,14 +68,16 @@ fn explicit_origin_governs_later_callers_after_a_failure() {
         "unexpected conflict message: {conflicting}"
     );
 
-    let replayed = shared_cluster_handle_with(config_on_port(54_321))
-        .expect_err("an equal explicit configuration must replay the failure");
+    let replayed =
+        shared_cluster_handle_with_config_in(config_on_port(54_321), failing_environment())
+            .expect_err("an equal explicit configuration must replay the failure");
     assert!(
         replayed.to_string().contains("previously failed"),
         "unexpected replay message: {replayed}"
     );
 
-    let ambient = shared_cluster_handle().expect_err("an ambient caller must reuse the failure");
+    let ambient = shared_cluster_handle_in(failing_environment())
+        .expect_err("an ambient caller must reuse the failure");
     assert!(
         ambient.to_string().contains("previously failed"),
         "unexpected ambient message: {ambient}"

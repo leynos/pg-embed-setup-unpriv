@@ -65,7 +65,7 @@ use color_eyre::eyre::Report;
 use tracing::info;
 
 pub use self::{
-    config::resolve_extension_cache_dir,
+    config::{resolve_extension_cache_dir, resolve_extension_cache_dir_with_env},
     digest::{InvalidDigest, Sha256Hex},
     http::{is_permitted_url, redact_url},
     layout::{ALLOWED_PREFIXES, classify_entry_path},

@@ -62,7 +62,7 @@ pub(super) fn cleanup_worker_managed_with_runtime(
         "cleaning up postgres directories via worker"
     );
     let invoker = ClusterWorkerInvoker::new(runtime, bootstrap, env_vars);
-    if let Err(err) = invoker.invoke_as_root(operation) {
+    if let Err(err) = invoker.invoke_worker(operation) {
         warn_cleanup_failure(context, operation, &err);
     }
 }

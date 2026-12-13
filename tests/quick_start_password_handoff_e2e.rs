@@ -19,10 +19,7 @@
 
 #![cfg(all(unix, feature = "diesel-support"))]
 
-use std::{
-    ffi::{OsStr, OsString},
-    process::Command,
-};
+use std::{ffi::OsString, process::Command};
 
 use camino::Utf8Path;
 use color_eyre::eyre::{Report, Result, ensure, eyre};
@@ -46,6 +43,7 @@ mod skip;
 
 use cluster_skip::cluster_skip_message;
 use env::ScopedEnvVars;
+use ortho_config::MapEnv;
 use sandbox::TestSandbox;
 use serial::{ScenarioSerialGuard, serial_guard};
 
@@ -100,31 +98,28 @@ fn documented_handoff_authenticates_a_live_cluster(
 /// undone afterwards, so a caller's password survives the test.
 fn run_with_ambient_password(sandbox: &TestSandbox) -> std::result::Result<(), Failure> {
     let before = std::env::var_os("PG_PASSWORD");
-    let (outcome, restored) = env::with_scoped_env(
-        [(
-            OsString::from("PG_PASSWORD"),
-            Some(OsString::from(AMBIENT_SECRET)),
-        )],
-        || {
-            let outcome = sandbox.with_env(handoff_env(sandbox), || run_scenario(sandbox));
-            (outcome, std::env::var_os("PG_PASSWORD"))
-        },
-    );
-    let retains_ambient = restored.as_deref() == Some(OsStr::new(AMBIENT_SECRET));
-    if !retains_ambient || std::env::var_os("PG_PASSWORD") != before {
+    // Seed a conflicting value first: `handoff_env` unsets `PG_PASSWORD`, so
+    // the bootstrap must adopt the helper's stored password, not this one.
+    let mut vars = vec![(
+        OsString::from("PG_PASSWORD"),
+        Some(OsString::from(AMBIENT_SECRET)),
+    )];
+    vars.extend(handoff_env(sandbox));
+    let outcome = sandbox.with_env(vars, |env| run_scenario(sandbox, &env));
+    if std::env::var_os("PG_PASSWORD") != before {
         return Err(Failure::Failed(eyre!(
-            "the scoped environment did not restore the ambient password"
+            "the injected environment changed the ambient password"
         )));
     }
     outcome
 }
 
 /// Runs the aborting cases and then the authenticating case.
-fn run_scenario(sandbox: &TestSandbox) -> std::result::Result<(), Failure> {
+fn run_scenario(sandbox: &TestSandbox, env: &MapEnv) -> std::result::Result<(), Failure> {
     for (case, setup) in [("unset", ""), ("empty", "PG_PASSWORD=\n")] {
         assert_aborts_before_the_helper(sandbox, case, setup)?;
     }
-    run_supplied_password_case(sandbox)
+    run_supplied_password_case(sandbox, env)
 }
 
 /// Asserts that the documented block fails and leaves no cluster behind.
@@ -155,7 +150,10 @@ fn assert_aborts_before_the_helper(
 }
 
 /// Runs the supplied-password case against the helper, then the cluster.
-fn run_supplied_password_case(sandbox: &TestSandbox) -> std::result::Result<(), Failure> {
+fn run_supplied_password_case(
+    sandbox: &TestSandbox,
+    env: &MapEnv,
+) -> std::result::Result<(), Failure> {
     let output = run_handoff(sandbox, "PG_PASSWORD=${EXPECTED_PASSWORD}\n")?;
     ensure_no_secret(&output)?;
     if !output.status.success() {
@@ -163,7 +161,7 @@ fn run_supplied_password_case(sandbox: &TestSandbox) -> std::result::Result<(), 
         return Err(skip_or_fail_text(&stderr));
     }
     assert_helper_stored_the_password(sandbox)?;
-    authenticate()
+    authenticate(env)
 }
 
 /// Asserts that the helper, not this test, initialized the cluster.
@@ -199,8 +197,9 @@ fn assert_cluster_exists(data_dir: &Utf8Path) -> std::result::Result<(), Failure
 /// `PG_PASSWORD` is absent here, so the bootstrap must adopt the password the
 /// helper stored rather than one this test supplied. A cluster that accepted
 /// any other password would also fail the second login below.
-fn authenticate() -> std::result::Result<(), Failure> {
-    let (handle, guard) = TestCluster::new_split().map_err(|err| skip_or_fail(&err))?;
+fn authenticate(env: &MapEnv) -> std::result::Result<(), Failure> {
+    let (handle, guard) = TestCluster::new_split_with_env(std::sync::Arc::new(env.clone()))
+        .map_err(|err| skip_or_fail(&err))?;
     let settings = handle.settings();
     let verdict = (|| -> Result<()> {
         ensure!(
@@ -308,6 +307,11 @@ fn run_handoff(
         .env("SANDBOX_DATA_DIR", sandbox.data_dir().as_str())
         .env("SANDBOX_SUPERUSER", "postgres")
         .env("HELPER_BIN", env!("CARGO_BIN_EXE_pg_embedded_setup_unpriv"))
+        .env(
+            "PG_EMBEDDED_WORKER",
+            pg_embedded_setup_unpriv::test_support::worker_binary_for_tests()
+                .expect("the handoff suite needs the worker built for this binary"),
+        )
         .env_remove("PG_PASSWORD")
         .output()
         .map_err(|err| Failure::Failed(eyre!("failed to invoke bash: {err}")))

@@ -88,11 +88,13 @@ fn new_split_creates_working_handle_and_guard(
     sandbox.reset()?;
 
     let env_before = EnvSnapshot::capture();
-    let result = sandbox.with_env(sandbox.env_without_timezone(), || match source {
-        SplitSource::Ambient => run_split_lifecycle_test(TestCluster::new_split),
+    let result = sandbox.with_env(sandbox.env_without_timezone(), |env| match source {
+        SplitSource::Ambient => {
+            run_split_lifecycle_test(|| TestCluster::new_split_with_env(std::sync::Arc::new(env)))
+        }
         SplitSource::Explicit => {
             let config = explicit_config(&sandbox)?;
-            run_split_lifecycle_test(|| TestCluster::new_split_with(config))
+            run_split_lifecycle_test(|| TestCluster::new_split_with_config_and_env(config, &env))
         }
     });
 
@@ -105,7 +107,7 @@ fn new_split_creates_working_handle_and_guard(
     let env_after = EnvSnapshot::capture();
     ensure!(
         env_before == env_after,
-        "environment should be restored after guard drops"
+        "the process environment should be unchanged after guard drops"
     );
 
     // Verify cluster stopped
@@ -180,8 +182,9 @@ fn test_cluster_derefs_to_cluster_handle(serial_guard: ScenarioSerialGuard) -> R
     Ok(())
 }
 
-fn run_deref_test() -> std::result::Result<(), color_eyre::Report> {
-    let cluster = TestCluster::new().map_err(color_eyre::Report::from)?;
+fn run_deref_test(env: ortho_config::MapEnv) -> std::result::Result<(), color_eyre::Report> {
+    let cluster =
+        TestCluster::new_with_env(std::sync::Arc::new(env)).map_err(color_eyre::Report::from)?;
 
     // These methods are on ClusterHandle, accessed via Deref
     let _settings = cluster.settings();
@@ -234,7 +237,7 @@ fn start_async_split_creates_working_handle_and_guard(
     sandbox.reset()?;
 
     let env_before = EnvSnapshot::capture();
-    let result = sandbox.with_env(sandbox.env_without_timezone(), || {
+    let result = sandbox.with_env(sandbox.env_without_timezone(), |env| {
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -242,12 +245,17 @@ fn start_async_split_creates_working_handle_and_guard(
             .block_on(async {
                 match source {
                     SplitSource::Ambient => {
-                        run_async_split_lifecycle_test(TestCluster::start_async_split()).await
+                        run_async_split_lifecycle_test(TestCluster::start_async_split_with_env(
+                            std::sync::Arc::new(env),
+                        ))
+                        .await
                     }
                     SplitSource::Explicit => {
                         let config = explicit_config(&sandbox)?;
-                        run_async_split_lifecycle_test(TestCluster::start_async_split_with(config))
-                            .await
+                        run_async_split_lifecycle_test(
+                            TestCluster::start_async_split_with_config_and_env(config, &env),
+                        )
+                        .await
                     }
                 }
             })
@@ -264,7 +272,7 @@ fn start_async_split_creates_working_handle_and_guard(
     let env_after = EnvSnapshot::capture();
     ensure!(
         env_before == env_after,
-        "environment should be restored after guard drops"
+        "the process environment should be unchanged after guard drops"
     );
 
     drop(serial_guard);

@@ -75,7 +75,10 @@ fn create_cluster() -> std::result::Result<
     ),
     SkipOrFail,
 > {
-    TestCluster::new_split().map_err(|err| {
+    TestCluster::new_split_with_env(std::sync::Arc::new(
+        pg_embedded_setup_unpriv::test_support::injected_env(),
+    ))
+    .map_err(|err| {
         let message = err.to_string();
         let debug = format!("{err:?}");
         if should_skip(&message, &debug) {

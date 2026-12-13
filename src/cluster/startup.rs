@@ -1,13 +1,13 @@
 //! Startup orchestration for `TestCluster` and the CLI setup-only path.
 //!
 //! Contains logic for bootstrapping and starting the embedded `PostgreSQL` instance,
-//! including cache integration, lifecycle invocation, and privilege handling.
-//! The [`setup_postgres_only`] entry point drives download + `initdb` without
-//! starting the server, used by the CLI binary.
+//! including cache integration and worker lifecycle invocation. Every lifecycle
+//! operation runs in `pg_worker`, so the caller's process environment is never
+//! changed. The [`setup_postgres_only`] entry point drives download + `initdb`
+//! without starting the server, used by the CLI binary.
 
-use postgresql_embedded::PostgreSQL;
 use tokio::runtime::Runtime;
-use tracing::{debug, info};
+use tracing::info;
 
 #[cfg(feature = "async-api")]
 use super::worker_invoker::AsyncInvoker;
@@ -16,7 +16,7 @@ use super::{
     extension_hook::{PostSetup, run_post_setup},
     installation,
     setup_lock::{InstallLock, SetupLock},
-    worker_invoker::WorkerInvoker as ClusterWorkerInvoker,
+    worker_invoker::{WorkerInvoker as ClusterWorkerInvoker, require_worker},
     worker_operation,
 };
 #[cfg(feature = "async-api")]
@@ -49,14 +49,11 @@ use self::{
 /// Outcome from starting the `PostgreSQL` instance.
 pub(super) struct StartupOutcome {
     pub(super) bootstrap: TestBootstrapSettings,
-    pub(super) postgres: Option<PostgreSQL>,
-    pub(super) is_managed_via_worker: bool,
 }
 
 /// Creates a `BinaryCacheConfig` from bootstrap settings.
 ///
-/// Uses the explicitly configured `binary_cache_dir` if set, otherwise
-/// falls back to the default resolution from environment variables.
+/// Uses the resolved `binary_cache_dir` materialized during bootstrap.
 pub(super) fn cache_config_from_bootstrap(bootstrap: &TestBootstrapSettings) -> BinaryCacheConfig {
     bootstrap
         .binary_cache_dir
@@ -66,13 +63,14 @@ pub(super) fn cache_config_from_bootstrap(bootstrap: &TestBootstrapSettings) -> 
         })
 }
 
-/// Starts the `PostgreSQL` instance with privilege-aware lifecycle handling.
+/// Starts the `PostgreSQL` instance through the worker.
 pub(super) fn start_postgres(
     runtime: &Runtime,
     mut bootstrap: TestBootstrapSettings,
     env_vars: &[(String, Option<String>)],
     cache_config: &BinaryCacheConfig,
 ) -> BootstrapResult<StartupOutcome> {
+    require_worker(&bootstrap)?;
     let privileges = bootstrap.privileges;
     log_lifecycle_start(privileges, &bootstrap, false);
     // Held while the install tree is populated, so concurrent processes
@@ -101,17 +99,12 @@ pub(super) fn start_postgres(
     // Armed before `Start`: a SIGKILL after the server starts but before this
     // returns would otherwise find no watcher.
     watch_for_owner_death(&bootstrap);
-    let (is_managed_via_worker, postgres) =
-        handle_privilege_lifecycle(privileges, &context, &mut bootstrap)
-            .inspect_err(|_| release_owner_watcher(&bootstrap))
-            .map_err(|err| cache_integration::note_cached_binaries(cache_hit, &bootstrap, err))?;
-    log_lifecycle_complete(privileges, is_managed_via_worker, cache_hit, false);
+    invoke_lifecycle_worker(&context, &mut bootstrap)
+        .inspect_err(|_| release_owner_watcher(&bootstrap))
+        .map_err(|err| cache_integration::note_cached_binaries(cache_hit, &bootstrap, err))?;
+    log_lifecycle_complete(privileges, cache_hit, false);
 
-    Ok(StartupOutcome {
-        bootstrap,
-        postgres,
-        is_managed_via_worker,
-    })
+    Ok(StartupOutcome { bootstrap })
 }
 
 /// Logs the start of the lifecycle.
@@ -130,16 +123,11 @@ fn log_lifecycle_start(
 }
 
 /// Logs completion of the lifecycle.
-fn log_lifecycle_complete(
-    privileges: ExecutionPrivileges,
-    is_managed_via_worker: bool,
-    cache_hit: bool,
-    is_async: bool,
-) {
+fn log_lifecycle_complete(privileges: ExecutionPrivileges, cache_hit: bool, is_async: bool) {
     info!(
         target: LOG_TARGET,
         privileges = ?privileges,
-        worker_managed = is_managed_via_worker,
+        worker_managed = true,
         cache_hit,
         async_mode = is_async,
         "embedded postgres started"
@@ -154,105 +142,38 @@ struct LifecycleContext<'a> {
     post: PostSetup<'a>,
 }
 
-/// Handles the privilege-aware lifecycle invocation.
-///
-/// Returns a tuple of `(is_managed_via_worker, postgres_handle)` where:
-/// - Root execution: worker-managed (true, None)
-/// - Unprivileged execution: in-process (false, Some(embedded))
-fn handle_privilege_lifecycle(
-    privileges: ExecutionPrivileges,
-    context: &LifecycleContext<'_>,
-    bootstrap: &mut TestBootstrapSettings,
-) -> BootstrapResult<(bool, Option<PostgreSQL>)> {
-    if privileges == ExecutionPrivileges::Root {
-        invoke_lifecycle_root(context, bootstrap)?;
-        Ok((true, None))
-    } else {
-        let mut embedded = PostgreSQL::new(bootstrap.settings.clone());
-        invoke_lifecycle(context, bootstrap, &mut embedded)?;
-        Ok((false, prepare_postgres_handle(false, bootstrap, embedded)))
-    }
-}
-
-/// Invokes a root lifecycle operation via the worker subprocess.
+/// Invokes a lifecycle operation via the worker subprocess.
 fn invoke_root_operation(
     invoker: &ClusterWorkerInvoker<'_>,
     step: LifecycleStep,
 ) -> BootstrapResult<()> {
-    invoker.invoke_as_root(step.worker_operation())
+    invoker.invoke_worker(step.worker_operation())
 }
 
-/// Invokes an unprivileged lifecycle operation in-process.
-fn invoke_unprivileged_operation(
-    invoker: &ClusterWorkerInvoker<'_>,
-    embedded: &mut PostgreSQL,
-    step: LifecycleStep,
-) -> BootstrapResult<()> {
-    match step {
-        LifecycleStep::Setup => invoker.invoke(
-            worker_operation::WorkerOperation::Setup,
-            crate::durability::setup_disposable(embedded),
-        ),
-        LifecycleStep::Start => invoker.invoke(worker_operation::WorkerOperation::Start, async {
-            embedded.start().await
-        }),
-    }
-}
-
-/// Prepares the `PostgreSQL` handle based on whether it's worker-managed.
-pub(super) fn prepare_postgres_handle(
-    is_managed_via_worker: bool,
-    bootstrap: &mut TestBootstrapSettings,
-    embedded: PostgreSQL,
-) -> Option<PostgreSQL> {
-    if is_managed_via_worker {
-        None
-    } else {
-        bootstrap.settings = embedded.settings().clone();
-        Some(embedded)
-    }
-}
-
-/// Runs `Setup`, the post-setup hook, `Start` and the port refresh, using
-/// `dispatch` to execute each step either via the worker or in-process.
-fn run_lifecycle_steps<F>(
+/// Runs `Setup`, the post-setup hook and `Start` through the worker.
+fn run_lifecycle_steps(
     context: &LifecycleContext<'_>,
     bootstrap: &mut TestBootstrapSettings,
-    mut dispatch: F,
-) -> BootstrapResult<()>
-where
-    F: FnMut(&ClusterWorkerInvoker<'_>, LifecycleStep) -> BootstrapResult<()>,
-{
+) -> BootstrapResult<()> {
     let setup_invoker = ClusterWorkerInvoker::new(context.runtime, bootstrap, context.env_vars);
     timed_step(LifecycleStep::Setup, || {
-        dispatch(&setup_invoker, LifecycleStep::Setup)
+        invoke_root_operation(&setup_invoker, LifecycleStep::Setup)
     })
     .map_err(|err| explain_setup_failure(bootstrap, err))?;
     run_post_setup(bootstrap, context.post)?;
     let start_invoker = ClusterWorkerInvoker::new(context.runtime, bootstrap, context.env_vars);
     timed_step(LifecycleStep::Start, || {
-        dispatch(&start_invoker, LifecycleStep::Start)
+        invoke_root_operation(&start_invoker, LifecycleStep::Start)
     })?;
     installation::refresh_worker_port(bootstrap)
 }
 
-/// Invokes the lifecycle for root-privileged execution via worker subprocess.
-fn invoke_lifecycle_root(
+/// Invokes the lifecycle through the worker.
+fn invoke_lifecycle_worker(
     context: &LifecycleContext<'_>,
     bootstrap: &mut TestBootstrapSettings,
 ) -> BootstrapResult<()> {
-    run_lifecycle_steps(context, bootstrap, invoke_root_operation)
-}
-
-/// Invokes the lifecycle for unprivileged in-process execution.
-fn invoke_lifecycle(
-    context: &LifecycleContext<'_>,
-    bootstrap: &mut TestBootstrapSettings,
-    embedded: &mut PostgreSQL,
-) -> BootstrapResult<()> {
-    run_lifecycle_steps(context, bootstrap, |invoker, step| {
-        invoke_unprivileged_operation(invoker, embedded, step)
-    })
+    run_lifecycle_steps(context, bootstrap)
 }
 
 // ============================================================================
@@ -266,6 +187,7 @@ pub(super) async fn start_postgres_async(
     env_vars: &[(String, Option<String>)],
     cache_config: &BinaryCacheConfig,
 ) -> BootstrapResult<StartupOutcome> {
+    require_worker(&bootstrap)?;
     let privileges = bootstrap.privileges;
     log_lifecycle_start(privileges, &bootstrap, true);
     // The same install-tree lock as the synchronous start (#261, #289), taken
@@ -287,71 +209,20 @@ pub(super) async fn start_postgres_async(
         install_lock,
     };
     watch_for_owner_death(&bootstrap);
-    let lifecycle = if privileges == ExecutionPrivileges::Root {
-        Box::pin(invoke_lifecycle_root_async(&mut bootstrap, env_vars, post))
-            .await
-            .map(|()| (true, None))
-    } else {
-        let mut embedded = PostgreSQL::new(bootstrap.settings.clone());
-        Box::pin(invoke_lifecycle_async(
-            &mut bootstrap,
-            env_vars,
-            post,
-            &mut embedded,
-        ))
-        .await
-        .map(|()| {
-            (
-                false,
-                prepare_postgres_handle(false, &mut bootstrap, embedded),
-            )
-        })
-    };
-    let (is_managed_via_worker, postgres) =
-        lifecycle.inspect_err(|_| release_owner_watcher(&bootstrap))?;
-    log_lifecycle_complete(privileges, is_managed_via_worker, cache_hit, true);
-    Ok(StartupOutcome {
-        bootstrap,
-        postgres,
-        is_managed_via_worker,
-    })
+    Box::pin(invoke_lifecycle_worker_async(
+        &mut bootstrap,
+        env_vars,
+        post,
+    ))
+    .await
+    .inspect_err(|_| release_owner_watcher(&bootstrap))?;
+    log_lifecycle_complete(privileges, cache_hit, true);
+    Ok(StartupOutcome { bootstrap })
 }
 
-/// Async variant of `invoke_lifecycle`.
+/// Async variant of `invoke_lifecycle_worker`.
 #[cfg(feature = "async-api")]
-async fn invoke_lifecycle_async(
-    bootstrap: &mut TestBootstrapSettings,
-    env_vars: &[(String, Option<String>)],
-    post: PostSetup<'_>,
-    embedded: &mut PostgreSQL,
-) -> BootstrapResult<()> {
-    let invoker = AsyncInvoker::new(bootstrap, env_vars);
-    let setup = timed_step_async(
-        LifecycleStep::Setup,
-        Box::pin(invoker.invoke(
-            worker_operation::WorkerOperation::Setup,
-            crate::durability::setup_disposable(embedded),
-        )),
-    )
-    .await;
-    explain_failed_setup_async(bootstrap, setup).await?;
-    super::extension_hook::run_post_setup_async(bootstrap, post).await?;
-    let start_invoker = AsyncInvoker::new(bootstrap, env_vars);
-    timed_step_async(
-        LifecycleStep::Start,
-        Box::pin(
-            start_invoker.invoke(worker_operation::WorkerOperation::Start, async {
-                embedded.start().await
-            }),
-        ),
-    )
-    .await?;
-    installation::refresh_worker_port_async(bootstrap).await
-}
-
-/// Async variant of `invoke_lifecycle_root`.
-#[cfg(feature = "async-api")]
-async fn invoke_lifecycle_root_async(
+async fn invoke_lifecycle_worker_async(
     bootstrap: &mut TestBootstrapSettings,
     env_vars: &[(String, Option<String>)],
     post: PostSetup<'_>,

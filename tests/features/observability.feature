@@ -4,7 +4,7 @@ Feature: Observability instrumentation
   Scenario: Capturing observability logs during a successful bootstrap
     Given an observability sandbox
     When a cluster boots successfully with observability enabled
-    Then logs include lifecycle, directory, and environment events
+    Then logs include lifecycle and directory events
 
   Scenario: Capturing observability logs when directory preparation fails
     Given an observability sandbox

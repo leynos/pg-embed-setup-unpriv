@@ -39,48 +39,6 @@ model_timeout_seconds = 1200
 run_budget_seconds = 3300
 
 [[models]]
-name = "env::loom_tests::scoped_env_serializes_concurrent_scopes"
-suite = "env"
-spawned_threads = 2
-context_threads = 3
-
-[[models]]
-name = "env::loom_tests::scoped_env_allows_reentrant_scopes_on_one_thread"
-suite = "env"
-spawned_threads = 1
-context_threads = 2
-
-[[models]]
-name = "env::loom_tests::scoped_env_exercises_backup_restore_bookkeeping"
-suite = "env"
-spawned_threads = 0
-context_threads = 1
-
-[[models]]
-name = "env::loom_tests::scoped_env_handles_spawn_while_holding_scope"
-suite = "env"
-spawned_threads = 1
-context_threads = 2
-
-[[models]]
-name = "env::loom_tests::scoped_env_restores_on_panic_unwind"
-suite = "env"
-spawned_threads = 0
-context_threads = 1
-
-[[models]]
-name = "env::loom_tests::scoped_env_handles_asymmetric_scope_lifetimes"
-suite = "env"
-spawned_threads = 2
-context_threads = 3
-
-[[models]]
-name = "env::loom_tests::scoped_env_tracks_per_thread_depth_correctly"
-suite = "env"
-spawned_threads = 2
-context_threads = 3
-
-[[models]]
 name = "cluster::lifecycle_loom_tests::scenarios::success::same_template_setup_runs_once_under_race"
 suite = "cluster"
 spawned_threads = 2

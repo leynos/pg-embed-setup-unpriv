@@ -24,7 +24,7 @@ mod config;
 mod lock;
 mod operations;
 
-pub use config::{BinaryCacheConfig, resolve_cache_dir};
+pub use config::{BinaryCacheConfig, resolve_cache_dir, resolve_cache_dir_with_env};
 pub use lock::CacheLock;
 pub use operations::{
     CacheLookupResult,

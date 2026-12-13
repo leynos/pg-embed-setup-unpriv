@@ -8,24 +8,29 @@ consumer-facing guidance.
 
 ## Bootstrap configuration sources
 
-`src/bootstrap/mod.rs` resolves every bootstrap through one of two sources
-before the privilege branch runs:
+`src/bootstrap/env_api.rs` holds the entry points and `src/bootstrap/source.rs`
+holds the one resolver they share. Every bootstrap reads its inputs through an
+`ortho_config::EnvSource`:
 
-- `BootstrapSource::Ambient` is used by `run()`, `bootstrap_for_tests()`, and
-  the ambient cluster constructors. It validates `PG_TEST_BACKEND`, calls
-  `PgEnvCfg::load()`, and then reads `PG_EMBEDDED_WORKER` and
-  `PG_SHUTDOWN_TIMEOUT_SECS` in that order. Keep that order: it preserves the
-  error precedence callers already observe.
-- `BootstrapSource::Explicit(TestBootstrapConfig)` is used by
-  `bootstrap_for_tests_with()` and the `*_with` cluster constructors. It takes
-  the supplied `PgEnvCfg` and optional worker binary, shutdown timeout, and
-  release URL, and deliberately skips the ambient reads above.
+- The classic entry points (`run`, `bootstrap_for_tests`,
+  `bootstrap_for_tests_with`) default the source to `ProcessEnv` and delegate
+  to the `*_with_env` variants.
+- `run_with_env`, `bootstrap_for_tests_with_env` and
+  `bootstrap_for_tests_with_config_and_env` take an injected
+  `Arc<E: EnvSource>` (and, for the last, a `TestBootstrapConfig`), so a caller
+  can supply the whole environment without touching the process.
 
-Both sources produce a `ResolvedInputs` value, and the rest of the flow
-(privilege detection, `prepare_bootstrap`, settings construction) is shared.
-When adding a new input, decide which source owns it and document any ambient
-read that remains. `TestBootstrapConfig` lives in `src/bootstrap/config.rs`; its
-`Debug` implementation redacts the password.
+`resolve_inputs(ResolveInputs { kind, cfg, source, privileges, env })` in
+`src/bootstrap/source.rs` is the shared resolver. It selects ambient or
+explicit inputs, and `LaunchPlan::resolve` reads the worker binary, shutdown
+timeout and orphan-watcher toggle from the same `env`. Ambient callers pass
+`ProcessEnv`; explicit callers pass their own source and skip the ambient-only
+reads (`PG_TEST_BACKEND`, `PG_EMBEDDED_WORKER`, `PG_SHUTDOWN_TIMEOUT_SECS`).
+Keep the ambient read order: it preserves the error precedence callers already
+observe. When adding an input, route it through `env` rather than the process
+so an injected source stays closed. `TestBootstrapConfig` lives in
+`src/bootstrap/config.rs`; its `Debug` implementation redacts the password.
+`prepare_bootstrap` and the rest of the flow are shared by both paths.
 
 The shared singleton records its initialization origin in
 `src/test_support/shared_config.rs`. Ambient callers always reuse the cached
@@ -136,8 +141,16 @@ the unprivileged variant continues to collect coverage.
 macOS and Windows CI legs build the production binaries and run the
 unprivileged surface tests. These legs deliberately avoid root privilege-drop
 coverage, which is a Linux/Unix allowlisted path. macOS root execution fails
-fast through the shared privilege-drop support predicate, while Windows follows
-the in-process unprivileged path.
+fast through the shared privilege-drop support predicate, while Windows runs
+the worker as the unprivileged current user.
+
+Every lane that runs cluster tests needs `pg_worker`, because each lifecycle
+runs in it. The Linux unprivileged lane builds the worker with the same
+`RUSTFLAGS`, features and rustc as its test step and exports
+`PG_EMBEDDED_WORKER` to the staged binary before testing. The macOS and Windows
+lanes build all bins and export `PG_EMBEDDED_WORKER` in the unprivileged
+surface step (on Windows the path ends in `.exe`), so the suite starts a real
+cluster rather than reporting `WorkerBinaryMissing`.
 
 ## Coverage publication
 
@@ -383,9 +396,10 @@ module. Configuring `additional_test_attributes` does not help, because
 `#[serial]` consumes the attribute it would match. Make such a test fallible
 and propagate with `?` instead of reaching for `.expect()`; where a fallible
 call is only being asserted on, run it as its own statement and assert on the
-result, never inside `assert!`. `src/env/tests/thread_helpers.rs` shows the
-shape: the guard threads return a `GuardThreadError`, and `join_guard_thread`
-re-raises a genuine panic while surfacing an orderly failure.
+result, never inside `assert!`. The `resume_unwind` helper in
+`src/cluster/shutdown_hook/tests.rs` shows the shape: a worker thread returns a
+typed error, and the joining test re-raises a genuine panic while surfacing an
+orderly failure.
 
 CI installs the pinned `interrogate==1.7.0` uv tool before running `make lint`.
 Keep the Makefile and workflow versions aligned when updating the
@@ -1003,9 +1017,8 @@ mask another's and `--ignored` alone never selects an unrelated ignored test.
 To add a model, add its manifest entry; `scripts/tests/test_loom_contracts.py`
 fails until the source and the manifest agree.
 
-The models cover the schedule-sensitive lifecycle paths: scoped environment
-state, per-template database creation, shared singleton initialization, and
-shutdown-hook registration.
+The models cover the schedule-sensitive lifecycle paths: per-template database
+creation, shared singleton initialization, and shutdown-hook registration.
 
 ### Profiles and bounds
 
@@ -1171,7 +1184,7 @@ the profile it ran under:
 ```sh
 cargo test --locked --features loom-tests --lib --no-run
 PG_EMBED_LOOM_PROFILE=pr target/debug/deps/pg_embedded_setup_unpriv-<hash> \
-  env::loom_tests::scoped_env_serializes_concurrent_scopes \
+  cluster::shutdown_hook::loom_tests::shutdown_hook_registers_once_under_concurrent_calls \
   --exact --ignored --nocapture --test-threads=1
 ```
 
@@ -1216,21 +1229,55 @@ slot before registration returns. It also provides no guarantee for `abort`,
 forced termination, or process-level `_exit` paths that skip `atexit` handlers.
 Do not present the registration models as exit-race coverage.
 
-### Scoped environment modelling
+### Environment handling
 
-Production and Loom both route `ScopedEnv` environment access through the same
-guard-aware `EnvLockOps` boundary. `lock_env_mutex` acquires the lock guard,
-`ensure_lock_is_clean` verifies the lock before a new outer scope uses it, and
-`var_os`, `set_var`, and `remove_var` all receive the held guard so reads,
-writes, and removals stay tied to the acquired environment lock. Production's
-`StdEnvLock` delegates that single contract to `std::env` while holding
-`ENV_LOCK`; Loom swaps in an in-memory fake environment map rather than
-mutating the real process environment. This lets the model checker validate
-`ScopedEnv` serialization, re-entrant depth tracking, non-empty backup/restore
-bookkeeping, spawn-while-held acquisition, asymmetric scope lifetimes, and
-panic-path thread-local cleanup. Loom still cannot instrument the actual
-`std::env` syscalls used by production; the standard serial environment tests
-cover those OS-level mutations.
+The library does not change the process environment. Configuration and launch
+inputs are read through `ortho_config::EnvSource`; the prepared `HOME`, XDG,
+`PGPASSFILE`, `TZ` and `TZDIR` values travel to `pg_worker` in the request
+payload. Tests inject a `MapEnv` instead of mutating the process, so the Loom
+models no longer include an environment lock.
+
+### Worker output capture
+
+`src/worker_process/process.rs` captures the worker's standard output and
+standard error in temporary files, not pipes. On Windows, `pg_ctl start`
+launches the postmaster through a resident `cmd.exe /C` wrapper created with
+`CreateRestrictedProcess` (`bInheritHandles = TRUE`, handles taken from
+`pg_ctl`'s own `STARTF_USESTDHANDLES`), so the wrapper keeps the worker's
+handles open for the server's lifetime. A pipe read would block until the
+server stopped, even after the worker had exited successfully. A file has no
+EOF wait: the parent reads a snapshot of what the worker wrote. The same
+capture also stops a worker that writes past a pipe buffer from blocking before
+it exits. On timeout, `terminate_child` kills the whole tree with `taskkill /T`
+under a deadline, so a hung helper cannot outlast the parent's own recovery.
+
+### Worker lifecycle contract
+
+Every cluster lifecycle (setup, start, stop, cleanup) runs in `pg_worker`, so
+the caller's process never starts a server or changes its environment.
+`src/cluster/worker_invoker/mod.rs` owns the dispatch:
+
+- `require_worker` rejects a bootstrap whose `ExecutionMode` is `InProcess` with
+  `BootstrapErrorKind::WorkerBinaryMissing`, naming how to install the worker
+  or set `PG_EMBEDDED_WORKER`.
+- `invoke_worker` (through the sync `WorkerInvoker` and the async
+  `AsyncInvoker`) runs the operation in the worker for
+  `ExecutionMode::Subprocess`. A root caller demotes the worker to `nobody`; an
+  unprivileged caller runs it as itself.
+
+The worker and parent share one exit-code contract: `pg_worker` exits
+`TRANSIENT_EXIT_CODE` (75) when a failure may succeed on retry, and the parent
+maps that code to `WorkerTransientFailure` so the shared-cluster retry policy
+applies. Any other non-zero code is a hard failure.
+
+### Test conventions for the injected environment
+
+Tests never mutate the process environment. `test_support::injected_env`
+captures the process values into a `MapEnv`, and `injected_env_with` overrides
+or removes individual keys. A test that genuinely must write the process
+environment runs its body through `test_support::in_child_process`. Shared
+clusters take the source explicitly through the `*_in` entry points, such as
+`shared_cluster_handle_in` and `shared_cluster_handle_with_config_in`.
 
 ## Windows shutdown hook
 
@@ -1889,9 +1936,9 @@ The `fsync = off` entry is also the marker that a cluster is disposable.
 worker binary) reads it: for a disposable cluster whose binaries are installed
 and whose data directory has no `postgresql.conf`, it runs `initdb --no-sync`
 itself, mirroring upstream's arguments, before `PostgreSQL::setup`, which then
-skips initialization. Both in-process starts call it through
+skips initialization. The in-process invoker path calls it through
 `durability::setup_disposable`, and `pg_worker`'s setup operation calls it
-directly, so the root path gets it too through the settings snapshot. The
+directly, so the worker path gets it through the settings snapshot. The
 `initdb` it runs comes from the installation `PostgreSQL::setup` would choose
 (a trusted directory, the directory itself when it is named for a version
 `Settings::version` matches, else the highest matching child), so the two never
@@ -2090,19 +2137,16 @@ Since that measurement, the tests that used `catch_unwind` only to observe a
 failure no longer do: the `test_cluster_fixture` scenarios and unit tests call
 a fallible `try_test_cluster` helper (`tests/test_cluster_fixture/world.rs`)
 and read the failure message as data, and the "should not panic" probes in
-`src/env/tests` and `src/cluster/startup_tests.rs` are plain calls. The tests
-that still need unwinding are genuine: `lifecycle_template`'s panic cleanup,
-`ScopedEnv`'s poisoned-lock recovery and its post-panic state checks in
-`src/env/tests`, the Loom unwind model in `src/env/loom_tests`, and the
-non-Unix lock tests in `tests/support/serial/non_unix_tests.rs`, which do not
-build on Linux. The `resume_unwind` helpers (`src/env/tests/thread_helpers.rs`,
-`src/cluster/shutdown_hook/tests.rs`) are not tests of unwinding: they
-propagate a worker thread's panic to the test. The `test_cluster_fixture`
-binary now passes 18 of 18 under Cranelift on `nightly-2026-11-06` (2026-11-14;
-it was 17 of 18 before), but the rest of the suite has not been re-measured
-since the conversion. Re-measure the whole suite under the backend, with CI's
-environment, on the next attempt to adopt it, and adopt it only if every test
-passes.
+`src/cluster/startup_tests.rs` are plain calls. The tests that still need
+unwinding are genuine: `lifecycle_template`'s panic cleanup and the non-Unix
+lock tests in `tests/support/serial/non_unix_tests.rs`, which do not build on
+Linux. The `resume_unwind` helper (`src/cluster/shutdown_hook/tests.rs`) is not
+a test of unwinding: it propagates a worker thread's panic to the test. The
+`test_cluster_fixture` binary now passes 18 of 18 under Cranelift on
+`nightly-2026-11-06` (2026-11-14; it was 17 of 18 before), but the rest of the
+suite has not been re-measured since the conversion. Re-measure the whole suite
+under the backend, with CI's environment, on the next attempt to adopt it, and
+adopt it only if every test passes.
 
 ## YAML lint
 
