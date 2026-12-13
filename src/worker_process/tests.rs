@@ -76,6 +76,26 @@ fn run_surfaces_failure_output_when_worker_exits_nonzero() -> color_eyre::Result
 
 #[test]
 #[serial(privilege_drop_toggle)]
+fn run_marks_a_transient_exit_as_a_typed_cause() -> color_eyre::Result<()> {
+    // Exit 75 is the worker's transient-failure code. The parent must keep the
+    // marker as a typed cause so the shared-cluster retry can recognise it;
+    // a message-only wrap would hide the type and the retry would not fire.
+    let code = crate::worker::TRANSIENT_EXIT_CODE;
+    let err = run_with_script(
+        &format!("#!/bin/sh\necho transient 1>&2\nexit {code}\n"),
+        Duration::from_secs(30),
+    )
+    .err()
+    .ok_or_else(|| eyre!("a transient exit should error"))?;
+    ensure!(
+        crate::test_support::bootstrap_retry::is_transient(&err),
+        "a worker exit {code} must classify as transient, got: {err:?}"
+    );
+    Ok(())
+}
+
+#[test]
+#[serial(privilege_drop_toggle)]
 fn run_times_out_when_worker_runs_too_long() -> color_eyre::Result<()> {
     // The worker sleeps briefly; the timeout fires well before it exits.
     // Keep the sleep short because the killed shell's child keeps the

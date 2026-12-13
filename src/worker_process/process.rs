@@ -229,12 +229,7 @@ impl<'a> WorkerProcess<'a> {
         }
         let err = render_failure(operation.error_context(), output);
         if output.status.code() == Some(crate::worker::TRANSIENT_EXIT_CODE) {
-            let kind = err.kind();
-            return Err(BootstrapError::new(
-                kind,
-                err.into_report()
-                    .wrap_err(crate::error::WorkerTransientFailure),
-            ));
+            return Err(transient_failure(&err));
         }
         Err(err)
     }
@@ -245,4 +240,20 @@ impl<'a> WorkerProcess<'a> {
             .context("failed to clean up worker payload file")?;
         Ok(())
     }
+}
+
+/// Marks a worker failure as transient so the shared-cluster retry retries it.
+///
+/// The marker must remain a typed cause in the report chain, because
+/// `is_transient` tests for [`crate::error::WorkerTransientFailure`] by type;
+/// eyre stringifies any value passed to `wrap_err` as a message. The marker is
+/// therefore the report's root, with the worker's rendered failure as the
+/// surrounding context.
+fn transient_failure(err: &BootstrapError) -> BootstrapError {
+    let kind = err.kind();
+    let context = format!("{err:?}");
+    BootstrapError::new(
+        kind,
+        Report::new(crate::error::WorkerTransientFailure).wrap_err(context),
+    )
 }
