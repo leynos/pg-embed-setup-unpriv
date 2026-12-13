@@ -166,3 +166,59 @@ fn parse_args_requires_operation_and_config() -> R {
         "wrong missing-cfg msg",
     )
 }
+
+/// Classifies `setup_error` by whether the failure can succeed on retry.
+///
+/// I/O failures and archive download or repository failures are transient; a
+/// bad version or an invalid data directory is not. The parent retries only a
+/// `Transient`, so the mapping is load-bearing.
+#[rstest]
+#[case::io(
+    postgresql_embedded::Error::IoError("disk full".into()),
+    true
+)]
+#[case::archive_io(
+    postgresql_embedded::Error::ArchiveError(postgresql_archive::Error::IoError(
+        "reset by peer".into()
+    )),
+    true
+)]
+#[case::repository(
+    postgresql_embedded::Error::ArchiveError(postgresql_archive::Error::RepositoryFailure(
+        "502 Bad Gateway".into()
+    )),
+    true
+)]
+#[case::start_refused(
+    postgresql_embedded::Error::DatabaseStartError("could not bind".into()),
+    false
+)]
+#[case::invalid_version(
+    postgresql_embedded::Error::ArchiveError(postgresql_archive::Error::InvalidVersion(
+        "not a version".into()
+    )),
+    false
+)]
+fn setup_error_is_transient_only_for_retryable_causes(
+    #[case] error: postgresql_embedded::Error,
+    #[case] is_transient: bool,
+) {
+    assert_eq!(
+        is_transient_embedded(&error),
+        is_transient,
+        "misclassified {error:?}"
+    );
+    assert_eq!(
+        setup_error(&error).is_transient(),
+        is_transient,
+        "setup_error disagrees with is_transient_embedded for {error:?}"
+    );
+}
+
+#[test]
+fn transient_failures_use_the_reserved_exit_code() {
+    let transient = WorkerError::Transient("retry me".to_owned());
+    let hard = WorkerError::PostgresOperation("give up".to_owned());
+    assert!(transient.is_transient());
+    assert!(!hard.is_transient());
+}

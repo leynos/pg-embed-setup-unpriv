@@ -278,16 +278,30 @@ impl<'a> WorkerProcess<'a> {
             .spawn()
         {
             Ok(taskkill) => taskkill,
-            Err(_) => return child.kill(),
+            Err(err) => {
+                tracing::warn!(
+                    pid,
+                    reason = "taskkill could not be spawned",
+                    error = %err,
+                    "falling back to killing the worker without its descendants"
+                );
+                return child.kill();
+            }
         };
         // `taskkill` returns non-zero when no matching process remains, which
         // the worker's own kill covers.
-        let killed_tree = taskkill
-            .wait_timeout(TASKKILL_TIMEOUT)
-            .ok()
-            .flatten()
-            .is_some_and(|status| status.success());
-        if !killed_tree {
+        let wait_outcome = taskkill.wait_timeout(TASKKILL_TIMEOUT).ok().flatten();
+        if !wait_outcome.is_some_and(|status| status.success()) {
+            let reason = if wait_outcome.is_some() {
+                "taskkill reported a non-zero exit"
+            } else {
+                "taskkill exceeded its deadline"
+            };
+            tracing::warn!(
+                pid,
+                reason,
+                "taskkill did not confirm the tree kill; reaping and killing the worker directly"
+            );
             let _killed = taskkill.kill();
             let _reaped = taskkill.wait();
         }

@@ -12,7 +12,7 @@ use crate::{
     ExecutionPrivileges,
     TestBootstrapSettings,
     bootstrap::{root_privilege_drop_supported, unsupported_root_privilege_drop_error},
-    error::{BootstrapError, BootstrapResult, LifecycleTimeout},
+    error::{BootstrapError, BootstrapResult, LifecycleTimeout, WorkerTransientFailure},
     observability::LOG_TARGET,
     worker_process::{self, WorkerRequest, WorkerRequestArgs},
 };
@@ -131,9 +131,23 @@ fn log_failure(operation: WorkerOperation, err: &BootstrapError) {
     error!(
         target: LOG_TARGET,
         operation = operation.as_str(),
+        kind = ?err.kind(),
+        transient = is_transient_failure(err),
         error = %err,
         "lifecycle operation failed"
     );
+}
+
+/// Returns whether a lifecycle failure may succeed on a later attempt.
+///
+/// A worker's transient exit code crosses the boundary as a typed
+/// [`WorkerTransientFailure`], and an in-process timeout as a
+/// [`LifecycleTimeout`]; both are retryable. This mirrors the shared-cluster
+/// retry's classification without depending on the test-only helper.
+fn is_transient_failure(err: &BootstrapError) -> bool {
+    err.report()
+        .chain()
+        .any(|cause| cause.is::<WorkerTransientFailure>() || cause.is::<LifecycleTimeout>())
 }
 
 fn log_success(operation: WorkerOperation) {
