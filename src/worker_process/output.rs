@@ -2,7 +2,7 @@
 
 use std::{borrow::Cow, fmt::Write as FmtWrite, process::Output};
 
-use color_eyre::eyre::{Context as _, Report, eyre};
+use color_eyre::eyre::{Report, eyre};
 
 use crate::error::BootstrapError;
 
