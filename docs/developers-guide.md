@@ -129,13 +129,21 @@ still marked and parsed and the password handoffs run with stubs.
 
 `tests/root_playbook_example_e2e.rs` runs the built example against a real
 cluster in an isolated sandbox. Nextest does not build examples, so the test
-runs `cargo build --example` when the binary is absent before locating it in
-the target tree. It authenticates with the supplied password, checks that the
-printed details omit it, stops the example with Enter, and proves both the data
-and installation directories survive for a second run that closes stdin. Both
-runs redact the synthetic password before any captured stderr reaches a failure
-message, and both check every stream for it. The test runs in the cluster
-timeout tier and takes no scenario lock.
+runs `cargo build --example` when the binary is absent, using Cargo's JSON
+messages to return the exact executable path. It authenticates with the
+supplied password, proves a wrong password is rejected, checks that the printed
+details omit the password, stops the example with Enter, and proves both the
+data and installation directories survive. A second run reuses the cluster,
+authenticates again with the reused password, and closes stdin to prove the
+documented error. Both runs redact the synthetic password before any captured
+stderr reaches a failure message, and both check every stream for it.
+
+A developer host without an embedded cluster soft-skips the test. The two
+required CI lanes set `PG_EMBED_REQUIRE_LIVE=1`, which turns that skip into a
+hard failure, so a passing lane proves the live run and its authentication
+executed rather than returning success after a skip. The root lane runs the
+same test as root with `PG_EMBEDDED_WORKER` set, exercising the worker path.
+The test runs in the cluster timeout tier and takes no scenario lock.
 
 ## Fetching dependencies before tests
 

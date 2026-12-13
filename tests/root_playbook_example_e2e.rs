@@ -47,12 +47,20 @@ enum Failure {
 }
 
 /// Runs the example twice against one retained sandbox.
+///
+/// A soft skip keeps developer runs green on a host without an embedded
+/// cluster, but a CI lane that sets `PG_EMBED_REQUIRE_LIVE` treats a skip as a
+/// hard failure, so a passing lane proves the live authentication ran rather
+/// than returning success after an environment skip.
 #[test]
 fn the_example_reports_details_and_keeps_its_cluster() -> Result<()> {
     let sandbox = TestSandbox::new("root-playbook-example-e2e")?;
     sandbox.reset()?;
     match scenario(&sandbox) {
         Ok(()) => Ok(()),
+        Err(Failure::Skipped(reason)) if live_required() => {
+            Err(eyre!("the live run was required but skipped: {reason}"))
+        }
         Err(Failure::Skipped(reason)) => {
             warn!("SKIP: {reason}");
             Ok(())
@@ -61,11 +69,16 @@ fn the_example_reports_details_and_keeps_its_cluster() -> Result<()> {
     }
 }
 
-/// Starts the example, authenticates, stops it, then checks the closed-stdin path.
+/// Returns whether this run must not soft-skip an unavailable cluster.
+fn live_required() -> bool { std::env::var_os("PG_EMBED_REQUIRE_LIVE").is_some() }
+
+/// Starts the example, authenticates, stops it, then checks reuse and the
+/// closed-stdin path.
 fn scenario(sandbox: &TestSandbox) -> std::result::Result<(), Failure> {
     let mut first = Run::start(sandbox)?;
     let metadata = first.read_metadata()?;
     authenticate(&metadata).map_err(Failure::Failed)?;
+    reject_wrong_password(&metadata)?;
 
     first
         .child
@@ -234,16 +247,31 @@ impl Run {
     }
 }
 
+/// Returns the libpq URL for `password` at the printed details.
+fn connection_url(metadata: &Metadata, password: &str) -> String {
+    format!(
+        "postgres://{}:{}@{}:{}/postgres",
+        metadata.user, password, metadata.host, metadata.port,
+    )
+}
+
 /// Opens a real connection with the printed details and `SECRET`.
 fn authenticate(metadata: &Metadata) -> Result<()> {
-    let url = format!(
-        "postgres://{}:{}@{}:{}/postgres",
-        metadata.user, SECRET, metadata.host, metadata.port,
-    );
-    let mut connection = PgConnection::establish(&url)
+    let mut connection = PgConnection::establish(&connection_url(metadata, SECRET))
         .map_err(|err| eyre!("the example cluster rejected the password: {err}"))?;
     sql_query("SELECT 1").execute(&mut connection)?;
     Ok(())
+}
+
+/// Asserts the cluster rejects a wrong password, so authentication is real.
+fn reject_wrong_password(metadata: &Metadata) -> std::result::Result<(), Failure> {
+    const WRONG: &str = "definitely-not-the-cluster-password";
+    match PgConnection::establish(&connection_url(metadata, WRONG)) {
+        Ok(_) => Err(Failure::Failed(eyre!(
+            "the cluster accepted a wrong password"
+        ))),
+        Err(_) => Ok(()),
+    }
 }
 
 /// Returns the example binary, building it when nextest did not.
