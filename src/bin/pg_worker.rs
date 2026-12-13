@@ -208,7 +208,14 @@ fn extract_install_root(
 fn run_setup_op(settings: Settings, data_dir: &Utf8Path) -> Result<(), WorkerError> {
     let runtime = build_runtime()?;
     let mut pg = PostgreSQL::new(settings);
-    runtime.block_on(async { execute_setup(&mut pg, data_dir).await })
+    runtime.block_on(async { execute_setup(&mut pg, data_dir).await })?;
+    // Each lifecycle step is its own worker process. A successful setup must
+    // not let the drop remove a `temporary` cluster: Start runs in the next
+    // worker against the same data directory, and the caller's cleanup policy,
+    // not a drop, decides when the cluster is removed. A failed setup returns
+    // early above, so its drop still clears whatever it left behind.
+    std::mem::forget(pg);
+    Ok(())
 }
 
 fn run_start_op(settings: Settings, data_dir: &Utf8Path) -> Result<(), WorkerError> {
@@ -222,11 +229,24 @@ fn run_start_op(settings: Settings, data_dir: &Utf8Path) -> Result<(), WorkerErr
 fn run_stop_op(settings: Settings) -> Result<(), WorkerError> {
     let runtime = build_runtime()?;
     let mut pg = PostgreSQL::new(settings);
-    runtime.block_on(async { execute_stop(&mut pg).await })
+    runtime.block_on(async { execute_stop(&mut pg).await })?;
+    // Whether the cluster outlives the stop is the cleanup mode's decision,
+    // enforced by the Cleanup operation; a `temporary` drop here would ignore
+    // `CleanupMode::None` and delete the cluster unconditionally.
+    std::mem::forget(pg);
+    Ok(())
 }
 
+/// Whether the data directory already holds a usable cluster.
+///
+/// The filenode map is written late in `initdb`, so requiring it keeps a
+/// partial initialisation from being mistaken for a finished one: such a
+/// directory falls through to recovery instead of being reused.
 fn is_setup_complete(pg: &PostgreSQL, data_dir: &Utf8Path) -> bool {
-    data_dir.is_dir() && data_dir.join("PG_VERSION").exists() && pg.status() != Status::NotInstalled
+    data_dir.is_dir()
+        && data_dir.join("PG_VERSION").exists()
+        && data_dir.join(PG_FILENODE_MAP_MARKER).exists()
+        && pg.status() != Status::NotInstalled
 }
 
 async fn run_setup(pg: &mut PostgreSQL) -> Result<(), WorkerError> {
