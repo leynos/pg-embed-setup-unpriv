@@ -220,6 +220,32 @@ fn resolve_cache_dir_uses_the_source_home_fallback() {
     );
 }
 
+/// The extension resolver follows the same `HOME`, then `USERPROFILE` order,
+/// ignoring a blank value.
+#[rstest]
+#[case::home(Some("/home/home"), Some("/home/profile"), "/home/home")]
+#[case::empty_home_uses_userprofile(Some(""), Some("/home/profile"), "/home/profile")]
+#[case::unset_home_uses_userprofile(None, Some("/home/profile"), "/home/profile")]
+fn resolve_extension_cache_dir_follows_home_order(
+    #[case] home: Option<&str>,
+    #[case] userprofile: Option<&str>,
+    #[case] expected_home: &str,
+) {
+    let mut env = MapEnv::new();
+    if let Some(value) = home {
+        env.insert("HOME", value);
+    }
+    if let Some(value) = userprofile {
+        env.insert("USERPROFILE", value);
+    }
+    assert_eq!(
+        resolve_extension_cache_dir_with_env(&env),
+        Utf8PathBuf::from(expected_home)
+            .join(".cache")
+            .join("pg-embedded/extensions"),
+    );
+}
+
 /// A closed injected source keeps the temporary directory, so it never reaches
 /// the host home.
 #[test]

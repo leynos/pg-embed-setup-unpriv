@@ -212,8 +212,38 @@ mod tests {
 
     #[test]
     fn binary_cache_config_from_env_uses_resolved_dir() {
-        let config = BinaryCacheConfig::from_env(&MapEnv::new());
-        assert!(config.cache_dir.as_str().contains("pg-embedded"));
+        let env = MapEnv::new().with_var("HOME", "/home/injected");
+        let config = BinaryCacheConfig::from_env(&env);
+        assert_eq!(
+            config.cache_dir,
+            Utf8PathBuf::from("/home/injected/.cache/pg-embedded/binaries"),
+        );
+    }
+
+    /// The home resolution order is `HOME`, then `USERPROFILE`, ignoring an
+    /// empty value so a blank home cannot produce a relative path.
+    #[rstest]
+    #[case::home(Some("/home/home"), Some("/home/profile"), "/home/home")]
+    #[case::empty_home_uses_userprofile(Some(""), Some("/home/profile"), "/home/profile")]
+    #[case::unset_home_uses_userprofile(None, Some("/home/profile"), "/home/profile")]
+    fn resolve_cache_dir_follows_home_order(
+        #[case] home: Option<&str>,
+        #[case] userprofile: Option<&str>,
+        #[case] expected_home: &str,
+    ) {
+        let mut env = MapEnv::new();
+        if let Some(value) = home {
+            env.insert("HOME", value);
+        }
+        if let Some(value) = userprofile {
+            env.insert("USERPROFILE", value);
+        }
+        assert_eq!(
+            resolve_cache_dir_with_env(&env),
+            Utf8PathBuf::from(expected_home)
+                .join(".cache")
+                .join(CACHE_SUBDIR),
+        );
     }
 
     /// The home fallback is consulted when the source names no home, so a

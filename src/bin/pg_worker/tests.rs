@@ -221,4 +221,11 @@ fn transient_failures_use_the_reserved_exit_code() {
     let hard = WorkerError::PostgresOperation("give up".to_owned());
     assert!(transient.is_transient());
     assert!(!hard.is_transient());
+    // The exit-code conversion that `main` uses is what carries the
+    // classification across the subprocess boundary.
+    assert_eq!(
+        transient.exit_code(),
+        u8::try_from(pg_embedded_setup_unpriv::worker::TRANSIENT_EXIT_CODE).unwrap_or(1),
+    );
+    assert_eq!(hard.exit_code(), 1);
 }

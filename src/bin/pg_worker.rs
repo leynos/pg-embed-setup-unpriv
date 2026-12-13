@@ -58,7 +58,23 @@ enum WorkerError {
 impl WorkerError {
     /// Whether the failure is one a caller may retry.
     const fn is_transient(&self) -> bool { matches!(self, Self::Transient(_)) }
+
+    /// The process exit code that carries this failure across the boundary.
+    ///
+    /// A transient failure exits `TRANSIENT_EXIT_CODE` so the parent can retry
+    /// it; every other failure exits `1`.
+    fn exit_code(&self) -> u8 {
+        if self.is_transient() {
+            u8::try_from(pg_embedded_setup_unpriv::worker::TRANSIENT_EXIT_CODE)
+                .unwrap_or(EXIT_CODE_FAILURE)
+        } else {
+            EXIT_CODE_FAILURE
+        }
+    }
 }
+
+/// The exit code for a non-transient worker failure.
+const EXIT_CODE_FAILURE: u8 = 1;
 
 #[derive(Debug)]
 enum Operation {
@@ -97,12 +113,7 @@ fn main() -> std::process::ExitCode {
             // Standard error may be unavailable; the exit status still
             // carries the failure.
             let _report = writeln!(std::io::stderr().lock(), "Error: {err:?}");
-            let code = if err.is_transient() {
-                pg_embedded_setup_unpriv::worker::TRANSIENT_EXIT_CODE
-            } else {
-                1
-            };
-            std::process::ExitCode::from(u8::try_from(code).unwrap_or(1))
+            std::process::ExitCode::from(err.exit_code())
         }
     }
 }

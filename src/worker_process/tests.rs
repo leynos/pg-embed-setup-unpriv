@@ -28,20 +28,28 @@ fn write_script(dir: &Utf8Path, body: &str) -> BootstrapResult<camino::Utf8PathB
 }
 
 fn run_with_script(body: &str, timeout: Duration) -> BootstrapResult<()> {
+    run_with_script_and_env(body, timeout, &[])
+}
+
+/// Runs a fake worker with the given environment overrides in its payload.
+fn run_with_script_and_env(
+    body: &str,
+    timeout: Duration,
+    env_vars: &[(String, Option<String>)],
+) -> BootstrapResult<()> {
     let temp =
         tempfile::tempdir().map_err(|err| BootstrapError::from(eyre!("create temp dir: {err}")))?;
     let dir = Utf8Path::from_path(temp.path())
         .ok_or_else(|| BootstrapError::from(eyre!("temp dir path is not UTF-8")))?;
     let worker = write_script(dir, body)?;
     let settings = Settings::default();
-    let env_vars: Vec<(String, Option<String>)> = Vec::new();
     // Disable privilege dropping so the payload is not chowned to `nobody`,
     // which would require root.
     let _guard = disable_privilege_drop_for_tests();
     let args = WorkerRequestArgs {
         worker: &worker,
         settings: &settings,
-        env_vars: &env_vars,
+        env_vars,
         operation: WorkerOperation::Setup,
         timeout,
     };
@@ -180,6 +188,33 @@ fn run_errors_when_worker_binary_is_missing() -> color_eyre::Result<()> {
     ensure!(
         err.to_string().contains("spawn worker command"),
         "expected spawn error, got: {err}"
+    );
+    Ok(())
+}
+
+#[test]
+#[serial(privilege_drop_toggle)]
+fn run_forwards_environment_overrides_to_the_worker_payload() -> color_eyre::Result<()> {
+    // The worker receives its environment in the payload JSON (`$2`), not as
+    // process environment. A fake worker greps the payload for both keys and
+    // writes the verdict to a marker file, so the test fails if either override
+    // is dropped before serialization.
+    let temp = tempfile::tempdir()?;
+    let marker = temp.path().join("payload-seen");
+    let marker_str = marker.to_string_lossy().into_owned();
+    let body = format!(
+        "#!/bin/sh\nif grep -q 'PGPASSFILE' \"$2\" && grep -q '\"TZ\"' \"$2\"; then\n  echo ok > \
+         '{marker_str}'\nelse\n  echo missing > '{marker_str}'\nfi\nexit 0\n"
+    );
+    let env_vars = vec![
+        ("PGPASSFILE".to_owned(), Some("/tmp/pgpass".to_owned())),
+        ("TZ".to_owned(), Some("UTC".to_owned())),
+    ];
+    run_with_script_and_env(&body, Duration::from_secs(30), &env_vars)?;
+    let seen = std::fs::read_to_string(&marker).map_err(|err| eyre!("read marker: {err}"))?;
+    ensure!(
+        seen.trim() == "ok",
+        "payload did not carry both overrides: {seen:?}"
     );
     Ok(())
 }
