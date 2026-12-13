@@ -186,8 +186,32 @@ impl<'a> WorkerProcess<'a> {
         }
     }
 
+    /// Terminates the worker and its descendants on Windows.
+    ///
+    /// Windows has no `killpg`, so `child.kill()` would leave the worker's
+    /// `initdb`/`pg_ctl` grandchildren running. Those children inherit the
+    /// worker's captured stdout/stderr pipes, so the parent's
+    /// `wait_with_output` would block reading to EOF until they exit. Killing
+    /// the whole tree with `taskkill /T` closes the pipes and bounds the
+    /// wait, mirroring the Unix process-group kill.
+    #[cfg(windows)]
+    fn terminate_child(child: &mut Child) -> std::io::Result<()> {
+        let pid = child.id().to_string();
+        // Best-effort: if taskkill is unavailable, fall back to killing the
+        // worker alone; the caller still reaps it.
+        match std::process::Command::new("taskkill")
+            .args(["/F", "/T", "/PID", &pid])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+        {
+            Ok(_) => Ok(()),
+            Err(_) => child.kill(),
+        }
+    }
+
     /// Terminates the worker on platforms without process groups.
-    #[cfg(not(unix))]
+    #[cfg(not(any(unix, windows)))]
     fn terminate_child(child: &mut Child) -> std::io::Result<()> { child.kill() }
 
     fn handle_wait_error(mut child: Child, error: std::io::Error) -> BootstrapResult<Output> {

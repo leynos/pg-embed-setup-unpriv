@@ -222,6 +222,9 @@ fn run_start_op(settings: Settings, data_dir: &Utf8Path) -> Result<(), WorkerErr
     let runtime = build_runtime()?;
     let mut pg = PostgreSQL::new(settings);
     runtime.block_on(async { execute_start(&mut pg, data_dir).await })?;
+    // `PostgreSQL` is only a settings holder, so forgetting it leaks nothing
+    // that keeps this process alive; the running server is a detached
+    // postmaster, and dropping the value would try to stop it.
     std::mem::forget(pg);
     Ok(())
 }
