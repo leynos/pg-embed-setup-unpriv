@@ -26,10 +26,10 @@ fn default_settings_installation_dir_follows_home_order(
     if let Some(value) = userprofile {
         env.insert("USERPROFILE", value);
     }
-    let settings = match fallback {
-        Some(path) => default_settings_for(&SourceWithHomeFallback::new(path)),
-        None => default_settings_for(&env),
-    };
+    let settings = fallback.map_or_else(
+        || default_settings_for(&env),
+        |path| default_settings_for(&SourceWithHomeFallback::new(path)),
+    );
     let expected = Utf8PathBuf::from(expected_home)
         .join(".theseus")
         .join("postgresql");

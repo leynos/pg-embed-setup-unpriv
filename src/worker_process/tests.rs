@@ -279,10 +279,10 @@ fn run_kills_a_timed_out_worker_descendant() -> color_eyre::Result<()> {
     );
 
     let pid: u32 = std::fs::read_to_string(&pidfile)
-        .map_err(|err| eyre!("read descendant pid: {err}"))?
+        .map_err(|read_err| eyre!("read descendant pid: {read_err}"))?
         .trim()
         .parse()
-        .map_err(|err| eyre!("parse descendant pid: {err}"))?;
+        .map_err(|parse_err| eyre!("parse descendant pid: {parse_err}"))?;
     ensure!(
         descendant_is_gone(pid),
         "descendant {pid} survived the timeout"
