@@ -99,7 +99,8 @@ pub fn resolve_cache_dir() -> Utf8PathBuf { resolve_cache_dir_with(&ProcessEnv, 
 pub fn resolve_cache_dir_with_env(env: &dyn EnvSource) -> Utf8PathBuf {
     resolve_cache_dir_with(env, || {
         env.get("HOME")
-            .or_else(|| env.get("USERPROFILE"))
+            .filter(|value| !value.is_empty())
+            .or_else(|| env.get("USERPROFILE").filter(|value| !value.is_empty()))
             .map(PathBuf::from)
     })
 }

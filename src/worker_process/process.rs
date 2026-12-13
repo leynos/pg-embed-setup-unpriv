@@ -146,14 +146,17 @@ impl<'a> WorkerProcess<'a> {
                 "SKIP-TEST-CLUSTER: worker {} timed out after {timeout_secs}s",
                 self.request.operation.as_str()
             );
-            return Err(render_failure(
+            let timeout = render_failure(
                 &format!(
                     "{} timed out after {}s",
                     self.request.operation.error_context(),
                     timeout_secs
                 ),
                 &output,
-            ));
+            );
+            // A parent-enforced timeout is as transient as the in-process
+            // `LifecycleTimeout`, so mark it for the shared-cluster retry.
+            return Err(transient_failure(&timeout));
         }
 
         Ok(output)

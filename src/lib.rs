@@ -315,14 +315,22 @@ fn is_blank(value: &serde_json::Value) -> bool {
 /// the temporary data directory, are unchanged.
 fn default_settings_for(env: &dyn EnvSource) -> Settings {
     let mut settings = Settings::default();
-    let home = env
-        .get("HOME")
-        .or_else(|| env.get("USERPROFILE"))
-        .map(PathBuf::from)
+    let home = non_empty_home(env, "HOME")
+        .or_else(|| non_empty_home(env, "USERPROFILE"))
         .or_else(|| env.home_fallback())
         .unwrap_or_else(std::env::temp_dir);
     settings.installation_dir = home.join(".theseus").join("postgresql");
     settings
+}
+
+/// Returns `key`'s value as a path when it is set and non-empty.
+///
+/// An empty `HOME` would otherwise yield a relative installation directory;
+/// treating it as absent lets the next candidate or the account home win.
+fn non_empty_home(env: &dyn EnvSource, key: &str) -> Option<PathBuf> {
+    env.get(key)
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
 }
 
 /// Captures `PostgreSQL` settings supplied via environment variables.

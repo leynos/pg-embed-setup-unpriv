@@ -638,8 +638,6 @@ Table 4: Inputs read from the selected environment source.
 To inject every input instead, use the environment-aware constructors:
 
 ```rust,no_run
-use std::sync::Arc;
-
 use ortho_config::MapEnv;
 use pg_embedded_setup_unpriv::{
     BootstrapResult,
@@ -650,13 +648,15 @@ use pg_embedded_setup_unpriv::{
 };
 
 fn injected_cluster() -> BootstrapResult<()> {
+    // The explicit config supplies the worker directly. The explicit path
+    // deliberately ignores `PG_EMBEDDED_WORKER`, so an injected variable would
+    // not select it.
     let config = TestBootstrapConfig::new(PgEnvCfg {
         superuser: Some("app".to_owned()),
         ..PgEnvCfg::default()
-    });
-    let env = MapEnv::new()
-        .with_var("PG_EMBEDDED_WORKER", "/usr/local/bin/pg_worker")
-        .with_var("TZ", "UTC");
+    })
+    .with_worker_binary("/usr/local/bin/pg_worker");
+    let env = MapEnv::new().with_var("TZ", "UTC");
 
     let bootstrap = bootstrap_for_tests_with_config_and_env(config.clone(), &env)?;
     let cluster = TestCluster::new_with_config_and_env(config, &env)?;

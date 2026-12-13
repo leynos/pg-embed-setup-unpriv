@@ -347,11 +347,19 @@ jobs:
         run: cargo check --all-targets
       - name: Test unprivileged surface
         shell: bash
-        run: >-
-          cargo nextest run
-          --all-targets
-          --no-default-features
-          --features cluster-unit-tests,async-api
+        # Every cluster lifecycle runs in `pg_worker`. Point the tests at the
+        # worker built above (Windows appends `.exe`), so they can start a
+        # cluster rather than reporting WorkerBinaryMissing.
+        run: |
+          worker="target/debug/pg_worker"
+          if [[ "${{ runner.os }}" == "Windows" ]]; then
+            worker="${worker}.exe"
+          fi
+          export PG_EMBEDDED_WORKER="$PWD/$worker"
+          cargo nextest run \
+            --all-targets \
+            --no-default-features \
+            --features cluster-unit-tests,async-api
 
   binstall-packaging:
     name: Binstall (${{ matrix.target }})

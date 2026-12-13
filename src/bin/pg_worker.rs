@@ -110,10 +110,15 @@ fn main() -> std::process::ExitCode {
 fn run_worker(args: impl Iterator<Item = OsString>) -> Result<(), WorkerError> {
     let (op, cfg_path) = parse_args(args)?;
     let payload = load_payload(&cfg_path)?;
-    let settings = payload
+    let mut settings = payload
         .settings
         .into_settings()
         .map_err(|e| WorkerError::SettingsConversion(e.to_string()))?;
+    // Each lifecycle step runs in its own worker process, and `postgresql_embedded`
+    // removes the data directory on drop when `temporary` is set. Setup and
+    // Start would then delete the cluster between steps. Removal is the explicit
+    // Cleanup operations' job, so the worker never lets a drop take the data.
+    settings.temporary = false;
     let data_dir = extract_data_dir(&settings)?;
     apply_worker_environment(&payload.environment);
     match op {

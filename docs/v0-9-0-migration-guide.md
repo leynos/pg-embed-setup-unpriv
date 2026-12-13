@@ -17,7 +17,7 @@ that pins `ortho_config` itself should move to 0.12.
 | Required if called | `PG_CONFIG_PATH`   | Point it at a readable file, or unset it.                       |
 | Required if called | Environment keys   | Remove a key that is both a scalar and an object.               |
 | Review if enabled  | `extends` chains   | Keep each chain at 64 files or fewer.                           |
-| Review             | `TestCluster`      | Pass an injected source where the process environment was used. |
+| Required if called | `TestCluster`      | Pass an injected source where the process environment was used. |
 | Recommended        | `ortho_config` pin | Move a project's own `ortho_config` pin to 0.12.                |
 | Recommended        | Dependency version | Raise the requirement to `0.9.0`.                               |
 | Review if enabled  | Extension metrics  | Forward the five new variants if mapped by name.                |

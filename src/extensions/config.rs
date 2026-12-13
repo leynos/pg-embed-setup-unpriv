@@ -62,8 +62,8 @@ pub fn resolve_extension_cache_dir() -> Utf8PathBuf {
 #[must_use]
 pub fn resolve_extension_cache_dir_with_env(env: &dyn EnvSource) -> Utf8PathBuf {
     resolve_extension_cache_dir_with(env, || {
-        env.get("HOME")
-            .or_else(|| env.get("USERPROFILE"))
+        non_empty_env(env, "HOME")
+            .or_else(|| non_empty_env(env, "USERPROFILE"))
             .map(PathBuf::from)
     })
 }
