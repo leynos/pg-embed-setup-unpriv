@@ -27,24 +27,13 @@ fn should_skip(message: &str, debug: &str) -> bool {
         || debug.contains("exists but is not empty")
 }
 
-/// Reports a phase boundary on stdout, which nextest prints when a test times
-/// out.
-///
-/// This test once timed out with no indication of where it was stuck. The
-/// markers make the last phase reached visible without a debugger.
-fn phase(started: std::time::Instant, name: &str) {
-    println!("PHASE {name} after {:?}", started.elapsed());
-}
-
 /// Verifies that `register_shutdown_on_exit()` succeeds for a running cluster
 /// created via `new_split()`, including idempotent re-registration.
 #[rstest]
 fn register_shutdown_on_exit_succeeds_for_running_cluster(
     serial_guard: ScenarioSerialGuard,
 ) -> Result<()> {
-    let started = std::time::Instant::now();
     let _guard = serial_guard;
-    phase(started, "serial guard acquired");
     let (handle, guard) = match create_cluster() {
         Ok(pair) => pair,
         Err(SkipOrFail::Skip(reason)) => {
@@ -53,23 +42,19 @@ fn register_shutdown_on_exit_succeeds_for_running_cluster(
         }
         Err(SkipOrFail::Fail(err)) => return Err(err),
     };
-    phase(started, "cluster created");
 
     ensure!(
         handle.register_shutdown_on_exit().is_ok(),
         "register_shutdown_on_exit should succeed"
     );
-    phase(started, "shutdown hook registered");
 
     // Second call should also succeed (idempotent).
     ensure!(
         handle.register_shutdown_on_exit().is_ok(),
         "idempotent call should succeed"
     );
-    phase(started, "shutdown hook re-registered");
 
     drop(guard);
-    phase(started, "guard dropped");
     Ok(())
 }
 
