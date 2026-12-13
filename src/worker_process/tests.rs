@@ -113,6 +113,27 @@ fn run_times_out_when_worker_runs_too_long() -> color_eyre::Result<()> {
         err.to_string().contains("timed out"),
         "expected timeout error, got: {err}"
     );
+    // A parent-enforced timeout must classify as transient so the shared
+    // cluster retries it.
+    ensure!(
+        crate::test_support::bootstrap_retry::is_transient(&err),
+        "a worker timeout must be transient, got: {err:?}"
+    );
+    Ok(())
+}
+
+#[test]
+#[serial(privilege_drop_toggle)]
+fn run_classifies_a_plain_nonzero_exit_as_hard() -> color_eyre::Result<()> {
+    // Exit 3 is neither success nor the transient code, so the failure must not
+    // be retried.
+    let err = run_with_script("#!/bin/sh\nexit 3\n", Duration::from_secs(30))
+        .err()
+        .ok_or_else(|| eyre!("a non-zero exit should error"))?;
+    ensure!(
+        !crate::test_support::bootstrap_retry::is_transient(&err),
+        "exit 3 must be a hard failure, got: {err:?}"
+    );
     Ok(())
 }
 
@@ -196,15 +217,17 @@ fn run_errors_when_worker_binary_is_missing() -> color_eyre::Result<()> {
 #[serial(privilege_drop_toggle)]
 fn run_forwards_environment_overrides_to_the_worker_payload() -> color_eyre::Result<()> {
     // The worker receives its environment in the payload JSON (`$2`), not as
-    // process environment. A fake worker greps the payload for both keys and
-    // writes the verdict to a marker file, so the test fails if either override
-    // is dropped before serialization.
+    // process environment. A fake worker checks the payload carries both keys
+    // *with their values* and writes the verdict to a marker file, so the test
+    // fails if either override is dropped or its value is lost before
+    // serialization.
     let temp = tempfile::tempdir()?;
     let marker = temp.path().join("payload-seen");
     let marker_str = marker.to_string_lossy().into_owned();
     let body = format!(
-        "#!/bin/sh\nif grep -q 'PGPASSFILE' \"$2\" && grep -q '\"TZ\"' \"$2\"; then\n  echo ok > \
-         '{marker_str}'\nelse\n  echo missing > '{marker_str}'\nfi\nexit 0\n"
+        "#!/bin/sh\nif grep -q '\"PGPASSFILE\",\"/tmp/pgpass\"' \"$2\" && grep -q \
+         '\"TZ\",\"UTC\"' \"$2\"; then\n  echo ok > '{marker_str}'\nelse\n  echo wrong > \
+         '{marker_str}'\nfi\nexit 0\n"
     );
     let env_vars = vec![
         ("PGPASSFILE".to_owned(), Some("/tmp/pgpass".to_owned())),

@@ -82,3 +82,23 @@ fn configure_pre_exec_demotion_hook_fails_spawn_when_unprivileged() {
         "pre-exec demotion to uid 0 must fail for an unprivileged process"
     );
 }
+
+/// As an unprivileged caller with no test toggle, `apply()` leaves the command
+/// unchanged and returns `Ok`, so the worker spawns as the current user rather
+/// than failing on `setuid`.
+#[test]
+#[serial(privilege_drop_toggle)]
+fn apply_without_toggle_is_a_no_op_for_an_unprivileged_caller() -> color_eyre::Result<()> {
+    if nix::unistd::geteuid().is_root() {
+        return Ok(());
+    }
+
+    let payload = NamedTempFile::new()?;
+    let mut command = Command::new("true");
+    apply(payload.path(), &mut command)?;
+    ensure!(
+        command.spawn().is_ok(),
+        "an unprivileged worker command must spawn"
+    );
+    Ok(())
+}

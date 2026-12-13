@@ -1665,22 +1665,28 @@ plainly transient reason:
   PostgreSQL archive;
 - a lifecycle timeout, such as a slow first start under load;
 - an extension archive that could not be downloaded
-  (`BootstrapErrorKind::ExtensionArchiveUnavailable`).
+  (`BootstrapErrorKind::ExtensionArchiveUnavailable`);
+- a transient failure reported by `pg_worker` itself, such as an I/O error
+  during setup, which crosses the subprocess boundary as exit code 75
+  (`TRANSIENT_EXIT_CODE`).
 
 It makes three attempts in all, one and then two seconds apart. A retry is
 logged as a `warn` event. If every attempt fails, the error keeps its
 `BootstrapErrorKind` and gains `bootstrap failed after 3 attempts`, and that
 failure is the one remembered. Any other failure, such as a configuration error
 or a version that does not exist, is returned at once without a retry.
-Root-privileged bootstraps report worker failures as text, so they are never
-retried. `TestCluster::new()` and `TestCluster::new_split()` called directly do
-not retry.
+`pg_worker` reports transient setup failures for both privilege modes, so a
+shared cluster retries them whether it runs as root or unprivileged — unless
+the binaries came from the shared binary cache (see below).
+`TestCluster::new()` and `TestCluster::new_split()` called directly do not
+retry.
 
 A failure on binaries copied from the shared binary cache is treated as
 deterministic, apart from a timeout. The cache holds an extracted installation
 tree rather than an archive, so a retry would copy the same tree again rather
-than download it afresh. Such an error says that the binaries came from the
-cache. Remove that version's directory from the cache (see
+than download it afresh. This includes a worker-reported transient failure: on
+a cache hit it is not retried. Such an error says that the binaries came from
+the cache. Remove that version's directory from the cache (see
 [`cache.md`](cache.md)) to force a fresh download on the next run. Extension
 failures are not affected by the cache hit: they come from the extension hook,
 not the cached tree, so they carry no such advice, and an extension archive

@@ -28,11 +28,22 @@ fn timeout() -> BootstrapError {
     }))
 }
 
+/// A transient failure a `pg_worker` reported across the subprocess boundary.
+fn worker_transient() -> BootstrapError {
+    BootstrapError::new(
+        BootstrapErrorKind::Other,
+        color_eyre::Report::new(crate::error::WorkerTransientFailure)
+            .wrap_err("postgresql_embedded::setup() failed"),
+    )
+}
+
 /// After a cache hit an I/O failure points at the cached tree, which a retry
 /// would copy again, so it stops being transient; a timeout stays transient.
 #[rstest]
 #[case::io_without_cache(false, io_failure(), true)]
 #[case::io_after_cache_hit(true, io_failure(), false)]
+#[case::worker_transient_without_cache(false, worker_transient(), true)]
+#[case::worker_transient_after_cache_hit(true, worker_transient(), false)]
 #[case::timeout_after_cache_hit(true, timeout(), true)]
 fn a_cache_hit_changes_only_the_io_reading(
     #[case] cache_hit: bool,
