@@ -208,13 +208,7 @@ fn extract_install_root(
 fn run_setup_op(settings: Settings, data_dir: &Utf8Path) -> Result<(), WorkerError> {
     let runtime = build_runtime()?;
     let mut pg = PostgreSQL::new(settings);
-    runtime.block_on(async { execute_setup(&mut pg, data_dir).await })?;
-    // A second worker runs Start against the same data directory, so a
-    // successful setup must not let the drop remove a `temporary` cluster.
-    // A failed setup still returns early, letting the drop discard the partial
-    // directory so the next attempt starts clean.
-    std::mem::forget(pg);
-    Ok(())
+    runtime.block_on(async { execute_setup(&mut pg, data_dir).await })
 }
 
 fn run_start_op(settings: Settings, data_dir: &Utf8Path) -> Result<(), WorkerError> {
@@ -228,12 +222,7 @@ fn run_start_op(settings: Settings, data_dir: &Utf8Path) -> Result<(), WorkerErr
 fn run_stop_op(settings: Settings) -> Result<(), WorkerError> {
     let runtime = build_runtime()?;
     let mut pg = PostgreSQL::new(settings);
-    runtime.block_on(async { execute_stop(&mut pg).await })?;
-    // Whether the cluster's directories outlive the stop is the cleanup mode's
-    // decision, enforced by the Cleanup operation. A `temporary` drop here
-    // would ignore `CleanupMode::None` and delete the cluster unconditionally.
-    std::mem::forget(pg);
-    Ok(())
+    runtime.block_on(async { execute_stop(&mut pg).await })
 }
 
 fn is_setup_complete(pg: &PostgreSQL, data_dir: &Utf8Path) -> bool {
