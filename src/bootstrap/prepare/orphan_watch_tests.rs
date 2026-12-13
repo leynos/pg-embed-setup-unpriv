@@ -383,28 +383,3 @@ mod metrics;
 /// Ends any watcher left registered for `data_dir`, so a failed assertion does
 /// not leave one waiting for the test process to exit.
 fn release_watcher_for_test(data_dir: &Path) { let _released = super::release_watcher(data_dir); }
-
-/// `PG_EMBED_ORPHAN_WATCHER=off` disables the watcher; an unset or other value
-/// leaves it enabled.
-#[test]
-fn watcher_enabled_honours_the_opt_out_variable() {
-    use ortho_config::MapEnv;
-
-    let off = MapEnv::new().with_var(super::OPT_OUT_VAR, "off");
-    assert!(
-        !super::watcher_enabled(&off),
-        "off must disable the watcher"
-    );
-
-    let unset = MapEnv::new();
-    assert!(
-        super::watcher_enabled(&unset),
-        "unset must leave it enabled"
-    );
-
-    let other = MapEnv::new().with_var(super::OPT_OUT_VAR, "on");
-    assert!(
-        super::watcher_enabled(&other),
-        "a value other than off must leave it enabled"
-    );
-}

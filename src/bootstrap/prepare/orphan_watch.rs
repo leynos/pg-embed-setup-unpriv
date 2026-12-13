@@ -146,5 +146,9 @@ pub(crate) fn release_watcher(data_dir: &Path) -> bool {
 mod tests;
 
 #[cfg(test)]
+#[path = "orphan_watch_enabled_tests.rs"]
+mod enabled_tests;
+
+#[cfg(test)]
 #[path = "orphan_watch_fd_tests.rs"]
 mod fd_tests;
