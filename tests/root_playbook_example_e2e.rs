@@ -167,7 +167,9 @@ struct Run {
 impl Run {
     /// Starts the example against `sandbox`.
     fn start(sandbox: &TestSandbox) -> std::result::Result<Self, Failure> {
-        sandbox.with_env(sandbox.env_without_timezone(), || Self::spawn(sandbox))
+        // `with_env` scopes the time-zone environment for the child and hands
+        // the same variables back; `spawn` already sets them on the command.
+        sandbox.with_env(sandbox.env_without_timezone(), |_env| Self::spawn(sandbox))
     }
 
     /// Spawns the example with its connection details overridden.

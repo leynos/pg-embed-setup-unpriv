@@ -179,15 +179,11 @@ mod behaviour_tests {
         };
         let mut settings = cfg.to_settings().expect("settings");
         settings.temporary = true;
-        let _guard = scoped_env(vec![
-            (
-                OsString::from("TZDIR"),
-                Some(OsString::from(root_dir.as_str())),
-            ),
-            (OsString::from("TZ"), Some(OsString::from("UTC"))),
-        ]);
+        let env = MapEnv::new()
+            .with_var("TZDIR", root_dir.as_str())
+            .with_var("TZ", "UTC");
 
-        let prepared = bootstrap_unprivileged(settings, &cfg, layout).expect("bootstrap");
+        let prepared = bootstrap_unprivileged(settings, &cfg, layout, &env).expect("bootstrap");
 
         assert!(
             !prepared.settings.temporary,
