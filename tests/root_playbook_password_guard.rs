@@ -73,7 +73,7 @@ fn assert_secret_handoff(
         redact(&stderr, secret),
     );
     assert_hides(&output, secret, handoff.context);
-    assert_captured(stubs, secret, handoff.context);
+    assert_captured(stubs, secret, guarded.password_variable(), handoff.context);
 }
 
 /// Proves every fence is marked, unique, terminated, and parses as Bash.
@@ -359,7 +359,12 @@ fn an_interactive_paste_is_not_echoed() {
         redact(&stderr, SECRET),
     );
     assert_hides(&output, SECRET, Context("the interactive paste"));
-    assert_captured(&stubs, SECRET, Context("the interactive paste"));
+    assert_captured(
+        &stubs,
+        SECRET,
+        guarded.password_variable(),
+        Context("the interactive paste"),
+    );
 }
 
 /// Proves the echo wait detects a read that never disables terminal echo.

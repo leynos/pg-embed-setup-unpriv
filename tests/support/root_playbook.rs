@@ -223,6 +223,33 @@ pub(crate) fn example(id: &str) -> Example {
     documented
 }
 
+/// The environment variable a documented handoff uses for the password.
+#[derive(Clone, Copy)]
+pub(crate) enum PasswordVariable {
+    /// The setup fences export `PG_PASSWORD`.
+    Setup,
+    /// The `psql` fences export `PGPASSWORD`.
+    Psql,
+}
+
+impl PasswordVariable {
+    /// The variable that must carry the secret.
+    pub(crate) const fn expected(self) -> &'static str {
+        match self {
+            Self::Setup => "PG_PASSWORD",
+            Self::Psql => "PGPASSWORD",
+        }
+    }
+
+    /// The variable that must stay empty for this handoff.
+    pub(crate) const fn forbidden(self) -> &'static str {
+        match self {
+            Self::Setup => "PGPASSWORD",
+            Self::Psql => "PG_PASSWORD",
+        }
+    }
+}
+
 /// A password-entry fence paired with the guarded command fence it enables.
 pub(crate) struct GuardedExample {
     /// The password-entry fence.
@@ -237,6 +264,19 @@ impl GuardedExample {
 
     /// The guarded command fence.
     pub(crate) fn command(&self) -> Script<'_> { self.command.script() }
+
+    /// The variable the documented handoff must deliver the password through.
+    ///
+    /// The `psql` pair is identified by its marker, not by re-reading the
+    /// fence, so a recipe edit that switched variables fails its test rather
+    /// than moving the expectation with it.
+    pub(crate) fn password_variable(&self) -> PasswordVariable {
+        if self.password.id() == PSQL_PASSWORD {
+            PasswordVariable::Psql
+        } else {
+            PasswordVariable::Setup
+        }
+    }
 
     /// Runs the two fences in one shell, as the reader does in sequence.
     pub(crate) fn combined(&self) -> String {

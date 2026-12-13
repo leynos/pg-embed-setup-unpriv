@@ -12,7 +12,7 @@ use std::{
     process::{Command, Output, Stdio},
 };
 
-use super::playbook::{Context, Script, Secret};
+use super::playbook::{Context, PasswordVariable, Script, Secret};
 
 /// Stub commands installed ahead of the real ones on `PATH`.
 pub(crate) struct Stubs {
@@ -104,7 +104,8 @@ fn write_stub(path: &Path) {
     let script = concat!(
         "#!/usr/bin/env bash\n",
         "printf '%s\\n' \"$*\" >> \"$STUB_CALLS\"\n",
-        "printf '%s\\n' \"${PG_PASSWORD-}${PGPASSWORD-}\" >> \"$STUB_CAPTURE\"\n",
+        "printf 'PG_PASSWORD=%s\\tPGPASSWORD=%s\\n' \"${PG_PASSWORD-}\" \"${PGPASSWORD-}\" \\\n",
+        "    >> \"$STUB_CAPTURE\"\n",
     );
     fs::write(path, script).expect("write the stub");
     fs::set_permissions(path, fs::Permissions::from_mode(0o755)).expect("make the stub executable");
@@ -164,15 +165,59 @@ pub(crate) fn assert_hides(output: &Output, secret: Secret<'_>, context: Context
     );
 }
 
-/// Asserts that every stub invocation received `secret` unchanged.
-pub(crate) fn assert_captured(stubs: &Stubs, secret: Secret<'_>, context: Context<'_>) {
+/// Splits a stub capture line into the `PG_PASSWORD` and `PGPASSWORD` values.
+fn split_capture(line: &str) -> Option<(&str, &str)> {
+    let (first, second) = line.split_once('\t')?;
+    Some((
+        first.strip_prefix("PG_PASSWORD=")?,
+        second.strip_prefix("PGPASSWORD=")?,
+    ))
+}
+
+/// Asserts every stub invocation received `secret` through `variable` only.
+///
+/// The two variables are captured separately so a fence that exported the
+/// wrong one cannot satisfy the test by coincidence.
+pub(crate) fn assert_captured(
+    stubs: &Stubs,
+    secret: Secret<'_>,
+    variable: PasswordVariable,
+    context: Context<'_>,
+) {
     let captured = stubs.captured();
     let lines: Vec<&str> = captured.as_deref().unwrap_or_default().lines().collect();
     assert!(
-        !lines.is_empty() && lines.iter().all(|line| *line == secret.value()),
-        "{}: not every command received the password unchanged",
+        !lines.is_empty(),
+        "{}: no stub invocation was captured",
         context.text(),
     );
+    for line in lines {
+        let Some((setup_value, psql_value)) = split_capture(line) else {
+            panic!(
+                "{}: malformed capture line: {}",
+                context.text(),
+                redact(line, secret),
+            );
+        };
+        let (expected, forbidden) = match variable {
+            PasswordVariable::Setup => (setup_value, psql_value),
+            PasswordVariable::Psql => (psql_value, setup_value),
+        };
+        assert!(
+            expected == secret.value(),
+            "{}: a command did not receive the password through {}: {}",
+            context.text(),
+            variable.expected(),
+            redact(line, secret),
+        );
+        assert!(
+            forbidden.is_empty(),
+            "{}: a command received a value through {}: {}",
+            context.text(),
+            variable.forbidden(),
+            redact(line, secret),
+        );
+    }
 }
 
 #[cfg(test)]
