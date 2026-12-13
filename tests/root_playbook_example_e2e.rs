@@ -10,7 +10,6 @@
 
 use std::{
     io::{BufRead, BufReader, Read, Write},
-    path::PathBuf,
     process::{Child, ChildStderr, ChildStdout, Command, ExitStatus, Stdio},
 };
 
@@ -24,6 +23,10 @@ mod cap_fs;
 mod cluster_skip;
 #[path = "support/env.rs"]
 mod env;
+#[path = "support/root_playbook_e2e_bin.rs"]
+mod playbook_e2e_bin;
+#[path = "support/root_playbook_e2e_psql.rs"]
+mod playbook_e2e_psql;
 #[path = "support/sandbox.rs"]
 mod sandbox;
 #[path = "support/skip.rs"]
@@ -79,6 +82,7 @@ fn scenario(sandbox: &TestSandbox) -> std::result::Result<(), Failure> {
     let metadata = first.read_metadata()?;
     authenticate(&metadata).map_err(Failure::Failed)?;
     reject_wrong_password(&metadata)?;
+    psql_accepts_and_rejects(sandbox, &metadata)?;
 
     first
         .child
@@ -168,7 +172,7 @@ impl Run {
 
     /// Spawns the example with its connection details overridden.
     fn spawn(sandbox: &TestSandbox) -> std::result::Result<Self, Failure> {
-        let mut child = Command::new(example_binary())
+        let mut child = Command::new(playbook_e2e_bin::example_binary())
             .env("PG_RUNTIME_DIR", sandbox.install_dir())
             .env("PG_DATA_DIR", sandbox.data_dir())
             .env("PG_SUPERUSER", "postgres")
@@ -263,91 +267,42 @@ fn authenticate(metadata: &Metadata) -> Result<()> {
     Ok(())
 }
 
-/// Asserts the cluster rejects a wrong password, so authentication is real.
+/// Asserts the cluster rejects a wrong password with an authentication error.
+///
+/// Only a PostgreSQL authentication rejection counts: a transport or other
+/// connection error would otherwise let a broken cluster satisfy the check.
 fn reject_wrong_password(metadata: &Metadata) -> std::result::Result<(), Failure> {
     const WRONG: &str = "definitely-not-the-cluster-password";
     match PgConnection::establish(&connection_url(metadata, WRONG)) {
         Ok(_) => Err(Failure::Failed(eyre!(
             "the cluster accepted a wrong password"
         ))),
-        Err(_) => Ok(()),
-    }
-}
-
-/// Returns the example binary, building it when nextest did not.
-///
-/// `cargo nextest run --all-targets` runs tests but does not build examples, so
-/// a test run alone leaves no example binary. When one already exists beside
-/// the test executable, the ancestor search finds it. Otherwise the fallback
-/// builds the example and returns the exact path Cargo reports, so a
-/// release-profile test still finds the debug binary the fallback produced.
-fn example_binary() -> PathBuf {
-    if let Some(binary) = find_example_binary() {
-        return binary;
-    }
-    build_example()
-}
-
-/// Finds the example binary in an ancestor's `examples` directory.
-fn find_example_binary() -> Option<PathBuf> {
-    let executable = std::env::current_exe().expect("current test executable");
-    executable.ancestors().find_map(|ancestor| {
-        let candidate = ancestor.join("examples").join("root_playbook_cluster");
-        candidate.is_file().then_some(candidate)
-    })
-}
-
-/// Builds the example and returns the executable path Cargo reports.
-fn build_example() -> PathBuf {
-    let output = Command::new(env!("CARGO"))
-        .args([
-            "build",
-            "--example",
-            "root_playbook_cluster",
-            "--message-format=json",
-        ])
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .stderr(Stdio::inherit())
-        .output()
-        .expect("run cargo build --example root_playbook_cluster");
-    assert!(
-        output.status.success(),
-        "cargo build --example root_playbook_cluster failed ({:?})",
-        output.status,
-    );
-    example_executable(&String::from_utf8_lossy(&output.stdout))
-        .expect("cargo reported the example executable")
-}
-
-/// Returns the `root_playbook_cluster` executable from Cargo's JSON messages.
-fn example_executable(messages: &str) -> Option<PathBuf> {
-    messages.lines().find_map(|line| {
-        let message: serde_json::Value = serde_json::from_str(line).ok()?;
-        if !is_example_artifact(&message) {
-            return None;
+        Err(diesel::ConnectionError::BadConnection(message))
+            if message.contains("password authentication failed") =>
+        {
+            Ok(())
         }
-        message
-            .get("executable")
-            .and_then(serde_json::Value::as_str)
-            .map(std::path::PathBuf::from)
-    })
+        Err(other) => Err(Failure::Failed(eyre!(
+            "a wrong password failed for the wrong reason: {other}"
+        ))),
+    }
 }
 
-/// Returns whether `message` is the compiled `root_playbook_cluster` example.
-fn is_example_artifact(message: &serde_json::Value) -> bool {
-    let Some(target) = message.get("target") else {
-        return false;
+/// Drives the installed `psql` with the correct and a wrong password.
+///
+/// This exercises the client the playbook documents, not only the Diesel
+/// driver, and it runs in the root lane through the worker-backed cluster.
+fn psql_accepts_and_rejects(
+    sandbox: &TestSandbox,
+    metadata: &Metadata,
+) -> std::result::Result<(), Failure> {
+    let target = playbook_e2e_psql::Target {
+        host: &metadata.host,
+        port: &metadata.port,
+        user: &metadata.user,
     };
-    message.get("reason").and_then(serde_json::Value::as_str) == Some("compiler-artifact")
-        && target.get("name").and_then(serde_json::Value::as_str) == Some("root_playbook_cluster")
-        && target.get("kind").is_some_and(is_example_kind)
-}
-
-/// Returns whether a target `kind` list marks the artifact as an example.
-fn is_example_kind(kinds: &serde_json::Value) -> bool {
-    kinds
-        .as_array()
-        .is_some_and(|items| items.iter().any(|kind| kind == "example"))
+    playbook_e2e_psql::accepts_and_rejects(sandbox.install_dir(), &target, SECRET)
+        .map_err(|failure| Failure::Failed(eyre!("{failure}")))
 }
 
 /// Asserts the example exited successfully.
