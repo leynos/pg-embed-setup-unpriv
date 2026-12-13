@@ -15,7 +15,13 @@ use wait_timeout::ChildExt;
 
 use super::{
     WorkerRequest,
-    output::{append_error_context, combine_errors, render_failure},
+    output::{
+        append_error_context,
+        combine_errors,
+        render_failure,
+        timeout_failure,
+        transient_failure,
+    },
     privileges,
 };
 use crate::{
@@ -385,35 +391,4 @@ fn read_captured(mut file: NamedTempFile) -> std::io::Result<Vec<u8>> {
     let mut buffer = Vec::new();
     file.as_file_mut().read_to_end(&mut buffer)?;
     Ok(buffer)
-}
-
-/// Marks a worker failure as transient so the shared-cluster retry retries it.
-///
-/// The marker must remain a typed cause in the report chain, because
-/// `is_transient` tests for [`crate::error::WorkerTransientFailure`] by type;
-/// eyre stringifies any value passed to `wrap_err` as a message. The marker is
-/// therefore the report's root, with the worker's rendered failure as the
-/// surrounding context.
-fn transient_failure(err: &BootstrapError) -> BootstrapError {
-    let kind = err.kind();
-    let context = format!("{err:?}");
-    BootstrapError::new(
-        kind,
-        Report::new(crate::error::WorkerTransientFailure).wrap_err(context),
-    )
-}
-
-/// Marks a parent-enforced worker timeout with the typed [`LifecycleTimeout`]
-/// cause the shared-cluster retry recognises.
-///
-/// Unlike [`transient_failure`], this uses the same timeout marker the
-/// in-process lifecycle uses, so a timeout stays retryable even after a
-/// binary-cache hit, where a generic `WorkerTransientFailure` would not be.
-fn timeout_failure(context: &'static str, seconds: f64, err: &BootstrapError) -> BootstrapError {
-    let kind = err.kind();
-    let detail = format!("{err:?}");
-    BootstrapError::new(
-        kind,
-        Report::new(crate::error::LifecycleTimeout { context, seconds }).wrap_err(detail),
-    )
 }
