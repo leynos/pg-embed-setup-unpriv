@@ -1224,6 +1224,21 @@ inputs are read through `ortho_config::EnvSource`; the prepared `HOME`, XDG,
 payload. Tests inject a `MapEnv` instead of mutating the process, so the Loom
 models no longer include an environment lock.
 
+### Worker output capture
+
+`src/worker_process/process.rs` captures the worker's standard output and
+standard error in temporary files, not pipes. On Windows, `pg_ctl start`
+launches the postmaster through a resident `cmd.exe /C` wrapper created with
+`CreateRestrictedProcess` (`bInheritHandles = TRUE`, handles taken from
+`pg_ctl`'s own `STARTF_USESTDHANDLES`), so the wrapper keeps the worker's
+handles open for the server's lifetime. A pipe read would block until the
+server stopped, even after the worker had exited successfully. A file has no
+EOF wait: the parent reads a snapshot of what the worker wrote. The same
+capture also stops a worker that writes past a pipe buffer from blocking before
+it exits. On timeout, `terminate_child` kills the whole tree with
+`taskkill /T` under a deadline, so a hung helper cannot outlast the
+parent's own recovery.
+
 ## Windows shutdown hook
 
 Windows shared-cluster cleanup uses a platform-specific shutdown hook rather
