@@ -31,23 +31,42 @@ proptest! {
         prop_assert_eq!(example.script().text(), expected.as_str());
     }
 
-    /// A closing run shorter than the opening run, or of the other
-    /// character, leaves the fence unterminated.
+    /// A closing run shorter than the opening run leaves the fence
+    /// unterminated. Each bad closer is tested on its own, so a regression in
+    /// one case cannot be hidden by the other case's panic.
     #[test]
-    fn short_or_mismatched_closers_are_rejected(
+    fn short_closer_is_rejected(
         character in prop::sample::select(vec!['`', '~']),
         length in 3usize..=6,
         short_by in 1usize..=3,
     ) {
         let opener = character.to_string().repeat(length);
         let shorter = character.to_string().repeat(length - short_by);
+        let doc = format!(
+            "<!-- tested-example: generated -->\n{opener}bash\nbody\n{shorter}\n"
+        );
+        let rejected = std::panic::catch_unwind(|| parse_examples(&doc));
+        prop_assert!(rejected.is_err(), "a short closing run must not parse: {doc:?}");
+    }
+
+    /// A closing run of the other fence character leaves the fence
+    /// unterminated, tested independently of the short-closer case.
+    #[test]
+    fn mismatched_closer_is_rejected(
+        character in prop::sample::select(vec!['`', '~']),
+        length in 3usize..=6,
+    ) {
+        let opener = character.to_string().repeat(length);
         let other = if character == '`' { '~' } else { '`' };
         let mismatched = other.to_string().repeat(length);
         let doc = format!(
-            "<!-- tested-example: generated -->\n{opener}bash\nbody\n{shorter}\n{mismatched}\n"
+            "<!-- tested-example: generated -->\n{opener}bash\nbody\n{mismatched}\n"
         );
         let rejected = std::panic::catch_unwind(|| parse_examples(&doc));
-        prop_assert!(rejected.is_err(), "a bad closing run must not parse: {doc:?}");
+        prop_assert!(
+            rejected.is_err(),
+            "a mismatched closing run must not parse: {doc:?}"
+        );
     }
 
     /// Only lowercase ASCII letters, digits, and hyphens name an example.

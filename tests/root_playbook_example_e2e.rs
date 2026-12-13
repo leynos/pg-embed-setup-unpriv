@@ -78,6 +78,7 @@ fn scenario(sandbox: &TestSandbox) -> std::result::Result<(), Failure> {
     ensure_success(first_status, &first_stderr)?;
     ensure_no_secret(&first_transcript, &first_stderr)?;
     ensure_data_dir_exists(sandbox)?;
+    ensure_install_dir_exists(sandbox)?;
 
     let mut second = Run::start(sandbox)?;
     let _second_metadata = second.read_metadata()?;
@@ -96,7 +97,6 @@ fn scenario(sandbox: &TestSandbox) -> std::result::Result<(), Failure> {
         )));
     }
     ensure_data_dir_exists(sandbox)?;
-    ensure_install_dir_exists(sandbox)?;
     Ok(())
 }
 
@@ -203,11 +203,14 @@ impl Run {
         self.stderr
             .read_to_string(&mut stderr)
             .map_err(|err| Failure::Failed(eyre!("read the example error: {err}")))?;
-        if let Some(reason) = cluster_skip_message(&stderr, None) {
+        // The skip reason and failure report both reach the logs, so neither
+        // may carry the synthetic password an early exit could have printed.
+        let safe_stderr = redact_stderr(&stderr);
+        if let Some(reason) = cluster_skip_message(&safe_stderr, None) {
             return Err(Failure::Skipped(reason));
         }
         Err(Failure::Failed(eyre!(
-            "the example exited ({status:?}) before printing its details:\n{stderr}"
+            "the example exited ({status:?}) before printing its details:\n{safe_stderr}"
         )))
     }
 
