@@ -10,7 +10,6 @@ use std::sync::Arc;
 use ortho_config::{EnvSource as _, MapEnv};
 use pg_embedded_setup_unpriv::{
     BootstrapResult,
-    PgEnvCfg,
     TestBootstrapConfig,
     TestCluster,
     bootstrap_for_tests_with_config_and_env,
@@ -28,7 +27,10 @@ fn injected() -> Arc<MapEnv> { Arc::new(MapEnv::new().with_var("TZ", "UTC")) }
 /// bound, whilst leaving the fixture safe to execute.
 fn constructors_compile(config: TestBootstrapConfig) -> BootstrapResult<()> {
     let source = injected();
-    let _ = run_with_env(Arc::clone(&source))?;
+    // `run_with_env` returns unit, so its result is a bare statement. The rest
+    // return values a caller would use, so they bind to `_` like the sibling
+    // `explicit_settings_surface` fixture.
+    run_with_env(Arc::clone(&source))?;
     let _ = bootstrap_for_tests_with_env(Arc::clone(&source))?;
     let _ = bootstrap_for_tests_with_config_and_env(config.clone(), source.as_ref())?;
     let _ = TestCluster::new_with_env(Arc::clone(&source))?;
@@ -44,5 +46,4 @@ pub fn verify_surface() {
 
     let env = MapEnv::new().with_var("TZ", "UTC");
     assert_eq!(env.get("TZ").as_deref(), Some(std::ffi::OsStr::new("UTC")));
-    let _ = TestBootstrapConfig::new(PgEnvCfg::default());
 }
