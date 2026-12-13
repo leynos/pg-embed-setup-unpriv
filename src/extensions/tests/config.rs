@@ -1,15 +1,18 @@
 //! Tests for `PG_EXTENSIONS*` parsing and cache directory resolution.
 
-use std::ffi::OsString;
-
 use camino::Utf8PathBuf;
+use ortho_config::MapEnv;
 use rstest::rstest;
 
 use crate::{
     PgEnvCfg,
     error::BootstrapErrorKind,
-    extensions::{ExtensionName, ExtensionRequest, ManifestSource, resolve_extension_cache_dir},
-    test_support::scoped_env,
+    extensions::{
+        ExtensionName,
+        ExtensionRequest,
+        ManifestSource,
+        resolve_extension_cache_dir_with_env,
+    },
 };
 
 const DIGEST: &str = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
@@ -193,12 +196,63 @@ fn resolve_cache_dir_precedence(
     #[case] xdg: Option<&str>,
     #[case] expected: &str,
 ) {
-    let _guard = scoped_env([
-        (
-            OsString::from("PG_EXTENSIONS_CACHE_DIR"),
-            env.map(OsString::from),
-        ),
-        (OsString::from("XDG_CACHE_HOME"), xdg.map(OsString::from)),
-    ]);
-    assert_eq!(resolve_extension_cache_dir(), Utf8PathBuf::from(expected));
+    let mut source = MapEnv::new();
+    if let Some(value) = env {
+        source.insert("PG_EXTENSIONS_CACHE_DIR", value);
+    }
+    if let Some(value) = xdg {
+        source.insert("XDG_CACHE_HOME", value);
+    }
+    assert_eq!(
+        resolve_extension_cache_dir_with_env(&source),
+        Utf8PathBuf::from(expected)
+    );
+}
+
+/// The home fallback is consulted when the source names no home, so a
+/// process-backed source keeps the per-user cache under the account home.
+#[test]
+fn resolve_cache_dir_uses_the_source_home_fallback() {
+    let source = crate::env_source_double::SourceWithHomeFallback::new("/home/source");
+    assert_eq!(
+        resolve_extension_cache_dir_with_env(&source),
+        Utf8PathBuf::from("/home/source/.cache/pg-embedded/extensions")
+    );
+}
+
+/// The extension resolver follows the same `HOME`, then `USERPROFILE` order,
+/// ignoring a blank value.
+#[rstest]
+#[case::home(Some("/home/home"), Some("/home/profile"), "/home/home")]
+#[case::empty_home_uses_userprofile(Some(""), Some("/home/profile"), "/home/profile")]
+#[case::unset_home_uses_userprofile(None, Some("/home/profile"), "/home/profile")]
+fn resolve_extension_cache_dir_follows_home_order(
+    #[case] home: Option<&str>,
+    #[case] userprofile: Option<&str>,
+    #[case] expected_home: &str,
+) {
+    let mut env = MapEnv::new();
+    if let Some(value) = home {
+        env.insert("HOME", value);
+    }
+    if let Some(value) = userprofile {
+        env.insert("USERPROFILE", value);
+    }
+    assert_eq!(
+        resolve_extension_cache_dir_with_env(&env),
+        Utf8PathBuf::from(expected_home)
+            .join(".cache")
+            .join("pg-embedded/extensions"),
+    );
+}
+
+/// A closed injected source keeps the temporary directory, so it never reaches
+/// the host home.
+#[test]
+fn resolve_cache_dir_keeps_a_closed_source_isolated() {
+    let cache = resolve_extension_cache_dir_with_env(&MapEnv::new());
+    assert!(
+        cache.starts_with(std::env::temp_dir().to_string_lossy().as_ref()),
+        "a closed source must fall back to the temporary directory: {cache}"
+    );
 }

@@ -143,6 +143,15 @@ pub(crate) struct LifecycleTimeout {
     pub(crate) seconds: f64,
 }
 
+/// A worker failure the child classified as transient.
+///
+/// Worker failures otherwise reach the parent as text, so this typed marker is
+/// what lets the shared-cluster retry recognise an I/O or repository failure
+/// that crossed the subprocess boundary.
+#[derive(Debug, Error)]
+#[error("the worker reported a transient failure")]
+pub(crate) struct WorkerTransientFailure;
+
 /// A lifecycle failure that ran binaries copied from the shared binary cache.
 ///
 /// The cache holds an extracted installation tree, so a retry would copy the

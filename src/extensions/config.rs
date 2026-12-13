@@ -5,10 +5,11 @@
 //! separate configuration type, because a wrapper around one field earns
 //! nothing until a second field exists.
 
-use std::path::PathBuf;
+use std::{ffi::OsString, path::PathBuf};
 
 use camino::Utf8PathBuf;
 use color_eyre::eyre::eyre;
+use ortho_config::{EnvSource, ProcessEnv};
 
 use super::{ExtensionName, ExtensionRequest, ManifestSource, Sha256Hex, extension_error};
 use crate::{
@@ -37,26 +38,64 @@ const CACHE_SUBDIR: &str = "pg-embedded/extensions";
 /// ```
 #[must_use]
 pub fn resolve_extension_cache_dir() -> Utf8PathBuf {
-    non_empty_env("PG_EXTENSIONS_CACHE_DIR")
+    resolve_extension_cache_dir_with(&ProcessEnv, dirs::home_dir)
+}
+
+/// Resolves the extension cache directory from an injected environment.
+///
+/// Behaves like [`resolve_extension_cache_dir`] but reads
+/// `PG_EXTENSIONS_CACHE_DIR`, `XDG_CACHE_HOME`, `HOME` and `USERPROFILE` from
+/// `env`. A source that names no home is asked for its fallback:
+/// [`ProcessEnv`](ortho_config::ProcessEnv) answers with the account home,
+/// while an injected source such as [`MapEnv`](ortho_config::MapEnv) keeps its
+/// default `None`, so a test stays closed to the host. The platform temporary
+/// directory remains the last resort.
+///
+/// # Examples
+///
+/// ```
+/// use ortho_config::MapEnv;
+/// use pg_embedded_setup_unpriv::extensions::resolve_extension_cache_dir_with_env;
+///
+/// let env = MapEnv::new().with_var("XDG_CACHE_HOME", "/tmp/cache-home");
+/// let cache = resolve_extension_cache_dir_with_env(&env);
+/// assert_eq!(cache.as_str(), "/tmp/cache-home/pg-embedded/extensions");
+/// ```
+#[must_use]
+pub fn resolve_extension_cache_dir_with_env(env: &dyn EnvSource) -> Utf8PathBuf {
+    resolve_extension_cache_dir_with(env, || {
+        non_empty_env(env, "HOME")
+            .or_else(|| non_empty_env(env, "USERPROFILE"))
+            .map(PathBuf::from)
+            .or_else(|| env.home_fallback())
+    })
+}
+
+fn resolve_extension_cache_dir_with(
+    env: &dyn EnvSource,
+    home: impl FnOnce() -> Option<PathBuf>,
+) -> Utf8PathBuf {
+    non_empty_env(env, "PG_EXTENSIONS_CACHE_DIR")
         .map(Utf8PathBuf::from)
         .or_else(|| {
-            non_empty_env("XDG_CACHE_HOME").map(|home| Utf8PathBuf::from(home).join(CACHE_SUBDIR))
+            non_empty_env(env, "XDG_CACHE_HOME")
+                .map(|xdg_home| Utf8PathBuf::from(xdg_home).join(CACHE_SUBDIR))
         })
-        .or_else(home_cache_dir)
+        .or_else(|| home_cache_dir(home()))
         .unwrap_or_else(temp_cache_dir)
 }
 
 /// Reads an environment variable, treating blank values as unset.
-fn non_empty_env(key: &str) -> Option<String> {
-    std::env::var(key)
-        .ok()
-        .map(|raw| raw.trim().to_owned())
-        .filter(|value| !value.is_empty())
+fn non_empty_env(env: &dyn EnvSource, key: &str) -> Option<String> {
+    let raw: OsString = env.get(key)?;
+    let text = raw.into_string().ok()?;
+    let trimmed = text.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_owned())
 }
 
 /// `~/.cache/pg-embedded/extensions` when the home directory is known.
-fn home_cache_dir() -> Option<Utf8PathBuf> {
-    let home = Utf8PathBuf::from_path_buf(dirs::home_dir()?).ok()?;
+fn home_cache_dir(home_dir: Option<PathBuf>) -> Option<Utf8PathBuf> {
+    let home = Utf8PathBuf::from_path_buf(home_dir?).ok()?;
     Some(home.join(".cache").join(CACHE_SUBDIR))
 }
 
@@ -96,6 +135,41 @@ impl ExtensionRequest {
     /// # Ok::<(), pg_embedded_setup_unpriv::BootstrapError>(())
     /// ```
     pub fn from_config(cfg: &PgEnvCfg) -> BootstrapResult<Option<Self>> {
+        Self::from_config_with_env(cfg, &ProcessEnv)
+    }
+
+    /// Builds a request from `cfg`, resolving cache fallbacks through `env`.
+    ///
+    /// An explicit `extensions_cache_dir` always wins; otherwise the cache is
+    /// resolved from `env` rather than the process environment.
+    ///
+    /// # Errors
+    ///
+    /// As for [`from_config`](Self::from_config).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use ortho_config::MapEnv;
+    /// use pg_embedded_setup_unpriv::{PgEnvCfg, extensions::ExtensionRequest};
+    ///
+    /// let cfg = PgEnvCfg {
+    ///     extensions: Some("vector".into()),
+    ///     extensions_manifest: Some("/srv/extensions/manifest.json".into()),
+    ///     ..PgEnvCfg::default()
+    /// };
+    /// let env = MapEnv::new().with_var("XDG_CACHE_HOME", "/tmp/cache-home");
+    /// let request = ExtensionRequest::from_config_with_env(&cfg, &env)?.expect("names were declared");
+    /// assert_eq!(
+    ///     request.cache_dir.as_str(),
+    ///     "/tmp/cache-home/pg-embedded/extensions"
+    /// );
+    /// # Ok::<(), pg_embedded_setup_unpriv::BootstrapError>(())
+    /// ```
+    pub fn from_config_with_env(
+        cfg: &PgEnvCfg,
+        env: &dyn EnvSource,
+    ) -> BootstrapResult<Option<Self>> {
         let names = parse_names(cfg.extensions.as_deref().unwrap_or_default())?;
         if names.is_empty() {
             return Ok(None);
@@ -107,7 +181,7 @@ impl ExtensionRequest {
         let cache_dir = cfg
             .extensions_cache_dir
             .clone()
-            .unwrap_or_else(resolve_extension_cache_dir);
+            .unwrap_or_else(|| resolve_extension_cache_dir_with_env(env));
         Ok(Some(Self {
             names,
             manifest,

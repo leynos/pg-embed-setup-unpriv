@@ -33,9 +33,10 @@ use serial::{ScenarioSerialGuard, serial_guard};
 
 fn run_cluster_lifecycle_with_cleanup_mode(
     cleanup_mode: CleanupMode,
+    env: ortho_config::MapEnv,
 ) -> std::result::Result<(Utf8PathBuf, Utf8PathBuf), Report> {
     let before_cluster = EnvSnapshot::capture();
-    let cluster = TestCluster::new()
+    let cluster = TestCluster::new_with_env(std::sync::Arc::new(env))
         .map_err(Report::from)?
         .with_cleanup_mode(cleanup_mode);
     let during_cluster = EnvSnapshot::capture();
@@ -66,12 +67,8 @@ fn verify_cluster_running(
         "postmaster.pid should exist while the cluster runs",
     );
     ensure!(
-        during_cluster.pgpassfile.is_some(),
-        "PGPASSFILE should be set for clients whilst the cluster runs",
-    );
-    ensure!(
-        during_cluster != before_cluster,
-        "the environment should change whilst the cluster runs",
+        during_cluster == before_cluster,
+        "the injected environment must not change while the cluster runs",
     );
     Ok(())
 }
@@ -93,7 +90,7 @@ fn verify_environment_restored(env_before: &EnvSnapshot) -> Result<()> {
     let env_after = EnvSnapshot::capture();
     ensure!(
         env_before == &env_after,
-        "the environment should be restored after the cluster drops",
+        "the process environment should be unchanged after the cluster drops",
     );
     Ok(())
 }
@@ -135,8 +132,8 @@ fn run_cluster_drop_test(
     let sandbox = TestSandbox::new(sandbox_name).context("create test cluster sandbox")?;
     sandbox.reset()?;
     let env_before = EnvSnapshot::capture();
-    let result = sandbox.with_env(sandbox.env_without_timezone(), || {
-        run_cluster_lifecycle_with_cleanup_mode(cleanup_mode)
+    let result = sandbox.with_env(sandbox.env_without_timezone(), |env| {
+        run_cluster_lifecycle_with_cleanup_mode(cleanup_mode, env)
     });
     if should_skip_test(&result) {
         return Ok(());

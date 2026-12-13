@@ -9,6 +9,7 @@ use std::net::TcpListener;
 use camino::{Utf8Path, Utf8PathBuf};
 use color_eyre::eyre::{Context, eyre};
 use nix::unistd::User;
+use ortho_config::EnvSource;
 use postgresql_embedded::Settings;
 
 use super::{
@@ -23,7 +24,7 @@ use super::{
 use crate::{
     PgEnvCfg,
     bootstrap::{
-        env::{TestBootstrapEnvironment, XdgDirs, prepare_timezone_env},
+        env::{TestBootstrapEnvironment, XdgDirs, prepare_timezone_env_with},
         env_types::TimezoneEnv,
     },
     error::{BootstrapError, BootstrapResult},
@@ -34,6 +35,7 @@ pub(super) fn bootstrap_with_root(
     mut settings: Settings,
     cfg: &PgEnvCfg,
     layout: super::DataLayout,
+    env: &dyn EnvSource,
 ) -> BootstrapResult<PreparedBootstrap> {
     // Worker subprocesses drop after each operation; keep the data dir so start can
     // proceed after setup.
@@ -43,7 +45,7 @@ pub(super) fn bootstrap_with_root(
     let nobody_user = resolve_nobody_user()?;
     let (paths, has_slot) = claim_root_paths(&mut settings, cfg, layout, &nobody_user)?;
     prepare_root_directories(&paths, &nobody_user)?;
-    let (timezone, xdg) = prepare_root_environment(&paths, &nobody_user)?;
+    let (timezone, xdg) = prepare_root_environment(&paths, &nobody_user, env)?;
     hand_files_to_user(&paths, &nobody_user, has_slot)?;
 
     let environment = TestBootstrapEnvironment::from_components(xdg, paths.password_file, timezone);
@@ -95,8 +97,9 @@ fn prepare_root_directories(paths: &SettingsPaths, user: &User) -> BootstrapResu
 fn prepare_root_environment(
     paths: &SettingsPaths,
     user: &User,
+    env: &dyn EnvSource,
 ) -> BootstrapResult<(TimezoneEnv, XdgDirs)> {
-    let timezone = prepare_timezone_env()?;
+    let timezone = prepare_timezone_env_with(env)?;
     let xdg = prepare_xdg_dirs(&paths.install_dir)?;
     ensure_xdg_dirs_owned_by_user(&xdg, user)?;
     Ok((timezone, xdg))
@@ -266,8 +269,13 @@ mod tests {
             ..PgEnvCfg::default()
         };
         let settings = cfg.to_settings().expect("settings");
-        let prepared = bootstrap_with_root(settings, &cfg, super::super::DataLayout::PerCluster)
-            .expect("root bootstrap");
+        let prepared = bootstrap_with_root(
+            settings,
+            &cfg,
+            super::super::DataLayout::PerCluster,
+            &ortho_config::ProcessEnv,
+        )
+        .expect("root bootstrap");
         assert_eq!(prepared.settings.password, "stored-secret");
     }
 

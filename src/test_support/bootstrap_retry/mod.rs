@@ -18,8 +18,10 @@
 //! report, so a retry never turns a real failure into a pass.
 //!
 //! Scope: this module serves the shared-cluster singletons in
-//! `shared_singleton.rs` alone. Root-privileged bootstraps report worker
-//! failures as text, so they carry no typed cause and are never retried.
+//! `shared_singleton.rs` alone. A worker classifies its own setup failure and
+//! reports a transient one through a dedicated exit status, which the parent
+//! restores as a typed [`WorkerTransientFailure`](crate::error::WorkerTransientFailure)
+//! cause so the retry sees it across the subprocess boundary.
 
 use std::time::Duration;
 
@@ -118,9 +120,10 @@ pub(crate) fn is_transient(err: &BootstrapError) -> bool {
 fn is_transient_cause(cause: &(dyn std::error::Error + 'static), from_cache: bool) -> bool {
     cause.is::<LifecycleTimeout>()
         || !from_cache
-            && cause
-                .downcast_ref::<EmbeddedError>()
-                .is_some_and(is_transient_embedded)
+            && (cause.is::<crate::error::WorkerTransientFailure>()
+                || cause
+                    .downcast_ref::<EmbeddedError>()
+                    .is_some_and(is_transient_embedded))
 }
 
 /// Returns whether a `postgresql_embedded` error comes from I/O or the

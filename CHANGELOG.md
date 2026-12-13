@@ -7,6 +7,23 @@ All notable changes to this crate are recorded here. The format follows
 
 ### Breaking changes
 
+- Every cluster lifecycle now runs in `pg_worker`, including unprivileged
+  execution and Windows. Bootstrap preparation can still succeed without a
+  worker so settings can be inspected, but starting, stopping or cleaning up a
+  cluster reports `BootstrapErrorKind::WorkerBinaryMissing` when no worker is
+  available. Install `pg_worker` on `PATH`, set `PG_EMBEDDED_WORKER`, or pass
+  `TestBootstrapConfig::with_worker_binary`.
+- The library no longer changes the caller's process environment. The prepared
+  `HOME`, XDG, `PGPASSFILE`, `TZ` and `TZDIR` values travel to the worker in
+  the request payload. `ScopedEnv`, `test_support::scoped_env` and
+  `TestCluster::with_worker_guard` are removed.
+- Environment-aware entry points are added: `run_with_env`,
+  `bootstrap_for_tests_with_env`, `bootstrap_for_tests_with_config_and_env`, the
+  `TestCluster` `*_with_env` and `*_with_config_and_env` constructors, and
+  their async counterparts. They accept an `ortho_config::EnvSource` instead of
+  reading the process environment.
+- `TestBootstrapSettings` gains `orphan_watcher_enabled`, and its
+  `binary_cache_dir` is now always the directory materialized during bootstrap.
 - A non-empty `PG_CONFIG_PATH` now names a required configuration file. A
   missing, unreadable, or malformed selection fails the load even when a valid
   `.pg.toml` is available. An unset or empty `PG_CONFIG_PATH` still selects
@@ -35,6 +52,32 @@ actions these changes require.
 - The crate requires `ortho_config` 0.12.0 (it was 0.11.0), so a project that
   pins `ortho_config` itself must move to 0.12 to share one copy. The `json5`,
   `yaml`, and `toml` features remain enabled.
+
+### Release process
+
+- The `Release` workflow now publishes the crate to crates.io through Trusted
+  Publishing, in place of a manual `cargo publish` with a stored token. A tag
+  push packages a release candidate, publishes it with lading under a
+  short-lived credential that one job holds, and compares what crates.io serves
+  with the candidate before the GitHub release becomes public. The release also
+  carries the crate archive and its `.sha256` sidecar beside the
+  `cargo binstall` archives. See [Releasing the crate](docs/releasing.md) and
+  [ADR 007](docs/adrs/adr-0007-publish-through-trusted-publishing.md).
+- The `Release` workflow no longer accepts a manual dispatch. A tag push is its
+  only trigger, and an interrupted release is completed by re-running the
+  failed jobs of the same run.
+- Every pull request now runs a `Release dry run` workflow, which packages the
+  crate as a release would without holding any credential.
+- `make all` gains `test-release-scripts`, which tests the release scripts on
+  Python 3.14 through `uv`. `make package-crates` and `make publish-check`
+  package the crate and rehearse its publication locally.
+
+### Testing
+
+- The `ui` public-surface fixtures now compile as modules of the `ui`
+  integration test instead of through nested `trybuild` builds. The test no
+  longer measures shared compiler-queue latency, and the 900 s nextest override
+  and the Make warm-up step are removed (#383).
 
 ## 0.8.0
 
@@ -111,8 +154,8 @@ This release raises the minimum supported Rust version to 1.94.
   queues it before the `slow-timeout` clock starts (#247). The tier is 2.25
   times the 132.893 s measured for `test_cluster_fixture`'s
   `fixture_exposes_connection_metadata` run alone; before it, one full
-  `make test` timed out sixty cluster tests at 180.00 s. The twenty binaries in
-  the tier include the parent tests whose children bootstrap real clusters
+  `make test` timed out sixty cluster tests at 180.00 s. The binaries in the
+  tier include the parent tests whose children bootstrap real clusters
   (`durability_defaults`, `fresh_cluster_per_process` and
   `per_cluster_directories`); their isolated roots keep them out of the
   `serial` group, because timeout-tier membership and lock-group membership are

@@ -36,7 +36,8 @@ jobs:
     # repository). The author is tested, not the actor, which changes when
     # someone else pushes to the branch.
     runs-on: >-
-      ${{ (github.event.pull_request.head.repo.fork
+      ${{ (vars.UBICLOUD_RUNNERS == 'off'
+      || github.event.pull_request.head.repo.fork
       || github.event.pull_request.user.login == 'dependabot[bot]')
       && 'ubuntu-24.04' || 'ubicloud-standard-2-ubuntu-2404' }}
     # Kept in step with ci.yml's coverage lane: above the 1,800 s cargo
@@ -60,11 +61,12 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Rust
-        uses: leynos/shared-actions/.github/actions/setup-rust@46fdc6895e463f3b4eb6f015cdb983ba4b4e705f
+        uses: leynos/shared-actions/.github/actions/setup-rust@a84a9e93fef3e4698bc736833c0900e52a9fc3a1
         with:
           install-mold: 'true'
       - name: Fetch dependencies
-        # Tests start their own cargo offline; fetch once so none resolves cold.
+        # Fetch once so the build below does not resolve dependencies while
+        # holding the package-cache lock.
         run: cargo fetch --locked
       - name: Generate coverage
         env:

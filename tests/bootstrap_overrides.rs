@@ -7,7 +7,11 @@ use std::ffi::OsString;
 
 use camino::Utf8PathBuf;
 use color_eyre::eyre::{Result, ensure, eyre};
-use pg_embedded_setup_unpriv::{BootstrapResult, TestBootstrapSettings, bootstrap_for_tests};
+use pg_embedded_setup_unpriv::{
+    BootstrapResult,
+    TestBootstrapSettings,
+    bootstrap_for_tests_with_env,
+};
 use rstest::rstest;
 
 #[path = "support/env.rs"]
@@ -28,8 +32,8 @@ fn scratch_root() -> Result<(tempfile::TempDir, Utf8PathBuf)> {
 /// value in the caller's environment cannot decide the outcome: the two leaf
 /// overrides, so the root decides the directories, and `PG_MAX_CONNECTIONS`,
 /// so the connection cap is whatever the scenario asks for. `extra` is applied
-/// afterwards and `ScopedEnv` applies in order, so an explicit value still
-/// wins over the clear.
+/// afterwards and injected overrides apply in order, so an explicit value
+/// still wins over the clear.
 fn bootstrap_under(
     root: &Utf8PathBuf,
     extra: &[(&str, Option<&str>)],
@@ -41,7 +45,7 @@ fn bootstrap_under(
     for (key, value) in extra {
         vars.push((OsString::from(key), value.map(OsString::from)));
     }
-    env::with_scoped_env(vars, bootstrap_for_tests)
+    bootstrap_for_tests_with_env(std::sync::Arc::new(env::injected_env(vars)))
 }
 
 /// `PG_EMBED_ROOT` alone places both leaves beneath the root; the data leaf is

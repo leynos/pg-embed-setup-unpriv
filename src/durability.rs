@@ -13,15 +13,14 @@
 //! `initdb` step reads to know the cluster is disposable, so the setting is the
 //! one source of truth and travels to the worker in the settings snapshot.
 
+#[cfg(all(test, unix))]
+use std::sync::Arc;
 use std::{
     ffi::OsString,
     io::{self, Read},
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
 
@@ -178,8 +177,10 @@ fn run_to_completion(
 
 /// Ends a running `initdb` when dropped, so cancelling the future that awaits
 /// it leaves no process behind.
+#[cfg(all(test, unix))]
 struct CancelOnDrop(Arc<AtomicBool>);
 
+#[cfg(all(test, unix))]
 impl Drop for CancelOnDrop {
     fn drop(&mut self) { self.0.store(true, Ordering::Release); }
 }
@@ -195,6 +196,10 @@ impl Drop for CancelOnDrop {
 /// # Errors
 ///
 /// Returns `initdb`'s failure as an I/O error, or `setup`'s own error.
+///
+/// Only Unix exercises this path: the drop-cancellation test that drives it is
+/// Unix-only, so a Windows build would otherwise carry an unused item.
+#[cfg(all(test, unix))]
 pub(crate) async fn setup_disposable(
     embedded: &mut postgresql_embedded::PostgreSQL,
 ) -> Result<(), postgresql_embedded::Error> {

@@ -89,7 +89,13 @@ pub(super) fn determine_execution_mode(
                 Ok(ExecutionMode::Subprocess)
             }
         }
-        ExecutionPrivileges::Unprivileged => Ok(ExecutionMode::InProcess),
+        // Preparation can succeed without a worker, so a caller may inspect
+        // the resolved settings. A lifecycle launch then reports the typed
+        // missing-worker diagnostic rather than falling back to a process-wide
+        // environment writer.
+        ExecutionPrivileges::Unprivileged => {
+            Ok(worker_binary.map_or(ExecutionMode::InProcess, |_| ExecutionMode::Subprocess))
+        }
     }
 }
 
@@ -138,7 +144,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn determine_execution_mode_ignores_worker_when_unprivileged() {
+    fn determine_execution_mode_uses_worker_when_unprivileged() {
         let worker = Utf8PathBuf::from("/tmp/pg_worker");
         let mode = determine_execution_mode(
             ExecutionPrivileges::Unprivileged,
@@ -146,7 +152,7 @@ mod tests {
             AMBIENT_WORKER_HINT,
         )
         .expect("unprivileged execution should succeed with worker configured");
-        assert_eq!(mode, ExecutionMode::InProcess);
+        assert_eq!(mode, ExecutionMode::Subprocess);
     }
 
     #[cfg(not(all(unix, privileged_unix_platform)))]

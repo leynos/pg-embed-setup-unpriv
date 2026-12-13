@@ -6,7 +6,10 @@ use rstest::{fixture, rstest};
 use serial_test::serial;
 use tempfile::TempDir;
 
-use super::*;
+use super::{
+    coordinator::{RegistrationState, RegistrationSync},
+    *,
+};
 
 /// Creates a fresh temporary directory for PID file tests.
 #[fixture]
@@ -106,12 +109,7 @@ fn register_shutdown_hook_rolls_back_after_preflight_failure() -> Result<()> {
 
     ensure!(failed.is_err(), "preflight failure should be reported");
     ensure!(
-        matches!(
-            *SHUTDOWN_STATE
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
-            ShutdownRegistrationState::Empty
-        ),
+        matches!(&SHUTDOWN_SLOT.lock().registration, RegistrationState::Empty),
         "failed registration should roll back singleton state"
     );
 
@@ -157,10 +155,8 @@ fn concurrent_register_shutdown_hook_calls_share_singleton() -> Result<()> {
 
     ensure!(
         matches!(
-            *SHUTDOWN_STATE
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
-            ShutdownRegistrationState::Registered(_)
+            &SHUTDOWN_SLOT.lock().registration,
+            RegistrationState::Registered(_)
         ),
         "concurrent registration should leave one registered state"
     );

@@ -29,6 +29,7 @@ use std::{
 
 use color_eyre::eyre::{Report, Result, ensure, eyre};
 use diesel::{QueryableByName, RunQueryDsl, sql_query, sql_types::Text};
+use ortho_config::MapEnv;
 use pg_embedded_setup_unpriv::{BootstrapError, ClusterHandle, TestCluster};
 use rstest::rstest;
 use tracing::warn;
@@ -107,8 +108,9 @@ fn a_started_cluster_resolves_nameable_time_zones(serial_guard: ScenarioSerialGu
 }
 
 /// Starts one cluster, runs every zone case, and reports the first failure.
-fn verify_zones_against_live_cluster() -> std::result::Result<(), Failure> {
-    let (handle, guard) = TestCluster::new_split().map_err(|err| skip_or_fail(&err))?;
+fn verify_zones_against_live_cluster(env: MapEnv) -> std::result::Result<(), Failure> {
+    let (handle, guard) = TestCluster::new_split_with_env(std::sync::Arc::new(env))
+        .map_err(|err| skip_or_fail(&err))?;
     let outcome = verify_every_zone(&handle);
     // Diagnostics need the server and its files, so they are gathered before
     // the guard stops the cluster.

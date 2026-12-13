@@ -3,13 +3,15 @@
 //! Hosts the `async-api` feature surface: asynchronous startup on the
 //! caller's Tokio runtime and explicit asynchronous shutdown.
 
+use std::sync::Arc;
+
+use ortho_config::{EnvSource, ScanEnvSource};
 use tracing::info_span;
 
 use super::{
     TestCluster,
     guard::ClusterGuard,
     handle::ClusterHandle,
-    runtime_mode::ClusterRuntime,
     shutdown,
     startup::{cache_config_from_bootstrap, start_postgres_async},
 };
@@ -18,16 +20,11 @@ use crate::{
     TestBootstrapSettings,
     bootstrap_for_tests,
     bootstrap_for_tests_with,
-    env::ScopedEnv,
+    bootstrap_for_tests_with_config_and_env,
+    bootstrap_for_tests_with_env,
     error::BootstrapResult,
     observability::LOG_TARGET,
 };
-
-enum StopAsyncPath {
-    WorkerManaged,
-    InProcess(Box<postgresql_embedded::PostgreSQL>),
-    Noop,
-}
 
 impl TestCluster {
     /// Boots a `PostgreSQL` instance asynchronously for use in `#[tokio::test]` contexts.
@@ -93,6 +90,71 @@ impl TestCluster {
         Ok(Self { handle, guard })
     }
 
+    /// Boots a `PostgreSQL` instance asynchronously using an injected
+    /// environment.
+    ///
+    /// # Errors
+    /// Returns an error if the injected configuration is invalid or if starting
+    /// the embedded cluster fails.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use std::sync::Arc;
+    ///
+    /// use ortho_config::MapEnv;
+    /// use pg_embedded_setup_unpriv::TestCluster;
+    ///
+    /// #[tokio::test]
+    /// async fn test_with_injected_env() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+    ///     let env = MapEnv::new()
+    ///         .with_var("PG_PORT", "5544")
+    ///         .with_var("PG_EMBEDDED_WORKER", "/usr/local/bin/pg_worker");
+    ///     let cluster = TestCluster::start_async_with_env(Arc::new(env)).await?;
+    ///     cluster.stop_async().await?;
+    ///     Ok(())
+    /// }
+    /// ```
+    pub async fn start_async_with_env<E>(env: Arc<E>) -> BootstrapResult<Self>
+    where
+        E: EnvSource + ScanEnvSource + 'static,
+    {
+        let (handle, guard) = Self::start_async_split_with_env(env).await?;
+        Ok(Self { handle, guard })
+    }
+
+    /// Boots a `PostgreSQL` instance asynchronously from resolved configuration
+    /// and an injected environment.
+    ///
+    /// # Errors
+    /// Returns an error if the configuration is invalid or if starting the
+    /// embedded cluster fails.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use ortho_config::MapEnv;
+    /// use pg_embedded_setup_unpriv::{PgEnvCfg, TestBootstrapConfig, TestCluster};
+    ///
+    /// #[tokio::test]
+    /// async fn test_with_config_and_env() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+    ///     let config = TestBootstrapConfig::new(PgEnvCfg::default());
+    ///     let env = MapEnv::new()
+    ///         .with_var("TZ", "UTC")
+    ///         .with_var("PG_EMBEDDED_WORKER", "/usr/local/bin/pg_worker");
+    ///     let cluster = TestCluster::start_async_with_config_and_env(config, &env).await?;
+    ///     cluster.stop_async().await?;
+    ///     Ok(())
+    /// }
+    /// ```
+    pub async fn start_async_with_config_and_env(
+        config: impl Into<TestBootstrapConfig>,
+        env: &dyn EnvSource,
+    ) -> BootstrapResult<Self> {
+        let (handle, guard) = Self::start_async_split_with_config_and_env(config, env).await?;
+        Ok(Self { handle, guard })
+    }
+
     /// Boots a `PostgreSQL` instance asynchronously and returns a separate handle and guard.
     ///
     /// This is the async equivalent of [`new_split()`](Self::new_split).
@@ -101,7 +163,7 @@ impl TestCluster {
     ///
     /// A tuple of:
     /// - [`ClusterHandle`]: `Send + Sync` handle for accessing the cluster
-    /// - [`ClusterGuard`]: `!Send` guard managing shutdown and environment
+    /// - [`ClusterGuard`]: `!Send` guard managing shutdown
     ///
     /// # Errors
     ///
@@ -127,10 +189,81 @@ impl TestCluster {
         Self::start_async_split_from_bootstrap(bootstrap_for_tests_with(config)?).await
     }
 
+    /// Boots a `PostgreSQL` instance asynchronously using an injected
+    /// environment and returns a separate handle and guard.
+    ///
+    /// # Errors
+    /// Returns an error if the injected configuration is invalid or if starting
+    /// the embedded cluster fails.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use std::sync::Arc;
+    ///
+    /// use ortho_config::MapEnv;
+    /// use pg_embedded_setup_unpriv::TestCluster;
+    ///
+    /// #[tokio::test]
+    /// async fn test_with_injected_env() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+    ///     let env = MapEnv::new()
+    ///         .with_var("PG_PORT", "5544")
+    ///         .with_var("PG_EMBEDDED_WORKER", "/usr/local/bin/pg_worker");
+    ///     let (handle, guard) = TestCluster::start_async_split_with_env(Arc::new(env)).await?;
+    ///     assert_eq!(handle.settings().port, 5544);
+    ///     drop(guard);
+    ///     Ok(())
+    /// }
+    /// ```
+    pub async fn start_async_split_with_env<E>(
+        env: Arc<E>,
+    ) -> BootstrapResult<(ClusterHandle, ClusterGuard)>
+    where
+        E: EnvSource + ScanEnvSource + 'static,
+    {
+        Self::start_async_split_from_bootstrap(bootstrap_for_tests_with_env(env)?).await
+    }
+
+    /// Boots a `PostgreSQL` instance asynchronously from resolved configuration
+    /// and an injected environment, returning a separate handle and guard.
+    ///
+    /// # Errors
+    /// Returns an error if the configuration is invalid or if starting the
+    /// embedded cluster fails.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use ortho_config::MapEnv;
+    /// use pg_embedded_setup_unpriv::{PgEnvCfg, TestBootstrapConfig, TestCluster};
+    ///
+    /// #[tokio::test]
+    /// async fn test_with_config_and_env() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+    ///     let config = TestBootstrapConfig::new(PgEnvCfg::default());
+    ///     let env = MapEnv::new()
+    ///         .with_var("TZ", "UTC")
+    ///         .with_var("PG_EMBEDDED_WORKER", "/usr/local/bin/pg_worker");
+    ///     let (handle, guard) =
+    ///         TestCluster::start_async_split_with_config_and_env(config, &env).await?;
+    ///     assert!(handle.database_exists("postgres")?);
+    ///     drop(guard);
+    ///     Ok(())
+    /// }
+    /// ```
+    pub async fn start_async_split_with_config_and_env(
+        config: impl Into<TestBootstrapConfig>,
+        env: &dyn EnvSource,
+    ) -> BootstrapResult<(ClusterHandle, ClusterGuard)> {
+        Self::start_async_split_from_bootstrap(bootstrap_for_tests_with_config_and_env(
+            config, env,
+        )?)
+        .await
+    }
+
     /// Starts a cluster from already-resolved bootstrap settings.
     ///
     /// Keeping the post-bootstrap body in one place ensures the ambient and
-    /// explicit constructors share cache resolution, environment application,
+    /// explicit constructors share cache resolution, worker environment handoff,
     /// startup error handling and guard ownership.
     async fn start_async_split_from_bootstrap(
         initial_bootstrap: TestBootstrapSettings,
@@ -140,11 +273,8 @@ impl TestCluster {
         let span = info_span!(target: LOG_TARGET, "test_cluster", async_mode = true);
 
         // Sync bootstrap preparation (no await needed).
-        // Resolve cache directory BEFORE applying test environment.
-        // Otherwise, the test sandbox's XDG_CACHE_HOME would be used.
         let cache_config = cache_config_from_bootstrap(&initial_bootstrap);
         let env_vars = initial_bootstrap.environment.to_env();
-        let env_guard = ScopedEnv::apply(&env_vars);
 
         // Async postgres startup, instrumented with the span.
         // Box::pin to avoid large future on the stack.
@@ -157,28 +287,9 @@ impl TestCluster {
         .await?;
 
         let handle = ClusterHandle::new(outcome.bootstrap.clone());
-        let guard = ClusterGuard {
-            runtime: ClusterRuntime::Async,
-            postgres: outcome.postgres,
-            bootstrap: outcome.bootstrap,
-            is_managed_via_worker: outcome.is_managed_via_worker,
-            env_vars,
-            worker_guard: None,
-            _env_guard: env_guard,
-            _cluster_span: span,
-        };
+        let guard = ClusterGuard::new_async(outcome.bootstrap, env_vars, span);
 
         Ok((handle, guard))
-    }
-
-    fn stop_async_path(&mut self) -> StopAsyncPath {
-        if self.guard.is_managed_via_worker {
-            StopAsyncPath::WorkerManaged
-        } else if let Some(postgres) = self.guard.postgres.take() {
-            StopAsyncPath::InProcess(Box::new(postgres))
-        } else {
-            StopAsyncPath::Noop
-        }
     }
 
     /// Explicitly shuts down an async cluster.
@@ -210,31 +321,15 @@ impl TestCluster {
     /// ```
     pub async fn stop_async(mut self) -> BootstrapResult<()> {
         let context = shutdown::stop_context(self.handle.settings());
-        shutdown::log_async_stop(&context, self.guard.is_managed_via_worker);
+        shutdown::log_async_stop(&context, true);
 
-        match self.stop_async_path() {
-            StopAsyncPath::WorkerManaged => {
-                shutdown::stop_worker_managed_async(
-                    &self.guard.bootstrap,
-                    &self.guard.env_vars,
-                    &context,
-                )
-                .await
-            }
-            StopAsyncPath::InProcess(postgres) => {
-                let cleanup = shutdown::InProcessCleanup {
-                    cleanup_mode: self.guard.bootstrap.cleanup_mode,
-                    settings: &self.guard.bootstrap.settings,
-                    context: &context,
-                };
-                shutdown::stop_in_process_async(
-                    *postgres,
-                    self.guard.bootstrap.shutdown_timeout,
-                    cleanup,
-                )
-                .await
-            }
-            StopAsyncPath::Noop => Ok(()),
-        }
+        let result = shutdown::stop_worker_managed_async(
+            &self.guard.bootstrap,
+            &self.guard.env_vars,
+            &context,
+        )
+        .await;
+        self.guard.stopped = true;
+        result
     }
 }

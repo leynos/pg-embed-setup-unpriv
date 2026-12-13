@@ -1,7 +1,9 @@
 .PHONY: help all clean fetch test test-doc test-loom test-scripts \
 	test-serial-group msrv build release \
 	release-archive lint lint-clippy lint-whitaker fmt \
-	check-fmt markdownlint nixie spelling typecheck test-workflow-contracts
+	check-fmt markdownlint nixie spelling typecheck test-workflow-contracts \
+	package-crates install-lading publish-check publish-crates \
+	test-release-scripts
 
 APP ?= pg_embedded_setup_unpriv
 CARGO ?= cargo
@@ -14,6 +16,13 @@ UV_ENV = UV_CACHE_DIR=.uv-cache UV_TOOL_DIR=.uv-tools
 LOOM_PROFILE ?= pr
 LOOM_MANIFEST ?= .config/loom-models.toml
 LOOM_OUTPUT_DIR ?= target/loom-report
+# lading is pinned once, in `tools/lading`, whose lock hashes it and everything
+# it imports. `--locked` refuses a lock that no longer matches the project.
+LADING ?= $(UV_ENV) $(UV) run --python 3.14 --project tools/lading --locked lading
+LADING_INSTALLED ?= $(UV_ENV) $(UV) run --python 3.14 --project tools/lading --no-sync lading
+# A `sha256sum`-format list of the archives a release may upload, written by
+# `release_workspace_cli.py digests` for lading's staged archive checks.
+EXPECTED_DIGESTS ?=
 
 # The CV-005 CodeScene contracts live in shared-actions and run from a full
 # commit, so a fix is a pin bump. `.github/cv005.toml` holds this repository's
@@ -32,10 +41,13 @@ TYPOS_CONFIG_BUILDER = $(UV_ENV) $(UV) tool run --python 3.14 --from \
 CMD_MOX_VERSION ?= 0.2.0
 HYPOTHESIS_VERSION ?= 6.167.1
 PYTEST_VERSION ?= 9.0.2
+PYTEST_XDIST_VERSION ?= 3.8.0
 PYYAML_VERSION ?= 6.0.3
 SCRIPT_PY_TESTS := scripts/tests/test_cluster_sources_loader_contract.py \
 	scripts/tests/test_cluster_sources_properties.py \
 	scripts/tests/test_cluster_tier_coverage_contract.py \
+	scripts/tests/test_github_release_script.py \
+	scripts/tests/test_lading_config_contract.py \
 	scripts/tests/test_loom_cli.py \
 	scripts/tests/test_loom_contracts.py \
 	scripts/tests/test_loom_discovery.py \
@@ -53,6 +65,9 @@ SCRIPT_PY_TESTS := scripts/tests/test_cluster_sources_loader_contract.py \
 	scripts/tests/test_nextest_tier_contract.py \
 	scripts/tests/test_release_archive.py \
 	scripts/tests/test_release_archive_failures.py \
+	scripts/tests/test_release_publishing_contract.py \
+	scripts/tests/test_release_scripts_lane_contract.py \
+	scripts/tests/test_release_steps.py \
 	scripts/tests/test_release_workflow_contract.py \
 	scripts/tests/test_runner_placement.py \
 	scripts/tests/test_rustc_wrapper_contract.py \
@@ -76,6 +91,8 @@ SCRIPT_PY_DOCTESTS := scripts/loom_discovery.py \
 	scripts/tests/loom_runner_fakes.py \
 	scripts/tests/nextest_filters.py \
 	scripts/tests/nextest_serial_group.py \
+	scripts/tests/release_stand_ins.py \
+	scripts/tests/release_workflows.py \
 	scripts/tests/serial_inventory.py \
 	scripts/tests/runner_placement.py \
 	scripts/tests/rustc_wrapper.py \
@@ -86,6 +103,7 @@ SCRIPT_PYTEST = $(UV_ENV) $(UV) run --no-project --python 3.13 \
 	--with cyclopts==$(CYCLOPTS_VERSION) \
 	--with hypothesis==$(HYPOTHESIS_VERSION) \
 	--with pytest==$(PYTEST_VERSION) \
+	--with pytest-xdist==$(PYTEST_XDIST_VERSION) \
 	--with pyyaml==$(PYYAML_VERSION) python -m pytest
 MANIFEST_VERSION := $(strip $(shell awk '\
 	/^\[package\]$$/ { in_package = 1; next } \
@@ -128,9 +146,12 @@ INTERROGATE ?= interrogate
 # directory and `*/target/*` a nested crate's. `CARGO_TARGET_DIR` and
 # `CARGO_BUILD_TARGET_DIR` are excluded too, with fnmatch metacharacters in
 # their values escaped. Owned Python under a directory literally named `target`
-# would be skipped, so the lint recipe fails if Git tracks any.
+# would be skipped, so the lint recipe fails if Git tracks any. `uv` creates
+# lading's environment in `tools/lading/.venv` on the first `make
+# publish-check`, and that is third-party Python too.
 fnmatch_escape = $(subst ?,[?],$(subst *,[*],$(subst [,[[],$(1))))
 INTERROGATE_EXCLUDES := --exclude .uv-cache --exclude .uv-tools \
+	--exclude tools/lading/.venv \
 	--exclude 'target/*' --exclude '*/target/*' \
 	$(if $(CARGO_TARGET_DIR),--exclude '$(call fnmatch_escape,$(CARGO_TARGET_DIR))/*') \
 	$(if $(CARGO_BUILD_TARGET_DIR),--exclude '$(call fnmatch_escape,$(CARGO_BUILD_TARGET_DIR))/*')
@@ -157,27 +178,20 @@ release: ## Build release binaries
 # `nixie` and `test-loom` are deliberately outside the local gate. Nixie and
 # Merman are not provisioned by local Make, and Loom is opt-in and bounded at
 # ten minutes in CI. `AGENTS.md` states when each must be run by hand.
-all: check-fmt markdownlint lint test test-scripts spelling test-workflow-contracts ## Perform local commit gates except nixie and test-loom (see AGENTS.md)
+all: check-fmt markdownlint lint test test-scripts test-release-scripts spelling test-workflow-contracts ## Perform local commit gates except nixie and test-loom (see AGENTS.md)
 
 clean: ## Remove build artefacts
 	$(CARGO) clean
 	rm -rf "$(DIST_DIR)" .uv-cache .uv-tools
 
-fetch: ## Download the locked dependencies once, so nested cargo runs offline
+fetch: ## Download the locked dependencies once
 	$(CARGO) fetch --locked
 
-# The first nextest pass of `test` gets a trybuild warm-up: one run of the `ui`
-# binary under the pass's own feature set and build options, outside the nextest
-# timer. A plain `--no-run` would leave trybuild's own build tree
-# (`<target>/tests/trybuild`) empty. Keep the warm-up in step with its pass. The
-# second pass never builds `ui` (it needs `cluster-unit-tests`), so it has none.
-#
 # The documentation examples run last, through `$(MAKE) test-doc`, not as a
-# prerequisite: a prerequisite that tests would run before the warm-up, and
-# prerequisites are unordered beside the recipe.
+# prerequisite: Make runs every prerequisite before the recipe, so a test-doc
+# prerequisite would run before the suite.
 test: fetch ## Run tests with warnings treated as errors
 	RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }-D warnings $(STANDARD_RUSTFLAGS)" $(CARGO) test --no-run --all-targets --all-features $(BUILD_JOBS)
-	RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }-D warnings $(STANDARD_RUSTFLAGS)" $(CARGO) test --test ui --all-features $(BUILD_JOBS)
 	RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }-D warnings $(STANDARD_RUSTFLAGS)" $(CARGO) nextest run --all-targets --all-features $(BUILD_JOBS)
 	RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }-D warnings $(STANDARD_RUSTFLAGS)" $(CARGO) nextest run --tests --workspace --no-default-features --features dev-worker $(BUILD_JOBS)
 	$(MAKE) test-doc
@@ -197,7 +211,8 @@ test-loom: ## Run the Loom model inventory under an exploration profile
 		--cargo "$(CARGO)"
 
 test-scripts: ## Run the Python release-tooling tests
-	$(SCRIPT_PYTEST) $(SCRIPT_PY_TESTS) -c /dev/null --rootdir=. -p no:cacheprovider
+	$(SCRIPT_PYTEST) -n auto $(SCRIPT_PY_TESTS) -c /dev/null --rootdir=. -p no:cacheprovider
+	# The doctest run stays serial: it imports a few modules and takes seconds.
 	$(SCRIPT_PYTEST) --doctest-modules $(SCRIPT_PY_DOCTESTS) -c /dev/null --rootdir=. -p no:cacheprovider
 
 # `show-config` builds every test target before it can resolve the filters, and
@@ -210,6 +225,8 @@ test-scripts: ## Run the Python release-tooling tests
 # other assignment rebuilds the targets.
 SERIAL_GROUP_RUSTFLAGS = $(if $(strip $(RUSTFLAGS)),$(RUSTFLAGS),-D warnings $(STANDARD_RUSTFLAGS))
 
+# Serial: one 1 s test that asks nextest for its group listing, so xdist's worker
+# start-up would cost more than it saves.
 test-serial-group: ## Ask nextest which tests the `serial` group schedules
 	RUSTFLAGS="$(SERIAL_GROUP_RUSTFLAGS)" $(SCRIPT_PYTEST) scripts/tests/test_nextest_serial_group_cli.py -c /dev/null --rootdir=. -p no:cacheprovider
 
@@ -226,6 +243,43 @@ release-archive: ## Package release binaries for cargo-binstall
 		--cargo "$(CARGO)" \
 		$(if $(BUILD_JOBS),--build-jobs "$(BUILD_JOBS)") \
 		$(foreach bin,$(RELEASE_BINARIES),--binary $(bin))
+
+# The release recipes below ship, so they follow `release`: each assigns
+# `RUSTFLAGS`, which displaces the `rustflags` in `.cargo/config.toml` and with
+# them the mold linker a release runner does not install, and each keeps the
+# caller's own flags. Archive bytes do not depend on the flags.
+#
+# Cargo packages the root package, the only one here, so no name is needed.
+package-crates: ## Package and verify the published crate from a clean checkout
+	RUSTFLAGS="$${RUSTFLAGS-}" $(CARGO) package --locked
+
+install-lading: ## Install the locked release tool without running it
+	$(UV_ENV) $(UV) sync --python 3.14 --project tools/lading --locked
+
+# Runs lading's pre-flight first unless `LADING_SKIP_PREFLIGHT` is set. See
+# docs/releasing.md.
+publish-check: ## Rehearse the release with lading, without uploading anything
+	RUSTFLAGS="$${RUSTFLAGS-}" $(LADING) publish --workspace-root .$(if $(strip $(EXPECTED_DIGESTS)), --expect-digests "$(EXPECTED_DIGESTS)")
+
+# For `release.yml`, which has already tested the commit and obtained a
+# short-lived token. `--no-sync` keeps uv from syncing lading's environment.
+# Cargo can fetch dependencies and run build scripts while the token is
+# present. An upload without the candidate digests is refused before lading
+# starts.
+publish-crates: ## Publish the crate to crates.io (release workflow only)
+	$(if $(strip $(EXPECTED_DIGESTS)),,$(error publish-crates needs EXPECTED_DIGESTS, the candidate's archive digests))
+	RUSTFLAGS="$${RUSTFLAGS-}" $(LADING_INSTALLED) publish --workspace-root . --live --forbid-dirty --skip-preflight --expect-digests "$(EXPECTED_DIGESTS)"
+
+# Python 3.14 matches the release workflow, and the modules need it: see
+# scripts/release/README.md. Doctests run too, so each module's examples stay
+# true.
+test-release-scripts: ## Test the scripts that authorize and verify a release
+	PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=scripts/release:scripts/release/tests \
+		$(UV_ENV) $(UV) run --no-project --python 3.14 \
+		--with pytest==$(PYTEST_VERSION) \
+		--with hypothesis==$(HYPOTHESIS_VERSION) \
+		python -m pytest -q -c /dev/null --rootdir=. -p no:cacheprovider \
+		--doctest-modules scripts/release
 
 lint: lint-clippy lint-whitaker yamllint actionlint ## Run Clippy and the Whitaker Dylint suite with warnings denied
 
@@ -256,19 +310,18 @@ WHITAKER_CLEAN_ENV = env -u CARGO_ENCODED_RUSTFLAGS \
 	-u CARGO_TARGET_X86_64_APPLE_DARWIN_RUSTFLAGS -u CFLAGS -u LDFLAGS \
 	RUSTFLAGS=
 
-# --lib whitaker_suite: the rolling release now stages a standalone
-# `string_continuation_style` library beside the aggregate suite that already
-# registers that lint, and installer 0.2.11 could not prune it.
-# `--all` would load both and rustc aborts with "duplicate specification of
-# lint" before any source compiles (leynos/whitaker#565). Suite-only selection
-# covers the same lints; installer 0.2.12 (now pinned) prunes by staged file
-# name, so `--all` can be restored in a follow-up once it is shown to work.
+# --all: installer 0.2.12 prunes staged libraries by file name, so every
+# library that the installation did not request is removed and the staging
+# directory holds only the aggregate suite. An earlier installer leaves
+# standalone lint libraries beside the suite, and `--all` then aborts rustc
+# with "duplicate specification of lint" before any consumer source compiles.
+# Keep WHITAKER_INSTALLER_VERSION at 0.2.12 or later.
 # --fail-on-no-libraries keeps a missing suite from passing as a clean lint.
 #
 # --ignore-rust-version: the Whitaker Dylint driver toolchain predates the
 # rust-version of some dependencies; the repo toolchain still enforces MSRV.
 lint-whitaker: ## Run the Whitaker Dylint suite with clean driver inputs and warnings denied
-	$(WHITAKER_CLEAN_ENV) DYLINT_RUSTFLAGS="-D warnings" $(WHITAKER) --lib whitaker_suite --fail-on-no-libraries -- --all-targets --all-features --ignore-rust-version
+	$(WHITAKER_CLEAN_ENV) DYLINT_RUSTFLAGS="-D warnings" $(WHITAKER) --all --fail-on-no-libraries -- --all-targets --all-features --ignore-rust-version
 
 typecheck: ## Typecheck the workspace
 	RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(STANDARD_RUSTFLAGS)" $(CARGO) check --workspace --all-targets --all-features $(BUILD_JOBS)

@@ -9,6 +9,15 @@ no manual setup**, whether running as root (e.g. Codex sandbox) or as an
 unprivileged user (e.g. GitHub CI), using the same code. The design steps and
 features are outlined below:
 
+> **0.9.0 update:** the `ScopedEnv` process-environment guard described below
+> has been removed. Tests and callers now inject an
+> `ortho_config::EnvSource`, and the prepared environment travels to
+> `pg_worker` in the request payload. Every lifecycle now runs in `pg_worker`
+> on all platforms, in both privilege modes, so the unprivileged in-process
+> path described below is superseded and the caller's process never sets the
+> environment or starts the server. The historical design is retained for
+> context.
+
 ## Automatic privilege detection (root vs. unprivileged)
 
 The fixture will **auto-detect the execution context** and adjust accordingly,
@@ -1146,3 +1155,27 @@ larger `scheduled` profile on the daily `45 17 * * *` UTC schedule; the
 `cargo test --features "loom-tests" --lib -- --ignored` invocation recorded in
 the 2026-01-13 update is superseded. `docs/developers-guide.md` holds the
 profile bounds, the report contract and the triage procedure.
+
+## Implementation update: shared shutdown registration coordinator (2026-12-11)
+
+The shutdown-hook registration protocol no longer lives in
+`src/cluster/shutdown_hook/mod.rs`. The reserve, wait, commit, rollback and
+snapshot transitions moved to `src/cluster/shutdown_hook/coordinator.rs`, which
+takes its synchronization through `RegistrationSync` and its external work
+through `RegistrationEffects`.
+
+- `StdRegistrationSync` wraps `std::sync::Mutex` and `Condvar` for production;
+  the Loom models implement the same trait with `loom::sync`. Both therefore
+  exercise the same decision points rather than parallel copies.
+- `RegistrationEffects` separates the PID-file preflight, the `libc::atexit`
+  callback installation and the platform failsafe, so the coordinator can order
+  them without holding the slot lock.
+- A `Reservation` drop guard returns the slot to `Empty` on an error or an
+  unwind, preserves a recorded callback installation so a retry never installs
+  a second callback, and wakes waiters.
+- `snapshot` is the non-blocking read used by the exit callback. A busy or
+  unpublished slot yields no work; publication can complete and release the
+  slot before registration returns.
+- The verified coordination properties, assumed external effects and
+  unsupported exit windows are recorded in `docs/developers-guide.md` and
+  `docs/execplans/3-2-2-loom-shutdown-registration-coordination.md`.

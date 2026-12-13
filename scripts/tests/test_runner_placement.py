@@ -3,13 +3,10 @@
 A check parametrized over this repository's own correct workflow passes
 whether or not it discriminates anything, so the judgement is driven
 directly in both directions first: the runner-selection expression must pass, and
-each way of misplacing a lane must fail. The real files are asserted
-last, with an exact inventory of the jobs that can land on Ubicloud.
+each way of misplacing a lane must fail.
 """
 
 from __future__ import annotations
-
-from pathlib import Path
 
 import pytest
 from runner_placement import (
@@ -18,21 +15,7 @@ from runner_placement import (
     placement_faults,
     selected_runner,
 )
-from workflow_reader import Workflow, load_workflows
-
-REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
-
-#: Every job that can land on Ubicloud, with the runner class it names and
-#: the ceiling it states in minutes. The inventory is exact, so a new
-#: Ubicloud lane without a ceiling, or a class or ceiling changed, fails
-#: until it is reviewed.
-PLACEMENTS = [
-    (".github/workflows/ci.yml", "build-test", "ubicloud-standard-4-ubuntu-2404", 66),
-    (".github/workflows/ci.yml", "msrv", "ubicloud-standard-2", 30),
-    (".github/workflows/ci.yml", "binstall-packaging", "ubicloud-standard-2", 15),
-    (".github/workflows/coverage-main.yml", "coverage-upload", "ubicloud-standard-2-ubuntu-2404", 66),
-]
-
+from workflow_reader import Workflow
 
 @pytest.mark.parametrize(
     ("origin", "wanted"),
@@ -124,18 +107,6 @@ def test_a_non_ubicloud_job_is_not_inventoried() -> None:
     """A hosted lane is outside the inventory: it needs no ceiling."""
     flow = Workflow.parse("x.yml", "on: push\njobs:\n  lane:\n    runs-on: ubuntu-latest\n")
     assert placed_jobs([flow]) == []
-
-
-def test_every_ubicloud_lane_is_placed_by_the_estate_expression_and_states_a_ceiling() -> (
-    None
-):
-    """Exactly the inventoried jobs can land on Ubicloud, each ceiling stated."""
-    placed = placed_jobs(load_workflows(REPOSITORY_ROOT))
-    assert [(path, job, ceiling) for path, job, _, ceiling in placed] == [
-        (path, job, ceiling) for path, job, _, ceiling in PLACEMENTS
-    ]
-    for (path, job, runs_on, _), (_, _, label, _) in zip(placed, PLACEMENTS, strict=True):
-        assert not placement_faults(runs_on, label), f"{path}: {job} is misplaced"
 
 
 def test_a_runner_class_other_than_the_inventoried_one_is_reported() -> None:

@@ -2,6 +2,7 @@
 
 use camino::Utf8PathBuf;
 use color_eyre::eyre::Result;
+use proptest::{prelude::*, test_runner::TestCaseError};
 use rstest::{fixture, rstest};
 
 use super::*;
@@ -111,6 +112,31 @@ fn no_cluster_yields_none_without_reading(scratch: Result<Scratch>) {
     let stored = stored_cluster_password(&dir.data_dir, &dir.password_file)
         .expect("no cluster is not an error");
     assert_eq!(stored, None);
+}
+
+/// A nonregular `PG_VERSION` entry is not an initialized cluster.
+///
+/// The marker counts only when `metadata.is_file()` is true, so a directory
+/// named `PG_VERSION` must read as no cluster rather than as a probe failure.
+#[rstest]
+fn a_nonregular_marker_reads_as_no_cluster(scratch: Result<Scratch>) {
+    let dir = scratch.expect("scratch");
+    std::fs::create_dir(dir.data_dir.join(PG_VERSION_MARKER)).expect("marker directory");
+    let stored = stored_cluster_password(&dir.data_dir, &dir.password_file)
+        .expect("a nonregular marker is not a probe failure");
+    assert_eq!(stored, None);
+}
+
+/// Invalid UTF-8 in the password file is unreadable, not missing.
+#[rstest]
+fn an_invalid_utf8_password_file_is_unreadable(scratch: Result<Scratch>) {
+    let dir = scratch.expect("scratch");
+    dir.with_cluster().expect("cluster");
+    std::fs::write(&dir.password_file, b"\xff\xfe").expect("stored bytes");
+    let err = stored_cluster_password(&dir.data_dir, &dir.password_file)
+        .expect_err("invalid UTF-8 must not read as a password");
+    assert_eq!(err.kind(), BootstrapErrorKind::ClusterPasswordUnreadable);
+    assert!(err.to_string().contains("cannot be read"), "{err}");
 }
 
 /// A cluster without a readable password file fails with a named remedy.
@@ -268,6 +294,36 @@ fn a_non_regular_password_file_is_refused(scratch: Result<Scratch>) {
         format!("{err:?}").contains("not a regular file"),
         "the refusal must name the file type, not a read failure: {err:?}"
     );
+}
+
+// Arbitrary trailing CR/LF suffixes are trimmed and nothing else is.
+proptest! {
+    #[test]
+    fn stored_password_trims_only_trailing_line_endings(
+        prefix in "[^\r\n]{1,64}",
+        suffix in "[\r\n]{0,8}",
+    ) {
+        let dir = scratch().map_err(|err| TestCaseError::fail(format!("scratch: {err}")))?;
+        dir.with_cluster()
+            .map_err(|err| TestCaseError::fail(format!("cluster: {err}")))?;
+        dir.with_stored(&format!("{prefix}{suffix}"))
+            .map_err(|err| TestCaseError::fail(format!("stored: {err}")))?;
+        let stored = stored_cluster_password(&dir.data_dir, &dir.password_file)
+            .map_err(|err| TestCaseError::fail(format!("read: {err}")))?;
+        prop_assert_eq!(stored.as_deref(), Some(prefix.as_str()));
+    }
+
+    #[test]
+    fn a_password_of_only_line_endings_is_empty(suffix in "[\r\n]{1,8}") {
+        let dir = scratch().map_err(|err| TestCaseError::fail(format!("scratch: {err}")))?;
+        dir.with_cluster()
+            .map_err(|err| TestCaseError::fail(format!("cluster: {err}")))?;
+        dir.with_stored(&suffix)
+            .map_err(|err| TestCaseError::fail(format!("stored: {err}")))?;
+        let err = stored_cluster_password(&dir.data_dir, &dir.password_file)
+            .expect_err("line endings alone must be empty");
+        prop_assert_eq!(err.kind(), BootstrapErrorKind::ClusterPasswordEmpty);
+    }
 }
 
 #[path = "password_metrics_tests.rs"]

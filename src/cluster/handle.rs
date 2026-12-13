@@ -13,10 +13,11 @@
 //! The handle/guard split separates concerns:
 //!
 //! - **`ClusterHandle`**: Read-only access to cluster metadata. `Send + Sync`.
-//! - **`ClusterGuard`**: Manages environment and shutdown. `!Send`.
+//! - **`ClusterGuard`**: Manages worker shutdown. `!Send`.
 //!
-//! This separation preserves the safety of thread-local environment management
-//! whilst enabling the most common shared cluster use cases.
+//! This separation keeps the guard bound to the thread that owns its runtime
+//! and observability span whilst enabling the most common shared cluster use
+//! cases.
 //!
 //! # Examples
 //!
@@ -298,6 +299,18 @@ impl ClusterHandle {
     /// The method is idempotent: subsequent calls after the first
     /// successful registration are no-ops. Only one cluster can be
     /// tracked per process, matching the one-shared-cluster pattern.
+    /// Concurrent callers wait for an in-flight registration: after a success
+    /// they observe the published registration, and after a failure one of them
+    /// takes over. A failed attempt releases the reservation so a later call
+    /// can retry, and an already installed `atexit` callback is not installed
+    /// again.
+    ///
+    /// Process exit while registration is in progress, while the registration
+    /// lock is held, or while the state is being published is not supported.
+    /// The exit callback yields no work only when the slot is busy or has not
+    /// published a registration; a callback racing publication may observe the
+    /// registered state. `abort`, forced termination and `_exit` paths that
+    /// skip `atexit` handlers are also outside the contract.
     ///
     /// # Platform Support
     ///
@@ -309,8 +322,8 @@ impl ClusterHandle {
     ///
     /// # Errors
     ///
-    /// Returns an error if `libc::atexit` registration fails on a supported
-    /// platform.
+    /// Returns an error if the postmaster PID file is malformed or unreadable,
+    /// or if `libc::atexit` registration fails on a supported platform.
     ///
     /// # Examples
     ///

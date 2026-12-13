@@ -6,8 +6,8 @@
 //! wrapper in a consumer crate proves the accessors stay usable in constant
 //! contexts, so dropping `const` from any of them breaks this fixture.
 //!
-//! `tests/ui.rs` uses this as a non-Windows trybuild pass fixture and as a
-//! directly included Windows smoke-compile module.
+//! `tests/ui.rs` includes this as a module of the `ui` integration test on
+//! every platform.
 
 use pg_embedded_setup_unpriv::{ConnectionMetadata, TestClusterConnection};
 
@@ -27,19 +27,20 @@ const fn connection_superuser(connection: &TestClusterConnection) -> &str { conn
 
 const fn connection_password(connection: &TestClusterConnection) -> &str { connection.password() }
 
+/// The port accessor's type as a consumer names it.
+type MetadataPortAccessor = fn(&ConnectionMetadata) -> u16;
+
+/// The cluster connection's port accessor type as a consumer names it.
+type ConnectionPortAccessor = fn(&TestClusterConnection) -> u16;
+
 /// Names every wrapper so none is dead code, without starting anything.
 pub fn verify_surface() {
+    // Name the port accessors' signatures without calling them.
+    const _: (MetadataPortAccessor, ConnectionPortAccessor) = (metadata_port, connection_port);
+
     let metadata: [for<'a> fn(&'a ConnectionMetadata) -> &'a str; 3] =
         [metadata_host, metadata_superuser, metadata_password];
     let connection: [for<'a> fn(&'a TestClusterConnection) -> &'a str; 3] =
         [connection_host, connection_superuser, connection_password];
-    let ports: (
-        fn(&ConnectionMetadata) -> u16,
-        fn(&TestClusterConnection) -> u16,
-    ) = (metadata_port, connection_port);
     assert_eq!(metadata.len() + connection.len(), 6);
-    let _ = ports;
 }
-
-#[cfg(not(windows))]
-fn main() { verify_surface(); }

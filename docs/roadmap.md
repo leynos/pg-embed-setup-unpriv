@@ -5,7 +5,8 @@
 ### macOS
 
 - Unprivileged runs are expected to behave like the Linux unprivileged flow,
-  executing in-process with the caller's user ID (UID) / group ID (GID).
+  running every lifecycle in `pg_worker` as the caller's user ID (UID) / group
+  ID (GID).
 - Root executions are expected to fail fast because privilege dropping is not
   supported on macOS targets; the worker-based path must not be relied on.
 - Behavioural tests that require root privileges should skip on macOS unless a
@@ -16,8 +17,11 @@
 
 ### Windows
 
-- The runtime always reports unprivileged execution, so tests and fixtures run
-  the in-process path without requiring `PG_EMBEDDED_WORKER`.
+- The runtime always reports unprivileged execution, and tests and fixtures run
+  every lifecycle in `pg_worker` as the current user. A worker must be
+  available through `PG_EMBEDDED_WORKER`, `PATH`, or
+  `TestBootstrapConfig::with_worker_binary`, otherwise the bootstrap returns
+  `WorkerBinaryMissing`.
 - Root-only scenarios are expected to skip because privilege dropping is not
   supported on Windows targets.
 - Pull-request CI validates the unprivileged surface and a real

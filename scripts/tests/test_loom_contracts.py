@@ -20,6 +20,8 @@ LOOM_MODEL = REPO_ROOT / "src" / "loom_model.rs"
 
 IGNORE = '#[ignore = "requires Loom model checking"]'
 FUNCTION = re.compile(r"^fn\s+([a-z0-9_]+)\s*\(", re.MULTILINE)
+RSTEST = "#[rstest]"
+CASE_NAME = re.compile(r"#\[case::([a-z0-9_]+)\s*\(")
 
 
 def module_path(source: Path) -> str:
@@ -62,14 +64,42 @@ def loom_sources() -> list[Path]:
     )
 
 
+def _case_names(text: str, function_start: int) -> list[str]:
+    """Return the rstest case names attached to the function at `function_start`.
+
+    Examples
+    --------
+    >>> text = "#[rstest]\n#[case::one(1)]\n#[case::two(2)]\nfn x() {}"
+    >>> _case_names(text, text.index("fn x"))
+    ['case_1_one', 'case_2_two']
+    """
+    rstest = text.rfind(RSTEST, 0, function_start)
+    if rstest == -1 or FUNCTION.search(text, rstest, function_start) is not None:
+        return []
+    return [
+        f"case_{index}_{name}"
+        for index, name in enumerate(CASE_NAME.findall(text[rstest:function_start]), 1)
+    ]
+
+
 def ignored_models(source: Path) -> list[str]:
-    """Return the full names of the ignored models in `source`."""
+    """Return the full names of the ignored models in `source`.
+
+    A parameterized `#[rstest]` function contributes one name per case, which
+    is how libtest lists it and how the runner selects it with `--exact`.
+    """
     text = source.read_text(encoding="utf-8")
     names: list[str] = []
     for match in re.finditer(re.escape(IGNORE), text):
         function = FUNCTION.search(text, match.end())
-        if function is not None:
-            names.append(f"{module_path(source)}::{function.group(1)}")
+        if function is None:
+            continue
+        module = module_path(source)
+        cases = _case_names(text, function.start())
+        if cases:
+            names.extend(f"{module}::{function.group(1)}::{case}" for case in cases)
+        else:
+            names.append(f"{module}::{function.group(1)}")
     return names
 
 

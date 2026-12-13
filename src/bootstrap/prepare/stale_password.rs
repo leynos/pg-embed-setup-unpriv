@@ -34,7 +34,7 @@ pub(super) fn discard_orphaned_password_file(
     data_dir: &Utf8Path,
     password_file: &Utf8Path,
 ) -> BootstrapResult<bool> {
-    if has_cluster_marker(data_dir).map_err(|failure| failure.error)? {
+    if has_cluster_marker(data_dir)? {
         return Ok(false);
     }
     match std::fs::remove_file(password_file) {

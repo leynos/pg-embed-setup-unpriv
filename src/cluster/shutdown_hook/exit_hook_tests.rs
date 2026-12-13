@@ -11,7 +11,10 @@ use std::time::Duration;
 use postgresql_embedded::Settings;
 use serial_test::serial;
 
-use super::*;
+use super::{
+    coordinator::{RegistrationState, RegistrationSync},
+    *,
+};
 use crate::{CleanupMode, test_support::capture_warn_logs};
 
 /// Resets the shutdown-hook singleton on scope exit.
@@ -108,5 +111,49 @@ fn register_shutdown_hook_is_idempotent() -> color_eyre::Result<()> {
 
     // `_reset_guard` clears the singleton on drop so later cases (and the
     // installed atexit callback) observe no registration.
+    Ok(())
+}
+
+#[test]
+#[serial(shutdown_hook_state)]
+fn shutdown_work_is_none_while_registration_is_reserved() {
+    reset_shutdown_registration_for_tests();
+    let _reset_guard = ShutdownRegistrationResetGuard;
+    {
+        let mut guard = SHUTDOWN_SLOT.lock();
+        guard.registration = RegistrationState::Registering;
+    }
+
+    assert!(
+        shutdown_work().is_none(),
+        "an in-flight reservation must not be observed as published work"
+    );
+}
+
+#[test]
+#[serial(shutdown_hook_state)]
+fn shutdown_work_is_none_while_the_slot_lock_is_held() -> color_eyre::Result<()> {
+    reset_shutdown_registration_for_tests();
+    let _reset_guard = ShutdownRegistrationResetGuard;
+    let data_dir = tempfile::tempdir()?;
+    let settings = Settings {
+        data_dir: data_dir.path().to_path_buf(),
+        ..Settings::default()
+    };
+    register_shutdown_hook(settings, Duration::from_millis(20), CleanupMode::None)?;
+
+    let guard = SHUTDOWN_SLOT.lock();
+    let busy_work = shutdown_work();
+    drop(guard);
+    color_eyre::eyre::ensure!(
+        busy_work.is_none(),
+        "a busy slot lock must not block or deadlock the exit callback"
+    );
+
+    let released_work = shutdown_work();
+    color_eyre::eyre::ensure!(
+        released_work.is_some(),
+        "work should become visible once the lock is released"
+    );
     Ok(())
 }

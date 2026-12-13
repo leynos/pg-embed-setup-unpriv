@@ -13,7 +13,7 @@ mod skip;
 use cluster_skip::cluster_skip_message;
 use pg_embedded_setup_unpriv::{
     BootstrapError,
-    test_support::{scoped_env, shared_cluster_handle},
+    test_support::{injected_env_with, shared_cluster_handle_in},
 };
 use tempfile::tempdir;
 use tracing::warn;
@@ -46,18 +46,12 @@ fn caches_successful_initialization() {
     let data_dir = sandbox.path().join("data");
     std::fs::create_dir_all(&runtime_dir).expect("runtime dir should be created");
     std::fs::create_dir_all(&data_dir).expect("data dir should be created");
-    let _guard = scoped_env([
-        (
-            std::ffi::OsString::from("PG_RUNTIME_DIR"),
-            Some(runtime_dir.into_os_string()),
-        ),
-        (
-            std::ffi::OsString::from("PG_DATA_DIR"),
-            Some(data_dir.into_os_string()),
-        ),
+    let injected = injected_env_with([
+        ("PG_RUNTIME_DIR", Some(runtime_dir.as_os_str())),
+        ("PG_DATA_DIR", Some(data_dir.as_os_str())),
     ]);
 
-    let result1 = shared_cluster_handle();
+    let result1 = shared_cluster_handle_in(injected);
 
     // Handle skip conditions (e.g., PostgreSQL not available, or another
     // server already running - which can happen when running test binaries
@@ -78,7 +72,9 @@ fn caches_successful_initialization() {
     }
 
     // Second call must return identical leaked reference
-    let handle2 = shared_cluster_handle().expect("second call should succeed");
+    let handle2 =
+        shared_cluster_handle_in(injected_env_with(Vec::<(String, Option<String>)>::new()))
+            .expect("second call should succeed");
 
     assert!(
         std::ptr::eq(handle1, handle2),
@@ -86,7 +82,9 @@ fn caches_successful_initialization() {
     );
 
     // Third call for good measure
-    let handle3 = shared_cluster_handle().expect("third call should succeed");
+    let handle3 =
+        shared_cluster_handle_in(injected_env_with(Vec::<(String, Option<String>)>::new()))
+            .expect("third call should succeed");
 
     assert!(
         std::ptr::eq(handle1, handle3),

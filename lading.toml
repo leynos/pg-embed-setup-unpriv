@@ -1,0 +1,21 @@
+# Configuration for `lading`, which packages and publishes the crate.
+# See docs/releasing.md for the procedure.
+
+[publish]
+# The one crate this repository publishes. The release scripts read this list
+# to name the archive they record, and
+# `scripts/tests/test_lading_config_contract.py` holds it to the package the
+# manifest declares.
+order = ["pg-embed-setup-unpriv"]
+# The manifest carries no `[patch]` table today. Should one appear, an entry
+# for the published crate is removed from the staged copy, never from the tree.
+strip_patches = "per-crate"
+# Cargo uses Git to select package files and record the source commit.
+stage_exclude = []
+
+# The pre-flight is for a workstation, where nothing has run the suite first.
+# The release workflow skips it on the step, because the required checks have
+# already tested the commit. The skip is deliberately not set here: a file
+# cannot tell the two apart.
+[preflight]
+unit_tests_only = true

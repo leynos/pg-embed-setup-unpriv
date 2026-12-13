@@ -16,8 +16,8 @@ use pg_embedded_setup_unpriv::{
     PgEnvCfg,
     TestBootstrapConfig,
     TestBootstrapSettings,
-    bootstrap_for_tests,
-    bootstrap_for_tests_with,
+    bootstrap_for_tests_with_config_and_env,
+    bootstrap_for_tests_with_env,
     test_support,
 };
 use rstest::rstest;
@@ -60,7 +60,7 @@ fn bootstrap_with(
     let worker_config = ensure_test_worker(config.into());
     let vars = controlled_environment(scratch, extra);
 
-    env::with_scoped_env(vars, || bootstrap_for_tests_with(worker_config))
+    bootstrap_for_tests_with_config_and_env(worker_config, &env::injected_env(vars))
 }
 
 /// Builds the ambient environment for a scenario.
@@ -204,10 +204,9 @@ fn explicit_configuration_ignores_pg_test_backend() -> Result<()> {
         explicit.err()
     );
 
-    let ambient = env::with_scoped_env(
+    let ambient = bootstrap_for_tests_with_env(std::sync::Arc::new(env::injected_env(
         env::build_env([("PG_TEST_BACKEND", "sqlite")]),
-        bootstrap_for_tests,
-    );
+    )));
     let err = ambient.expect_err("ambient bootstrap must reject an unsupported backend");
     ensure!(
         err.to_string().contains("SKIP-TEST-CLUSTER"),
@@ -427,7 +426,7 @@ fn explicit_missing_worker_error_names_the_explicit_option() -> Result<()> {
         (OsString::from("PG_EMBEDDED_WORKER"), None),
     ];
 
-    let err = env::with_scoped_env(vars, || bootstrap_for_tests_with(config))
+    let err = bootstrap_for_tests_with_config_and_env(config, &env::injected_env(vars))
         .expect_err("root execution without a worker must fail");
     let message = err.to_string();
     ensure!(
