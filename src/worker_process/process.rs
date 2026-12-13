@@ -29,6 +29,49 @@ use crate::{
 #[cfg(windows)]
 const TASKKILL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
+/// The files a worker's stdout and stderr are captured to.
+///
+/// Output goes to files rather than pipes so reaping the worker never waits
+/// for a grandchild that inherited the handles. See `configure_command`.
+struct CapturedOutput {
+    stdout: NamedTempFile,
+    stderr: NamedTempFile,
+}
+
+impl CapturedOutput {
+    /// Creates the empty capture files.
+    fn new() -> color_eyre::Result<Self> {
+        Ok(Self {
+            stdout: NamedTempFile::new().context("failed to create worker stdout file")?,
+            stderr: NamedTempFile::new().context("failed to create worker stderr file")?,
+        })
+    }
+
+    /// Reopens the files as the child's standard output and error handles.
+    ///
+    /// The worker writes through these handles whilst the parent reads the
+    /// originals, so a snapshot of the originals shows what the worker wrote.
+    fn child_stdio(&self) -> color_eyre::Result<(Stdio, Stdio)> {
+        Ok((
+            Stdio::from(self.stdout.reopen().context("reopen worker stdout file")?),
+            Stdio::from(self.stderr.reopen().context("reopen worker stderr file")?),
+        ))
+    }
+
+    /// Reads what the worker wrote, as an [`Output`] with `status`.
+    ///
+    /// A descendant may still hold a file open after the worker exits, so this
+    /// reads a snapshot of what has been written so far rather than waiting for
+    /// the writer to finish.
+    fn into_output(self, status: std::process::ExitStatus) -> color_eyre::Result<Output> {
+        Ok(Output {
+            status,
+            stdout: read_captured(self.stdout).context("failed to read worker stdout")?,
+            stderr: read_captured(self.stderr).context("failed to read worker stderr")?,
+        })
+    }
+}
+
 pub(super) struct WorkerProcess<'a> {
     request: &'a WorkerRequest<'a>,
 }
@@ -45,13 +88,9 @@ impl<'a> WorkerProcess<'a> {
         );
         let _entered = span.enter();
         let payload_path = self.write_payload()?;
-        let mut stdout = NamedTempFile::new().context("failed to create worker stdout file")?;
-        let mut stderr = NamedTempFile::new().context("failed to create worker stderr file")?;
-        let mut command = self.configure_command(
-            payload_path.as_ref(),
-            Stdio::from(stdout.reopen().context("reopen worker stdout file")?),
-            Stdio::from(stderr.reopen().context("reopen worker stderr file")?),
-        )?;
+        let captured = CapturedOutput::new()?;
+        let (stdout, stderr) = captured.child_stdio()?;
+        let mut command = self.configure_command(payload_path.as_ref(), stdout, stderr)?;
         info!(
             target: LOG_TARGET,
             operation = self.request.operation.as_str(),
@@ -60,7 +99,7 @@ impl<'a> WorkerProcess<'a> {
             "launching worker command"
         );
 
-        let output = self.run_worker(payload_path, &mut command, &mut stdout, &mut stderr)?;
+        let output = self.run_worker(payload_path, &mut command, captured)?;
         let result = Self::handle_exit(self.request.operation, &output);
         if result.is_ok() {
             info!(
@@ -76,10 +115,9 @@ impl<'a> WorkerProcess<'a> {
         &self,
         payload_path: TempPath,
         command: &mut Command,
-        stdout: &mut NamedTempFile,
-        stderr: &mut NamedTempFile,
+        captured: CapturedOutput,
     ) -> BootstrapResult<Output> {
-        let run_result = self.run_command_with_timeout(command, stdout, stderr);
+        let run_result = self.run_command_with_timeout(command, captured);
         let cleanup_result = Self::close_payload(payload_path);
         match (run_result, cleanup_result) {
             (Ok(output), Ok(())) => Ok(output),
@@ -131,8 +169,7 @@ impl<'a> WorkerProcess<'a> {
     fn run_command_with_timeout(
         &self,
         command: &mut Command,
-        stdout: &mut NamedTempFile,
-        stderr: &mut NamedTempFile,
+        captured: CapturedOutput,
     ) -> BootstrapResult<Output> {
         let mut child = match command.spawn() {
             Ok(child) => child,
@@ -171,11 +208,7 @@ impl<'a> WorkerProcess<'a> {
             self.handle_timeout(&mut child)?;
         }
         let status = child.wait().context("failed to collect worker output")?;
-        let output = Output {
-            status,
-            stdout: read_captured(stdout).context("failed to read worker stdout")?,
-            stderr: read_captured(stderr).context("failed to read worker stderr")?,
-        };
+        let output = captured.into_output(status)?;
 
         if timed_out {
             let timeout_secs = self.request.timeout.as_secs();
@@ -327,11 +360,7 @@ impl<'a> WorkerProcess<'a> {
 }
 
 /// Reads a worker capture file from the start, independent of the write offset.
-///
-/// A descendant may still hold the file open after the worker exits, so this
-/// reads a snapshot of what has been written so far rather than waiting for
-/// the writer to finish; a later flush would simply not be seen.
-fn read_captured(file: &mut NamedTempFile) -> std::io::Result<Vec<u8>> {
+fn read_captured(mut file: NamedTempFile) -> std::io::Result<Vec<u8>> {
     file.as_file_mut().seek(SeekFrom::Start(0))?;
     let mut buffer = Vec::new();
     file.as_file_mut().read_to_end(&mut buffer)?;
