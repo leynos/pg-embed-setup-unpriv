@@ -29,7 +29,7 @@ static SCENARIO_MUTEX: std::sync::LazyLock<Mutex<()>> = std::sync::LazyLock::new
 type ProcessLock = std::fs::File;
 
 #[cfg(not(unix))]
-use non_unix::ProcessLock;
+pub use non_unix::ProcessLock;
 
 #[derive(Debug)]
 #[must_use = "Hold this guard for the duration of the serialized scenario"]

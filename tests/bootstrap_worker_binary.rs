@@ -116,6 +116,9 @@ fn bootstrap_fails_when_worker_binary_not_executable() -> Result<()> {
     Ok(())
 }
 
+// A non-UTF-8 filename is accepted on Linux, where `PATH` is raw bytes, but
+// macOS rejects it at creation with EILSEQ, so the contract is tested there.
+#[cfg(target_os = "linux")]
 #[test]
 fn bootstrap_fails_on_non_utf8_path_entry_during_discovery() -> Result<()> {
     let sandbox = TestSandbox::new("non-utf8-path-entry")?;

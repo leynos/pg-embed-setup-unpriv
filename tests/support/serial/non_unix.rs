@@ -12,7 +12,7 @@ use std::{
 pub(super) const PROCESS_LOCK_OWNER_GRACE: Duration = Duration::from_secs(2);
 
 #[derive(Debug)]
-pub(super) struct ProcessLock {
+pub struct ProcessLock {
     path: PathBuf,
     owner_path: PathBuf,
 }
