@@ -247,7 +247,16 @@ pub fn acquire_process_lock_at(target_dir: &Path) -> ProcessLock {
 #[cfg(not(unix))]
 pub fn acquire_process_lock() -> ProcessLock { non_unix::acquire_process_lock() }
 
+/// Non-Unix variant of [`acquire_process_lock_at`].
+///
+/// Only the Unix-only `scenario_lock_wait` test selects an explicit target
+/// directory, so a Windows test binary never calls this; it exists to keep the
+/// public shape identical across platforms.
 #[cfg(not(unix))]
+#[expect(
+    dead_code,
+    reason = "the sole caller, scenario_lock_wait, is Unix-only"
+)]
 pub fn acquire_process_lock_at(target_dir: &Path) -> ProcessLock {
     non_unix::acquire_process_lock_at(target_dir)
 }

@@ -6,10 +6,13 @@
 //! - Binary invocation tests validating argument parsing, error messages, and output formatting.
 #![cfg(unix)]
 
+// Only the Linux-only non-UTF-8 PATH test builds an OsString from raw bytes.
+#[cfg(target_os = "linux")]
+use std::os::unix::ffi::OsStringExt;
 use std::{
     ffi::{OsStr, OsString},
     fs,
-    os::unix::{ffi::OsStringExt, fs::PermissionsExt},
+    os::unix::fs::PermissionsExt,
 };
 
 use color_eyre::eyre::{Result, ensure, eyre};
