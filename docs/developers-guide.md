@@ -104,6 +104,9 @@ validates those markers and rejects unmarked, malformed, duplicate, or
 unterminated markers. It accepts backtick and tilde fences with runs of three
 or more delimiters, trims the language tag, and syntax-checks every shell tag
 with the shell it names; the illustrative `rust` fences are not shell-checked.
+`tests/support/root_playbook_props.rs` adds proptest coverage that round-trips
+supported fences, rejects short or mismatched closing runs, and ties the
+identifier judgement to the characters an identifier may contain.
 
 `tests/support/root_playbook_run.rs` installs the stub `cargo` and `psql`
 commands, records each invocation's `PG_PASSWORD` and `PGPASSWORD` separately,
@@ -128,9 +131,11 @@ still marked and parsed and the password handoffs run with stubs.
 cluster in an isolated sandbox. Nextest does not build examples, so the test
 runs `cargo build --example` when the binary is absent before locating it in
 the target tree. It authenticates with the supplied password, checks that the
-printed details omit it, stops the example with Enter, and proves the data
-directory survives for a second run that closes stdin. The test runs in the
-cluster timeout tier and takes no scenario lock.
+printed details omit it, stops the example with Enter, and proves both the data
+and installation directories survive for a second run that closes stdin. Both
+runs redact the synthetic password before any captured stderr reaches a failure
+message, and both check every stream for it. The test runs in the cluster
+timeout tier and takes no scenario lock.
 
 ## Fetching dependencies before tests
 

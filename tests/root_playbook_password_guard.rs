@@ -8,9 +8,8 @@
 //! edit cannot silently drop a guard, accept an empty password, run the helper
 //! anyway, or print the secret in an ordinary, traced, or interactive shell.
 //!
-//! The fences are Bash, so the tests run only on Unix hosts.
-//!
-//! It follows the style guide's privileged-recipe exception: fences are marked
+//! The fences are Bash, so the tests run only on Unix hosts, and this suite
+//! follows the style guide's privileged-recipe exception: fences are marked
 //! and parsed, and password handoffs run with stubs.
 
 #![cfg(unix)]
@@ -19,6 +18,8 @@ use std::process::Command;
 
 #[path = "support/root_playbook.rs"]
 mod playbook;
+#[path = "support/root_playbook_props.rs"]
+mod playbook_props;
 #[cfg(target_os = "linux")]
 #[path = "support/root_playbook_pty.rs"]
 mod playbook_pty;

@@ -82,7 +82,8 @@ fn scenario(sandbox: &TestSandbox) -> std::result::Result<(), Failure> {
     let mut second = Run::start(sandbox)?;
     let _second_metadata = second.read_metadata()?;
     drop(second.child.stdin.take());
-    let (second_status, _second_transcript, second_stderr) = second.finish()?;
+    let (second_status, second_transcript, second_stderr) = second.finish()?;
+    ensure_no_secret(&second_transcript, &second_stderr)?;
     if second_status.success() {
         return Err(Failure::Failed(eyre!(
             "the example succeeded after stdin closed without Enter"
@@ -90,12 +91,17 @@ fn scenario(sandbox: &TestSandbox) -> std::result::Result<(), Failure> {
     }
     if !second_stderr.contains(STDIN_CLOSED) {
         return Err(Failure::Failed(eyre!(
-            "the example did not report the closed stdin:\n{second_stderr}"
+            "the example did not report the closed stdin:\n{}",
+            redact_stderr(&second_stderr),
         )));
     }
     ensure_data_dir_exists(sandbox)?;
+    ensure_install_dir_exists(sandbox)?;
     Ok(())
 }
+
+/// Redacts the synthetic password before a failing stderr reaches the logs.
+fn redact_stderr(stderr: &str) -> String { stderr.replace(SECRET, "[REDACTED]") }
 
 /// The connection details printed before the example waits for Enter.
 #[derive(Default)]
@@ -278,7 +284,8 @@ fn ensure_success(status: ExitStatus, stderr: &str) -> std::result::Result<(), F
         Ok(())
     } else {
         Err(Failure::Failed(eyre!(
-            "the example failed ({status:?}):\n{stderr}"
+            "the example failed ({status:?}):\n{}",
+            redact_stderr(stderr),
         )))
     }
 }
@@ -295,13 +302,24 @@ fn ensure_no_secret(stdout: &str, stderr: &str) -> std::result::Result<(), Failu
 
 /// Asserts the data directory survived the stop.
 fn ensure_data_dir_exists(sandbox: &TestSandbox) -> std::result::Result<(), Failure> {
-    let marker = sandbox.data_dir().join("PG_VERSION");
-    if marker.is_file() {
+    ensure_preserved(
+        sandbox.data_dir().join("PG_VERSION").is_file(),
+        sandbox.data_dir(),
+    )
+}
+
+/// Asserts the installation directory survived the stop, as `None` promises.
+fn ensure_install_dir_exists(sandbox: &TestSandbox) -> std::result::Result<(), Failure> {
+    ensure_preserved(sandbox.install_dir().is_dir(), sandbox.install_dir())
+}
+
+/// Asserts a preserved path is present, naming it on failure.
+fn ensure_preserved(present: bool, path: &camino::Utf8Path) -> std::result::Result<(), Failure> {
+    if present {
         Ok(())
     } else {
         Err(Failure::Failed(eyre!(
-            "CleanupMode::None did not preserve {}",
-            sandbox.data_dir(),
+            "CleanupMode::None did not preserve {path}"
         )))
     }
 }

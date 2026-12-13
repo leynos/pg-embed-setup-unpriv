@@ -318,32 +318,7 @@ mod tests {
 
     use std::process::Command;
 
-    use proptest::prelude::*;
-
     use super::parse_examples;
-
-    proptest! {
-        /// Any supported fence pair preserves its generated body.
-        #[test]
-        fn fence_bodies_round_trip(
-            character in prop::sample::select(vec!['`', '~']),
-            length in 3usize..=6,
-            body in "[a-z0-9 ,.!?\\-]{0,80}",
-        ) {
-            let opener = character.to_string().repeat(length);
-            let closer = character.to_string().repeat(length + 1);
-            let doc = format!(
-                "<!-- tested-example: generated -->\n{opener}bash\n{body}\n{closer}\n"
-            );
-            let examples = parse_examples(&doc);
-            prop_assert_eq!(examples.len(), 1);
-            let example = examples.first().expect("one parsed example");
-            prop_assert_eq!(example.id(), "generated");
-            prop_assert_eq!(example.language(), "bash");
-            let expected = format!("{body}\n");
-            prop_assert_eq!(example.script().text(), expected.as_str());
-        }
-    }
 
     /// Whitespace before a language tag does not hide a shell fence.
     #[test]
