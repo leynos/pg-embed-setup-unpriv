@@ -225,9 +225,17 @@ fn run_forwards_environment_overrides_to_the_worker_payload() -> color_eyre::Res
     let marker = temp.path().join("payload-seen");
     let marker_str = marker.to_string_lossy().into_owned();
     let body = format!(
-        "#!/bin/sh\nif grep -q '\"PGPASSFILE\",\"/tmp/pgpass\"' \"$2\" && grep -q \
-         '\"TZ\",\"UTC\"' \"$2\"; then\n  echo ok > '{marker_str}'\nelse\n  echo wrong > \
-         '{marker_str}'\nfi\nexit 0\n"
+        concat!(
+            "#!/bin/sh\n",
+            "if grep -q '\"PGPASSFILE\",\"/tmp/pgpass\"' \"$2\" && ",
+            "grep -q '\"TZ\",\"UTC\"' \"$2\"; then\n",
+            "  echo ok > '{marker}'\n",
+            "else\n",
+            "  echo wrong > '{marker}'\n",
+            "fi\n",
+            "exit 0\n",
+        ),
+        marker = marker_str,
     );
     let env_vars = vec![
         ("PGPASSFILE".to_owned(), Some("/tmp/pgpass".to_owned())),
@@ -240,4 +248,59 @@ fn run_forwards_environment_overrides_to_the_worker_payload() -> color_eyre::Res
         "payload did not carry both overrides: {seen:?}"
     );
     Ok(())
+}
+
+#[test]
+#[serial(privilege_drop_toggle)]
+fn run_kills_a_timed_out_worker_descendant() -> color_eyre::Result<()> {
+    // A timed-out worker is killed as a process-group leader, so its
+    // descendants (a stand-in for `initdb` or `pg_ctl`) die with it. A plain
+    // `child.kill()` would leave the descendant running; this test fails then.
+    let temp = tempfile::tempdir()?;
+    let pidfile = temp.path().join("descendant.pid");
+    let pidfile_str = pidfile.to_string_lossy().into_owned();
+    // The background `sleep` inherits the worker's process group; the worker
+    // records its PID and then blocks past the timeout.
+    let body = format!(
+        concat!(
+            "#!/bin/sh\n",
+            "sleep 30 &\n",
+            "echo $! > '{pidfile}'\n",
+            "wait\n",
+        ),
+        pidfile = pidfile_str,
+    );
+    let err = run_with_script(&body, Duration::from_millis(300))
+        .err()
+        .ok_or_else(|| eyre!("slow worker should time out"))?;
+    ensure!(
+        err.to_string().contains("timed out"),
+        "expected timeout error, got: {err}"
+    );
+
+    let pid: u32 = std::fs::read_to_string(&pidfile)
+        .map_err(|err| eyre!("read descendant pid: {err}"))?
+        .trim()
+        .parse()
+        .map_err(|err| eyre!("parse descendant pid: {err}"))?;
+    ensure!(
+        descendant_is_gone(pid),
+        "descendant {pid} survived the timeout"
+    );
+    Ok(())
+}
+
+/// Whether `pid` no longer exists, polling briefly for the kill to take effect.
+#[cfg(unix)]
+fn descendant_is_gone(pid: u32) -> bool {
+    use nix::{errno::Errno, sys::signal::kill, unistd::Pid};
+
+    let target = Pid::from_raw(i32::try_from(pid).unwrap_or(i32::MAX));
+    for _ in 0..40 {
+        if matches!(kill(target, None), Err(Errno::ESRCH)) {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    false
 }

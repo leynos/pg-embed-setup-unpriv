@@ -32,6 +32,9 @@ mod privileges;
 mod runtime_check;
 #[doc(hidden)]
 pub mod test_support;
+#[cfg(test)]
+#[path = "lib_tests.rs"]
+mod tests;
 #[doc(hidden)]
 pub mod worker;
 pub(crate) mod worker_process;

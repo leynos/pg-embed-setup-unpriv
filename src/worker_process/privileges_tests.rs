@@ -83,22 +83,18 @@ fn configure_pre_exec_demotion_hook_fails_spawn_when_unprivileged() {
     );
 }
 
-/// As an unprivileged caller with no test toggle, `apply()` leaves the command
-/// unchanged and returns `Ok`, so the worker spawns as the current user rather
-/// than failing on `setuid`.
+/// With no test toggle, `apply()` returns `Ok` and the worker spawns: as root
+/// it demotes to `nobody` (and the payload is chowned), and as an unprivileged
+/// caller it leaves the command unchanged. Either way spawning succeeds.
 #[test]
 #[serial(privilege_drop_toggle)]
-fn apply_without_toggle_is_a_no_op_for_an_unprivileged_caller() -> color_eyre::Result<()> {
-    if nix::unistd::geteuid().is_root() {
-        return Ok(());
-    }
-
+fn apply_without_toggle_succeeds_for_both_privilege_modes() -> color_eyre::Result<()> {
     let payload = NamedTempFile::new()?;
     let mut command = Command::new("true");
     apply(payload.path(), &mut command)?;
     ensure!(
         command.spawn().is_ok(),
-        "an unprivileged worker command must spawn"
+        "a worker command must spawn after apply()"
     );
     Ok(())
 }

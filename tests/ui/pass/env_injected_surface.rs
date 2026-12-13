@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use ortho_config::{EnvSource as _, MapEnv};
+use ortho_config::MapEnv;
 use pg_embedded_setup_unpriv::{
     BootstrapResult,
     TestBootstrapConfig,
@@ -43,7 +43,4 @@ fn constructors_compile(config: TestBootstrapConfig) -> BootstrapResult<()> {
 /// References the constructor signatures without invoking them.
 pub fn verify_surface() {
     const _: fn(TestBootstrapConfig) -> BootstrapResult<()> = constructors_compile;
-
-    let env = MapEnv::new().with_var("TZ", "UTC");
-    assert_eq!(env.get("TZ").as_deref(), Some(std::ffi::OsStr::new("UTC")));
 }

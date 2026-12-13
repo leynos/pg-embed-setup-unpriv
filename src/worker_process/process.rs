@@ -226,9 +226,15 @@ impl<'a> WorkerProcess<'a> {
                 ),
                 &output,
             );
-            // A parent-enforced timeout is as transient as the in-process
-            // `LifecycleTimeout`, so mark it for the shared-cluster retry.
-            return Err(transient_failure(&timeout));
+            // A parent-enforced timeout is the subprocess twin of the
+            // in-process `LifecycleTimeout`. Carry the same typed cause, not a
+            // generic `WorkerTransientFailure`, so it stays retryable even after
+            // a binary-cache hit, exactly as an in-process timeout does.
+            return Err(timeout_failure(
+                self.request.operation.error_context(),
+                self.request.timeout.as_secs_f64(),
+                &timeout,
+            ));
         }
 
         Ok(output)
@@ -394,5 +400,20 @@ fn transient_failure(err: &BootstrapError) -> BootstrapError {
     BootstrapError::new(
         kind,
         Report::new(crate::error::WorkerTransientFailure).wrap_err(context),
+    )
+}
+
+/// Marks a parent-enforced worker timeout with the typed [`LifecycleTimeout`]
+/// cause the shared-cluster retry recognises.
+///
+/// Unlike [`transient_failure`], this uses the same timeout marker the
+/// in-process lifecycle uses, so a timeout stays retryable even after a
+/// binary-cache hit, where a generic `WorkerTransientFailure` would not be.
+fn timeout_failure(context: &'static str, seconds: f64, err: &BootstrapError) -> BootstrapError {
+    let kind = err.kind();
+    let detail = format!("{err:?}");
+    BootstrapError::new(
+        kind,
+        Report::new(crate::error::LifecycleTimeout { context, seconds }).wrap_err(detail),
     )
 }

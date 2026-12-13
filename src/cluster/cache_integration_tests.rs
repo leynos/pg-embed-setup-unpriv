@@ -29,6 +29,11 @@ fn timeout() -> BootstrapError {
 }
 
 /// A transient failure a `pg_worker` reported across the subprocess boundary.
+///
+/// This is a plain worker transient (an I/O error during setup), not a timeout.
+/// Like an I/O failure, it points at the cached tree after a cache hit, so a
+/// retry would copy the same tree again; the timeout is handled separately by
+/// [`timeout`], which stays retryable after a cache hit.
 fn worker_transient() -> BootstrapError {
     BootstrapError::new(
         BootstrapErrorKind::Other,
@@ -44,6 +49,7 @@ fn worker_transient() -> BootstrapError {
 #[case::io_after_cache_hit(true, io_failure(), false)]
 #[case::worker_transient_without_cache(false, worker_transient(), true)]
 #[case::worker_transient_after_cache_hit(true, worker_transient(), false)]
+#[case::timeout_without_cache(false, timeout(), true)]
 #[case::timeout_after_cache_hit(true, timeout(), true)]
 fn a_cache_hit_changes_only_the_io_reading(
     #[case] cache_hit: bool,
