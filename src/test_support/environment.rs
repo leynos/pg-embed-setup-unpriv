@@ -54,12 +54,30 @@ where
     K: Into<String>,
     V: AsRef<OsStr>,
 {
+    let mut env = process_environment();
+    let worker_named = apply_overrides(&mut env, overrides);
+    install_worker_unless_named(&mut env, worker_named);
+    env
+}
+
+/// Copies every UTF-8 process variable into a fresh source.
+fn process_environment() -> MapEnv {
     let mut env = MapEnv::new();
     for (key, value) in std::env::vars_os() {
         if let Ok(key_string) = key.into_string() {
             env.insert(key_string, value);
         }
     }
+    env
+}
+
+/// Applies each override, returning whether one named `PG_EMBEDDED_WORKER`.
+fn apply_overrides<I, K, V>(env: &mut MapEnv, overrides: I) -> bool
+where
+    I: IntoIterator<Item = (K, Option<V>)>,
+    K: Into<String>,
+    V: AsRef<OsStr>,
+{
     let mut worker_named = false;
     for (override_key, override_value) in overrides {
         let key = override_key.into();
@@ -69,8 +87,15 @@ where
             None => env.remove(&key),
         }
     }
-    if !worker_named && let Some(worker) = worker_env::worker_binary() {
+    worker_named
+}
+
+/// Installs the test binary's worker unless an override already named one.
+fn install_worker_unless_named(env: &mut MapEnv, worker_named: bool) {
+    if worker_named {
+        return;
+    }
+    if let Some(worker) = worker_env::worker_binary() {
         env.insert("PG_EMBEDDED_WORKER", worker);
     }
-    env
 }

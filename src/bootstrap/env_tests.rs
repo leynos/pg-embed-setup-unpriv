@@ -8,6 +8,8 @@ use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::PermissionsExt;
 
 use ortho_config::MapEnv;
+#[cfg(all(unix, not(target_os = "macos")))]
+use rstest::rstest;
 
 #[cfg(all(unix, not(target_os = "macos")))]
 use super::worker_binary_from_env_with;
@@ -140,9 +142,11 @@ fn prepare_timezone_env_rejects_missing_tzdir() {
     );
 }
 
-#[test]
+#[rstest]
+#[case::root(ExecutionPrivileges::Root)]
+#[case::unprivileged(ExecutionPrivileges::Unprivileged)]
 #[cfg(all(unix, not(target_os = "macos")))]
-fn worker_binary_from_env_accepts_executable_override() {
+fn worker_binary_from_env_accepts_executable_override(#[case] privileges: ExecutionPrivileges) {
     let temp = tempfile::tempdir().expect("tempdir");
     let worker = temp.path().join("pg_worker");
     write_executable(&worker).expect("stage executable fixture");
@@ -151,7 +155,7 @@ fn worker_binary_from_env_accepts_executable_override() {
         Some(worker.to_str().expect("utf8 path")),
     )]);
 
-    let resolved = worker_binary_from_env_with(ExecutionPrivileges::Root, &env)
+    let resolved = worker_binary_from_env_with(privileges, &env)
         .expect("executable override should validate")
         .expect("override should resolve to a path");
     assert_eq!(resolved.as_std_path(), worker);
@@ -222,23 +226,6 @@ fn worker_binary_from_env_discovers_worker_on_path() {
 fn discover_worker_returns_none_when_path_is_absent() {
     let result = discover_worker_from_path_value(None).expect("None PATH should not error");
     assert!(result.is_none(), "expected Ok(None) when PATH is absent");
-}
-
-#[test]
-#[cfg(all(unix, not(target_os = "macos")))]
-fn worker_binary_from_env_accepts_unprivileged_override() {
-    let temp = tempfile::tempdir().expect("tempdir");
-    let worker = temp.path().join("pg_worker");
-    write_executable(&worker).expect("stage executable fixture");
-    let env = map_env(&[(
-        "PG_EMBEDDED_WORKER",
-        Some(worker.to_str().expect("utf8 path")),
-    )]);
-
-    let resolved = worker_binary_from_env_with(ExecutionPrivileges::Unprivileged, &env)
-        .expect("unprivileged execution now validates the worker")
-        .expect("the override should resolve");
-    assert_eq!(resolved.as_std_path(), worker);
 }
 
 #[test]
