@@ -2,11 +2,6 @@
 
 ## Status
 
-Superseded (2026-12-10). The `ScopedEnv` guard and its `ENV_LOCK` were removed
-in 0.9.0; environments are injected through `ortho_config::EnvSource` and the
-prepared values travel to `pg_worker` in the request payload. The historical
-decision is retained below.
-
 Accepted (2026-01-12). The `ScopedEnv` guard serializes environment mutations
 for test helpers using a process-global mutex with poison recovery and
 thread-local re-entrancy. Concurrency tests cover cross-thread serialization
@@ -138,3 +133,11 @@ paths. Acceptance checks are:
 - Cross-process coordination is out of scope; callers should isolate data and
   runtime directories.
 - Other global state remains unprotected.
+
+## Addendum (2026-12-10)
+
+Superseded in 0.9.0. The `ScopedEnv` guard and its `ENV_LOCK` are removed.
+Environments are injected through `ortho_config::EnvSource`, and the prepared
+`HOME`, XDG, `PGPASSFILE`, `TZ` and `TZDIR` values travel to `pg_worker` in the
+request payload instead of being set in the caller's process. The historical
+decision above is retained for context.

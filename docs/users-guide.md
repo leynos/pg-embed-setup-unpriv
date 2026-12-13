@@ -637,8 +637,6 @@ Table 4: Inputs read from the selected environment source.
 
 To inject every input instead, use the environment-aware constructors:
 
-<!-- tested-example: guide-injected-cluster -->
-
 ```rust,no_run
 use ortho_config::MapEnv;
 use pg_embedded_setup_unpriv::{

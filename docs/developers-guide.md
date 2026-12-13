@@ -8,24 +8,29 @@ consumer-facing guidance.
 
 ## Bootstrap configuration sources
 
-`src/bootstrap/mod.rs` resolves every bootstrap through one of two sources
-before the privilege branch runs:
+`src/bootstrap/env_api.rs` holds the entry points and `src/bootstrap/source.rs`
+holds the one resolver they share. Every bootstrap reads its inputs through an
+`ortho_config::EnvSource`:
 
-- `BootstrapSource::Ambient` is used by `run()`, `bootstrap_for_tests()`, and
-  the ambient cluster constructors. It validates `PG_TEST_BACKEND`, calls
-  `PgEnvCfg::load()`, and then reads `PG_EMBEDDED_WORKER` and
-  `PG_SHUTDOWN_TIMEOUT_SECS` in that order. Keep that order: it preserves the
-  error precedence callers already observe.
-- `BootstrapSource::Explicit(TestBootstrapConfig)` is used by
-  `bootstrap_for_tests_with()` and the `*_with` cluster constructors. It takes
-  the supplied `PgEnvCfg` and optional worker binary, shutdown timeout, and
-  release URL, and deliberately skips the ambient reads above.
+- The classic entry points (`run`, `bootstrap_for_tests`,
+  `bootstrap_for_tests_with`) default the source to `ProcessEnv` and delegate
+  to the `*_with_env` variants.
+- `run_with_env`, `bootstrap_for_tests_with_env` and
+  `bootstrap_for_tests_with_config_and_env` take an injected
+  `Arc<E: EnvSource>` (and, for the last, a `TestBootstrapConfig`), so a caller
+  can supply the whole environment without touching the process.
 
-Both sources produce a `ResolvedInputs` value, and the rest of the flow
-(privilege detection, `prepare_bootstrap`, settings construction) is shared.
-When adding a new input, decide which source owns it and document any ambient
-read that remains. `TestBootstrapConfig` lives in `src/bootstrap/config.rs`; its
-`Debug` implementation redacts the password.
+`resolve_inputs(ResolveInputs { kind, cfg, source, privileges, env })` in
+`src/bootstrap/source.rs` is the shared resolver. It selects ambient or
+explicit inputs, and `LaunchPlan::resolve` reads the worker binary, shutdown
+timeout and orphan-watcher toggle from the same `env`. Ambient callers pass
+`ProcessEnv`; explicit callers pass their own source and skip the ambient-only
+reads (`PG_TEST_BACKEND`, `PG_EMBEDDED_WORKER`, `PG_SHUTDOWN_TIMEOUT_SECS`).
+Keep the ambient read order: it preserves the error precedence callers already
+observe. When adding an input, route it through `env` rather than the process
+so an injected source stays closed. `TestBootstrapConfig` lives in
+`src/bootstrap/config.rs`; its `Debug` implementation redacts the password.
+`prepare_bootstrap` and the rest of the flow are shared by both paths.
 
 The shared singleton records its initialization origin in
 `src/test_support/shared_config.rs`. Ambient callers always reuse the cached
@@ -138,6 +143,14 @@ unprivileged surface tests. These legs deliberately avoid root privilege-drop
 coverage, which is a Linux/Unix allowlisted path. macOS root execution fails
 fast through the shared privilege-drop support predicate, while Windows runs
 the worker as the unprivileged current user.
+
+Every lane that runs cluster tests needs `pg_worker`, because each lifecycle
+runs in it. The Linux unprivileged lane builds the worker with the same
+`RUSTFLAGS`, features and rustc as its test step and exports
+`PG_EMBEDDED_WORKER` to the staged binary before testing. The macOS and Windows
+lanes build all bins and export `PG_EMBEDDED_WORKER` in the unprivileged
+surface step (on Windows the path ends in `.exe`), so the suite starts a real
+cluster rather than reporting `WorkerBinaryMissing`.
 
 ## Coverage publication
 
@@ -1237,6 +1250,34 @@ EOF wait: the parent reads a snapshot of what the worker wrote. The same
 capture also stops a worker that writes past a pipe buffer from blocking before
 it exits. On timeout, `terminate_child` kills the whole tree with `taskkill /T`
 under a deadline, so a hung helper cannot outlast the parent's own recovery.
+
+### Worker lifecycle contract
+
+Every cluster lifecycle (setup, start, stop, cleanup) runs in `pg_worker`, so
+the caller's process never starts a server or changes its environment.
+`src/cluster/worker_invoker/mod.rs` owns the dispatch:
+
+- `require_worker` rejects a bootstrap whose `ExecutionMode` is `InProcess` with
+  `BootstrapErrorKind::WorkerBinaryMissing`, naming how to install the worker
+  or set `PG_EMBEDDED_WORKER`.
+- `invoke_worker` (through the sync `WorkerInvoker` and the async
+  `AsyncInvoker`) runs the operation in the worker for
+  `ExecutionMode::Subprocess`. A root caller demotes the worker to `nobody`; an
+  unprivileged caller runs it as itself.
+
+The worker and parent share one exit-code contract: `pg_worker` exits
+`TRANSIENT_EXIT_CODE` (75) when a failure may succeed on retry, and the parent
+maps that code to `WorkerTransientFailure` so the shared-cluster retry policy
+applies. Any other non-zero code is a hard failure.
+
+### Test conventions for the injected environment
+
+Tests never mutate the process environment. `test_support::injected_env`
+captures the process values into a `MapEnv`, and `injected_env_with` overrides
+or removes individual keys. A test that genuinely must write the process
+environment runs its body through `test_support::in_child_process`. Shared
+clusters take the source explicitly through the `*_in` entry points, such as
+`shared_cluster_handle_in` and `shared_cluster_handle_with_config_in`.
 
 ## Windows shutdown hook
 
