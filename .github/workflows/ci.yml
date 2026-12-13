@@ -132,11 +132,24 @@ jobs:
         run: cargo fetch --locked
       - name: Install cargo-nextest
         run: cargo binstall -y cargo-nextest@0.9.122
+      # Every cluster lifecycle runs in `pg_worker`, so the unprivileged lane
+      # needs the same accessible worker the root lane installs. Building it
+      # first also means `cargo nextest` reuses the binary rather than racing a
+      # second build of it.
+      - name: Build and stage the worker (unprivileged)
+        if: ${{ matrix.privilege == 'unprivileged' }}
+        run: |
+          cargo build --bin pg_worker
+          worker_dir="$(mktemp -d /tmp/pg-worker-ci.XXXXXX)"
+          chmod 755 "$worker_dir"
+          install -m 755 "$PWD/target/debug/pg_worker" "$worker_dir/pg_worker"
+          echo "PG_EMBEDDED_WORKER=$worker_dir/pg_worker" >> "$GITHUB_ENV"
       - name: Test with all features (unprivileged)
         if: ${{ matrix.privilege == 'unprivileged' }}
         # setup-rust exports the sccache wrapper for the whole job. This step
         # and the serial-group step below run plain rustc so `show-config`
         # reuses the build made here rather than recompiling every test target.
+        # `PG_EMBEDDED_WORKER` comes from the staging step above.
         env:
           RUSTC_WRAPPER: ""
         run: >-

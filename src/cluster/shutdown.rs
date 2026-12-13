@@ -2,7 +2,9 @@
 //!
 //! Every cluster lifecycle runs through `pg_worker`, so shutdown always asks
 //! the worker to stop the server, then removes the directories the cleanup mode
-//! allows. The async drop path remains best-effort because a dropped future has
+//! allows. The worker runs as the cluster's own user, so a second pass in the
+//! invoker's security context removes any parent directory the worker could not
+//! unlink. The async drop path remains best-effort because a dropped future has
 //! no runtime to await on.
 
 use std::fmt::Display;
@@ -88,9 +90,26 @@ fn stop_worker_managed_with_runtime(
         warn_stop_failure(context, err);
     }
     if result.is_ok() {
+        // The worker runs as the cluster's service user, which owns the data
+        // tree but not the root-owned parent the install directory sits under.
+        // Removing a derived install tree therefore happens here, in the
+        // invoker's own security context, as it did before every lifecycle
+        // moved into the worker.
         cleanup::cleanup_worker_managed_with_runtime(runtime, bootstrap, env_vars, context);
+        cleanup_in_own_context(bootstrap, context);
     }
     result
+}
+
+/// Removes directories the worker cannot, using the invoker's own identity.
+///
+/// The worker runs as the cluster's service user, which owns the data tree but
+/// not necessarily the parent a derived install directory sits under. Running
+/// the in-process cleanup afterwards lets the invoker unlink what the worker
+/// could not; a directory the worker already removed is reported as missing,
+/// so the repetition is harmless.
+fn cleanup_in_own_context(bootstrap: &TestBootstrapSettings, context: &str) {
+    cleanup::cleanup_in_process(bootstrap.cleanup_mode, &bootstrap.settings, context);
 }
 
 /// Synchronous drop path: stops the cluster using the owned runtime.

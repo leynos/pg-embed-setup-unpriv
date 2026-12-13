@@ -10,6 +10,8 @@ use std::os::unix::fs::PermissionsExt;
 use ortho_config::MapEnv;
 
 #[cfg(all(unix, not(target_os = "macos")))]
+use super::worker_binary_from_env_with;
+#[cfg(all(unix, not(target_os = "macos")))]
 use super::{BootstrapErrorKind, WORKER_BINARY_NAME};
 use super::{
     DEFAULT_SHUTDOWN_TIMEOUT,
@@ -20,8 +22,8 @@ use super::{
     shutdown_timeout_from_env_with,
     validate_shutdown_timeout_secs,
     validate_worker_path,
-    worker_binary_from_env_with,
 };
+#[cfg(all(unix, not(target_os = "macos")))]
 use crate::bootstrap::mode::ExecutionPrivileges;
 
 /// Builds an injected source from explicit set/unset pairs.

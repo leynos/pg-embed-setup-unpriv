@@ -62,6 +62,12 @@ cfg_privilege_drop! {
 /// before `exec`. Unsupported platforms treat the helper as a no-op so tests and
 /// non-Unix builds continue to function.
 ///
+/// The demotion happens only when the caller is privileged. An unprivileged
+/// caller has no credentials to shed, and `setuid`/`setgid` would fail in the
+/// pre-exec hook, so its worker runs as the current user. This matters now that
+/// every lifecycle runs in the worker: an unprivileged test cluster would
+/// otherwise fail to start its worker at all.
+///
 /// # Errors
 ///
 /// Returns an error if resolving the "nobody" account fails or if updating the
@@ -94,15 +100,34 @@ cfg_privilege_drop! {
     // Tracks nesting so privilege drop stays disabled while any guard is held.
     static SKIP_PRIVILEGE_DROP: AtomicUsize = AtomicUsize::new(0);
 
+    /// Returns whether this process holds the credentials that demotion sheds.
+    ///
+    /// An unprivileged caller has nothing to drop, and `setuid`/`setgid` would
+    /// fail in the pre-exec hook, so its worker must run as the current user.
+    fn caller_is_privileged() -> bool { nix::unistd::geteuid().is_root() }
+
     fn apply_unix(payload_path: &Path, command: &mut Command) -> BootstrapResult<()> {
+        let is_privileged = caller_is_privileged();
+
         let span = info_span!(
             target: LOG_TARGET,
             "privilege_drop",
-            payload = %payload_path.display()
+            payload = %payload_path.display(),
+            is_privileged
         );
         let _entered = span.enter();
 
+        // The test toggle is honoured first so a test that disables privilege
+        // drop observes its own log line whether or not it runs as root.
         if skip_privilege_drop(payload_path) {
+            return Ok(());
+        }
+        if !is_privileged {
+            info!(
+                target: LOG_TARGET,
+                payload = %payload_path.display(),
+                "skipping privilege drop for an unprivileged caller"
+            );
             return Ok(());
         }
 
