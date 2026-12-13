@@ -1235,9 +1235,8 @@ handles open for the server's lifetime. A pipe read would block until the
 server stopped, even after the worker had exited successfully. A file has no
 EOF wait: the parent reads a snapshot of what the worker wrote. The same
 capture also stops a worker that writes past a pipe buffer from blocking before
-it exits. On timeout, `terminate_child` kills the whole tree with
-`taskkill /T` under a deadline, so a hung helper cannot outlast the
-parent's own recovery.
+it exits. On timeout, `terminate_child` kills the whole tree with `taskkill /T`
+under a deadline, so a hung helper cannot outlast the parent's own recovery.
 
 ## Windows shutdown hook
 
