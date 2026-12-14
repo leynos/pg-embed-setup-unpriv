@@ -32,7 +32,12 @@ UPLOAD = "actions/upload-artifact@"
 GATE_ID = "gate"
 GATE_STEP = "Decide whether the schedule has work to do"
 GATE_SCRIPT = "python3 scripts/loom_schedule_gate.py"
-EXPLORE_CONDITION = "${{ steps.gate.outputs.explore == 'true' }}"
+#: The condition every costing step carries. It is an inequality on purpose:
+#: an equality against `'true'` would also match an *absent* output and skip
+#: every costing step, so a gate that ever failed to publish would silently
+#: retire the daily check instead of running it. Only an explicit `false`
+#: skips, and the gate publishes that string in every other case.
+EXPLORE_CONDITION = "${{ steps.gate.outputs.explore != 'false' }}"
 REPORT_DIR = "target/loom-report"
 
 #: The steps the gate may skip -- everything that restores a cache, installs a
@@ -164,6 +169,24 @@ def test_the_no_op_step_set_is_complete() -> None:
     assert not unguarded, f"costing steps run without the gate: {unguarded}"
     assert len(costing) == len(COSTING_STEP_NAMES), (
         "the guarded step list must name every cache, toolchain and model step"
+    )
+
+
+def test_the_condition_fails_open_on_an_absent_output() -> None:
+    """An absent output must explore, not skip.
+
+    `steps.gate.outputs.explore` is empty when the gate produced nothing, for
+    example if its step were ever removed or its output renamed. An equality
+    test against `'true'` would read that absence as a skip and quietly stop
+    every model run, which is the one failure the issue forbids. The condition
+    must therefore be true for the empty string and false only for `'false'`.
+    """
+    expression = EXPLORE_CONDITION
+    value = expression.split("outputs.explore", 1)[1].strip(" }")
+
+    assert value.startswith("!="), "the condition must not be an equality"
+    assert value == "!= 'false'", (
+        "only an explicit false may skip; an absent output must explore"
     )
 
 

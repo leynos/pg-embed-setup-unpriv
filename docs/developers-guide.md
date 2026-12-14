@@ -1089,7 +1089,10 @@ The check is bounded to one run listing (`per_page=5`), at most five job
 listings, a ten-second socket timeout and a thirty-second whole-check deadline.
 Any refusal, unreadable body or expired deadline is logged and the lane
 explores: the gate's only safe failure is to run. It always exits zero, so its
-own fault cannot retire the daily check.
+own fault cannot retire the daily check. Each conditioned step tests
+`steps.gate.outputs.explore != 'false'`, not an equality against `'true'`, so
+an absent output explores rather than skips; only the gate's explicit `false`
+turns the models off.
 
 The consequence is deliberate: a direct push that changes `main` counts as a
 merge, and several merges between two daily triggers coalesce into one

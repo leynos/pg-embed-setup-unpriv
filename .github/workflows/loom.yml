@@ -77,9 +77,12 @@ jobs:
           --report-dir target/loom-report
       # Every step that would pay for exploration is conditioned on the gate:
       # the two caches, both toolchain setups and the model run are the work
-      # this issue exists to avoid paying for twice.
+      # this issue exists to avoid paying for twice. The condition tests for
+      # `!= 'false'` rather than `== 'true'` on purpose: if the gate step ever
+      # produced no output, an equality test would skip every one of them and
+      # silently retire the daily check, while this spelling keeps exploring.
       - name: Cache Cargo registry and target
-        if: ${{ steps.gate.outputs.explore == 'true' }}
+        if: ${{ steps.gate.outputs.explore != 'false' }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: |
@@ -92,25 +95,25 @@ jobs:
           # compile the same binary.
           key: loom-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml') }}-loom-tests
       - name: Cache rustup toolchains
-        if: ${{ steps.gate.outputs.explore == 'true' }}
+        if: ${{ steps.gate.outputs.explore != 'false' }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ~/.rustup/toolchains
           key: loom-rustup-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml') }}
       - name: Setup Rust
-        if: ${{ steps.gate.outputs.explore == 'true' }}
+        if: ${{ steps.gate.outputs.explore != 'false' }}
         uses: leynos/shared-actions/.github/actions/setup-rust@a84a9e93fef3e4698bc736833c0900e52a9fc3a1
         with:
           install-mold: 'true'
       - name: Setup uv
-        if: ${{ steps.gate.outputs.explore == 'true' }}
+        if: ${{ steps.gate.outputs.explore != 'false' }}
         uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e
         with:
           enable-cache: false
       - name: Run Loom models
         # Local admission wrappers do not exist on a hosted runner, and the
         # step owns its own compilation. A skipped run never reaches it.
-        if: ${{ steps.gate.outputs.explore == 'true' }}
+        if: ${{ steps.gate.outputs.explore != 'false' }}
         env:
           RUSTC_WRAPPER: ''
         timeout-minutes: 60
