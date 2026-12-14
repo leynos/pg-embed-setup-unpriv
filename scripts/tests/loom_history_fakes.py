@@ -94,10 +94,15 @@ def run_entry(
     *,
     event: str = "schedule",
     sha: str = SHA,
-    status: str = "completed",
-    conclusion: str | None = "success",
+    outcome: tuple[str, str | None] = ("completed", "success"),
 ) -> dict[str, object]:
-    """Return one listing entry, scheduled and on `sha` unless told otherwise."""
+    """Return one listing entry, scheduled and on `sha` unless told otherwise.
+
+    ``outcome`` carries the run's ``(status, conclusion)`` pair. Grouping the
+    two keeps this builder within the argument count the repository's code
+    health gate allows, and the pair always travels together in the API.
+    """
+    status, conclusion = outcome
     return {
         "id": identifier,
         "event": event,

@@ -217,17 +217,34 @@ def model_step_outcome(document: object) -> str:
         `cancelled` or `skipped`), `incomplete` while it has not, or `missing`
         when no job carries it.
     """
+    step = next(_model_steps(document), None)
+    return STEP_MISSING if step is None else _step_outcome(step)
+
+
+def _model_steps(document: object) -> typ.Iterator[typ.Mapping[str, object]]:
+    """Yield every step named as the model step, across the run's jobs.
+
+    A separate generator keeps `model_step_outcome` flat: the two nested
+    loops live here, over one comprehension, rather than as a ladder of
+    guards inside the decision.
+    """
+    return (
+        step
+        for steps in _job_steps(document)
+        for step in steps
+        if step.get("name") == MODEL_STEP
+    )
+
+
+def _job_steps(document: object) -> typ.Iterator[list[typ.Mapping[str, object]]]:
+    """Yield each job's list of step mappings, skipping malformed entries."""
     jobs = document.get("jobs") if isinstance(document, dict) else None
     if not isinstance(jobs, list):
-        return STEP_MISSING
+        return
     for job in jobs:
         steps = job.get("steps") if isinstance(job, dict) else None
-        if not isinstance(steps, list):
-            continue
-        for step in steps:
-            if isinstance(step, dict) and step.get("name") == MODEL_STEP:
-                return _step_outcome(step)
-    return STEP_MISSING
+        if isinstance(steps, list):
+            yield [step for step in steps if isinstance(step, dict)]
 
 
 def _step_outcome(step: typ.Mapping[str, object]) -> str:

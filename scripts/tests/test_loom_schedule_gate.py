@@ -102,7 +102,7 @@ def test_a_failed_cancelled_or_incomplete_run_explores_again(
         {
             "/jobs": model_step("success"),
             "/runs?": listing(
-                run_entry(status=status, conclusion=conclusion)
+                run_entry(outcome=(status, conclusion))
             ),
         }
     )
@@ -127,7 +127,7 @@ def test_a_green_run_whose_model_step_did_not_succeed_explores(
     seam = Canned(
         {
             "/jobs": model_step(outcome),
-            "/runs?": listing(run_entry(conclusion="success")),
+            "/runs?": listing(run_entry(outcome=("completed", "success"))),
         }
     )
 
@@ -163,7 +163,7 @@ def test_a_run_failing_after_its_models_passed_explores() -> None:
     seam = Canned(
         {
             "/jobs": model_step("success"),
-            "/runs?": listing(run_entry(conclusion="failure")),
+            "/runs?": listing(run_entry(outcome=("completed", "failure"))),
         }
     )
 
@@ -296,8 +296,8 @@ def test_a_skipped_run_links_the_first_success_and_ignores_older_failures() -> N
         {
             "/jobs": model_step("success"),
             "/runs?": listing(
-                run_entry(10, conclusion="success"),
-                run_entry(9, conclusion="failure"),
+                run_entry(10, outcome=("completed", "success")),
+                run_entry(9, outcome=("completed", "failure")),
             ),
         }
     )
