@@ -48,7 +48,7 @@ password you type:
 set +x
 
 # Type the password at the hidden prompt. -r preserves backslashes, and
-# IFS= preserves leading and trailing whitespace.
+# IFS= (the internal field separator) preserves leading and trailing whitespace.
 IFS= read -rs PG_PASSWORD
 ```
 
@@ -80,11 +80,18 @@ For an existing cluster, enter the password that initialized it. The helper
 reuses the existing data directory, and `PG_PASSWORD` does not change the
 cluster's password. If you do not have that password, keep the configuration
 exports from the fence, skip the password lines, run `unset PG_PASSWORD`, and
-run the example directly. The bootstrap then reads the password stored in
-`$PG_RUNTIME_DIR/.pgpass`. A `password` supplied by a configuration file also
-counts as explicit, so remove it before relying on the stored value. An exported
-`PG_PASSWORD` overrides the stored password and can cause authentication
-failures.
+invoke the example directly rather than through the guarded fence (whose
+`PG_PASSWORD` check would reject the unset value):
+
+<!-- tested-example: root-playbook-existing-cluster-direct -->
+```sh
+cargo run --release --example root_playbook_cluster
+```
+
+The bootstrap then reads the password stored in `$PG_RUNTIME_DIR/.pgpass`. A
+`password` supplied by a configuration file also counts as explicit, so remove
+it before relying on the stored value. An exported `PG_PASSWORD` overrides the
+stored password and can cause authentication failures.
 
 ### Using the RAII helper from code
 
@@ -193,17 +200,31 @@ export PGHOST="<host printed by the example>"
 export PGPORT="<port printed by the example>"
 export PGUSER="<user printed by the example>"
 
+# Prefer a psql already on PATH; otherwise add the embedded client's bin
+# directory, which versioned installs nest under <version>/bin.
+if ! command -v psql >/dev/null 2>&1; then
+  PSQL_BIN="$(find "${PG_RUNTIME_DIR:-/var/tmp/pg-embedded-testing/install}" \
+    -path '*/bin/psql' -type f 2>/dev/null | sort -V | tail -n 1)"
+  if [ -n "$PSQL_BIN" ]; then
+    PATH="$(dirname "$PSQL_BIN"):$PATH"
+    export PATH
+  fi
+fi
+
 if [ -z "${PGPASSWORD:+set}" ]; then
   printf '%s\n' 'PGPASSWORD is unset or empty; supply the cluster password.' >&2
+  false
+elif ! command -v psql >/dev/null 2>&1; then
+  printf '%s\n' 'no psql on PATH and none found under PG_RUNTIME_DIR' >&2
   false
 else
   export PGPASSWORD
 
   # Run a schema migration script.
-  psql -d postgres -f schema/migrations/001_initial.sql
+  psql -X -d postgres -f schema/migrations/001_initial.sql
 
   # Execute ad-hoc SQL.
-  psql -d postgres -c "CREATE TABLE users (id SERIAL PRIMARY KEY, name TEXT NOT NULL);"
+  psql -X -d postgres -c "CREATE TABLE users (id SERIAL PRIMARY KEY, name TEXT NOT NULL);"
 fi
 ```
 

@@ -70,7 +70,10 @@ fn run(
     password: &str,
 ) -> std::result::Result<std::process::Output, PsqlFailure> {
     Command::new(psql)
+        // `-X` skips `.psqlrc`, so a personal startup script cannot discard
+        // the probe's connection or otherwise change its behaviour.
         .args([
+            "-X",
             "-h",
             target.host,
             "-p",

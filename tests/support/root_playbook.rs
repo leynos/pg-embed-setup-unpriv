@@ -312,6 +312,50 @@ pub(crate) fn guarded_command(fence: Script<'_>) -> &'static str {
     }
 }
 
+/// Returns whether `token` assigns a concrete value to a password variable.
+///
+/// A bare `$NAME` or `${NAME}` is a variable expansion, which the documented
+/// recipes allow, and empty values are rejected by the documented guards
+/// rather than here. Anything else is a literal: a plain word, an ANSI-C
+/// `$'...'` string, or a `${NAME:-fallback}` / `${NAME-fallback}` whose
+/// fallback is a literal password.
+pub(crate) fn assigns_literal_password(token: &str) -> bool {
+    ["PG_PASSWORD=", "PGPASSWORD="].into_iter().any(|prefix| {
+        token.strip_prefix(prefix).is_some_and(|value| {
+            let unquoted = value.trim_start_matches(['"', '\'']);
+            if unquoted.is_empty() {
+                return false;
+            }
+            if !unquoted.starts_with('$') {
+                return true;
+            }
+            if unquoted.starts_with("$'") {
+                return true;
+            }
+            fallback_is_literal(unquoted)
+        })
+    })
+}
+
+/// Returns whether a `${...}` expansion carries a literal default value.
+fn fallback_is_literal(unquoted: &str) -> bool {
+    let Some(inner) = unquoted
+        .strip_prefix("${")
+        .and_then(|rest| rest.split_once('}').map(|(inner, _)| inner))
+    else {
+        return false;
+    };
+    let Some(fallback) = inner
+        .split_once(":-")
+        .or_else(|| inner.split_once('-'))
+        .map(|(_, fallback)| fallback)
+    else {
+        return false;
+    };
+    let unquoted_fallback = fallback.trim_start_matches(['"', '\'']);
+    !unquoted_fallback.is_empty() && !unquoted_fallback.starts_with('$')
+}
+
 #[cfg(test)]
 mod tests {
     //! Parser regressions for the tested-example markers.

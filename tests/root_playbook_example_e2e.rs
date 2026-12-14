@@ -167,16 +167,26 @@ struct Run {
 impl Run {
     /// Starts the example against `sandbox`.
     fn start(sandbox: &TestSandbox) -> std::result::Result<Self, Failure> {
-        // `with_env` scopes the time-zone environment for the child and hands
-        // the same variables back; `spawn` already sets them on the command.
-        sandbox.with_env(sandbox.env_without_timezone(), |_env| Self::spawn(sandbox))
+        let vars = sandbox.env_without_timezone();
+        // `with_env` asserts the runtime directory sits under the sandbox; the
+        // same variables are applied to the child `Command` explicitly so a
+        // spawn sees the staged worker path and the time-zone removals.
+        sandbox.with_env(vars.clone(), |_env| Self::spawn(&vars))
     }
 
-    /// Spawns the example with its connection details overridden.
-    fn spawn(sandbox: &TestSandbox) -> std::result::Result<Self, Failure> {
-        let mut child = Command::new(playbook_e2e_bin::example_binary())
-            .env("PG_RUNTIME_DIR", sandbox.install_dir())
-            .env("PG_DATA_DIR", sandbox.data_dir())
+    /// Spawns the example with the sandbox environment and `SECRET`.
+    fn spawn(
+        vars: &[(std::ffi::OsString, Option<std::ffi::OsString>)],
+    ) -> std::result::Result<Self, Failure> {
+        let mut command = Command::new(playbook_e2e_bin::example_binary());
+        for (key, assignment) in vars {
+            match assignment {
+                Some(value) => command.env(key, value),
+                None => command.env_remove(key),
+            };
+        }
+        // Apply the secret after the sandbox defaults so it cannot be replaced.
+        let mut child = command
             .env("PG_SUPERUSER", "postgres")
             .env("PG_PASSWORD", SECRET)
             .stdin(Stdio::piped())
@@ -250,6 +260,27 @@ impl Run {
             .wait()
             .map_err(|err| Failure::Failed(eyre!("wait for the example: {err}")))?;
         Ok((status, format!("{}{rest}", self.transcript), stderr))
+    }
+}
+
+impl Drop for Run {
+    /// Stops an example abandoned by an early assertion so its cluster is not
+    /// shutting down while the sandbox removes the directories.
+    ///
+    /// `finish` already waits, so a `try_wait` that reports the child exited
+    /// (or could not be queried) returns at once; only a still-running child
+    /// is given a bounded grace period before it is killed.
+    fn drop(&mut self) {
+        drop(self.child.stdin.take());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while std::time::Instant::now() < deadline {
+            if !matches!(self.child.try_wait(), Ok(None)) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        let _killed = self.child.kill();
+        let _reaped = self.child.wait();
     }
 }
 

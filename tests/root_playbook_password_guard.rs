@@ -4,13 +4,10 @@
 //! identifier and asks the reader to supply a strong, unique password without
 //! echoing it. These tests load the shipped fences through that marker
 //! protocol, validate that every fence is marked, unique, terminated, and
-//! parses as Bash, and run the password fences with stub commands. A later
-//! edit cannot silently drop a guard, accept an empty password, run the helper
-//! anyway, or print the secret in an ordinary, traced, or interactive shell.
-//!
-//! The fences are Bash, so the tests run only on Unix hosts, and this suite
-//! follows the style guide's privileged-recipe exception: fences are marked
-//! and parsed, and password handoffs run with stubs.
+//! parses as Bash, and run the password fences with stub commands, so a later
+//! edit cannot drop a guard, accept an empty password, run the helper anyway,
+//! or print the secret. The Bash fences run only on Unix hosts, and password
+//! handoffs run with stubs, per the style guide's privileged-recipe exception.
 
 #![cfg(unix)]
 
@@ -35,6 +32,7 @@ use playbook::{
     Script,
     Secret,
     TRICKY_SECRET,
+    assigns_literal_password,
     documented_examples,
     guarded_command,
     parse_examples,
@@ -309,20 +307,6 @@ fn a_supplied_psql_password_reaches_every_command() {
     );
 }
 
-/// Returns whether `token` assigns a concrete value to a password variable.
-///
-/// A leading `$` marks a variable expansion, which the documented recipes
-/// allow; a quoted expansion is still an expansion. Empty values are rejected
-/// by the documented guards rather than here.
-fn assigns_literal_password(token: &str) -> bool {
-    ["PG_PASSWORD=", "PGPASSWORD="].into_iter().any(|prefix| {
-        token.strip_prefix(prefix).is_some_and(|value| {
-            let unquoted = value.trim_start_matches(['"', '\'']);
-            !unquoted.is_empty() && !unquoted.starts_with('$')
-        })
-    })
-}
-
 /// Proves the playbook assigns no literal password to either variable.
 #[test]
 fn the_playbook_embeds_no_known_password() {
@@ -339,6 +323,22 @@ fn the_playbook_embeds_no_known_password() {
     assert!(
         !PLAYBOOK.contains("postgres_pass"),
         "the known password literal is still present",
+    );
+}
+
+/// Proves the scanner flags the literal forms a password could hide in.
+#[rstest::rstest]
+#[case("PGPASSWORD='hunter2'", true)]
+#[case("PG_PASSWORD=$'\\x68unter2'", true)]
+#[case("PG_PASSWORD=${PG_PASSWORD:-hunter2}", true)]
+#[case("PG_PASSWORD=$PG_PASSWORD", false)]
+#[case("PG_PASSWORD=${STORED_PASSWORD}", false)]
+#[case("PG_PASSWORD=", false)]
+fn the_password_scanner_flags_literals(#[case] token: &str, #[case] is_literal: bool) {
+    assert_eq!(
+        assigns_literal_password(token),
+        is_literal,
+        "{token:?} literal judgement",
     );
 }
 

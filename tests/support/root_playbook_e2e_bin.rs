@@ -1,35 +1,25 @@
 //! Resolves the `root_playbook_cluster` example binary for the e2e test.
 //!
 //! `cargo nextest run --all-targets` runs tests but does not build examples, so
-//! a test run alone leaves no example binary. When one already exists beside
-//! the test executable, the ancestor search finds it. Otherwise the fallback
-//! builds the example and returns the exact path Cargo reports, so a
-//! release-profile test still finds the debug binary the fallback produced.
+//! a test run alone leaves no example binary. Building once per test process
+//! through Cargo and returning the executable it reports keeps the binary
+//! fresh: an existing-but-stale file from an earlier build is rebuilt through
+//! Cargo, which is a no-op when the source is unchanged.
 
 use std::{
     path::PathBuf,
     process::{Command, Stdio},
+    sync::OnceLock,
 };
 
 /// The example this test drives.
 const EXAMPLE: &str = "root_playbook_cluster";
 
-/// Returns the example binary, building it when nextest did not.
-pub(crate) fn example_binary() -> PathBuf {
-    if let Some(binary) = find_example_binary() {
-        return binary;
-    }
-    build_example()
-}
+/// The built example path, resolved once per test process.
+static EXAMPLE_BINARY: OnceLock<PathBuf> = OnceLock::new();
 
-/// Finds the example binary in an ancestor's `examples` directory.
-fn find_example_binary() -> Option<PathBuf> {
-    let executable = std::env::current_exe().expect("current test executable");
-    executable.ancestors().find_map(|ancestor| {
-        let candidate = ancestor.join("examples").join(EXAMPLE);
-        candidate.is_file().then_some(candidate)
-    })
-}
+/// Returns the example binary, building it once per process through Cargo.
+pub(crate) fn example_binary() -> PathBuf { EXAMPLE_BINARY.get_or_init(build_example).clone() }
 
 /// Builds the example and returns the executable path Cargo reports.
 fn build_example() -> PathBuf {
