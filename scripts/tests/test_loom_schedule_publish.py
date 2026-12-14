@@ -27,7 +27,7 @@ sys.path.insert(0, str(SCRIPTS))
 # insertion above, so these imports cannot precede it.
 import loom_schedule_gate  # noqa: E402
 from loom_fetch import Fetched, HistoryError, HttpFetcher  # noqa: E402
-from loom_history import CHECK_SECONDS, History, parse_runs  # noqa: E402
+from loom_history import parse_runs  # noqa: E402
 
 from loom_history_fakes import OTHER_SHA, SHA, run_entry  # noqa: E402
 
@@ -76,8 +76,18 @@ def test_the_gate_exits_zero_even_when_it_skips(tmp_path: Path) -> None:
     assert "explore=true" in output.read_text(encoding="utf-8")
 
 
-def test_an_unexpected_fault_still_publishes_exploration() -> None:
-    """The one safe failure is to run; a crashed gate must not skip."""
+def test_an_unexpected_fault_still_publishes_exploration(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A defect the gate did not anticipate must still explore, not skip.
+
+    The broad catch in `_verdict` is the whole guarantee: this gate's only
+    safe failure is to run. A fetcher that raises something other than the
+    documented `HistoryError` -- a plain bug -- must still leave `explore=true`
+    in the output and exit zero, or a defect here would quietly retire the
+    daily check. The test drives `main` end to end with such a fetcher rather
+    than asserting the raise, so it proves the assurance the module claims.
+    """
 
     class Exploding:
         """Raise anything but `HistoryError`, as a bug would."""
@@ -86,18 +96,32 @@ def test_an_unexpected_fault_still_publishes_exploration() -> None:
             """Fail as a defect would, not as a documented refusal does."""
             raise TypeError("a defect the gate did not anticipate")
 
-    broken = History(
-        fetcher=Exploding(),
-        api="https://api.github.com",
-        repository="loey/pg",
-        deadline=CHECK_SECONDS + 1.0,
-        clock=lambda: 0.0,
+    monkeypatch.setattr(loom_schedule_gate, "HttpFetcher", lambda token: Exploding())
+    output = tmp_path / "output"
+    summary = tmp_path / "summary"
+
+    code = loom_schedule_gate.main(
+        [
+            "--event",
+            "schedule",
+            "--api",
+            "https://api.github.com",
+            "--repository",
+            "loey/pg",
+            "--sha",
+            SHA,
+            "--output",
+            str(output),
+            "--summary",
+            str(summary),
+        ]
     )
 
-    with pytest.raises(TypeError):
-        # The guarded decision handles only the errors it documents; the
-        # top-level `_verdict` is what turns anything else into exploration.
-        loom_schedule_gate.guarded_decide(broken, SHA, "schedule")
+    assert code == 0, "a fault must not fail the lane"
+    assert "explore=true" in output.read_text(encoding="utf-8"), (
+        "an unexpected fault must still publish exploration"
+    )
+    assert "failed unexpectedly" in output.read_text(encoding="utf-8")
 
 
 def test_the_http_fetcher_sends_the_token_in_a_header(monkeypatch: pytest.MonkeyPatch) -> None:
