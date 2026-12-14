@@ -14,6 +14,7 @@ mod durability;
 mod env_source_double;
 mod error;
 pub mod extensions;
+pub mod fixtures;
 mod fs;
 #[cfg(all(test, feature = "loom-tests"))]
 mod loom_model;
@@ -189,11 +190,10 @@ pub use cluster::{
     TestClusterConnection,
 };
 use color_eyre::eyre::{Context, eyre};
-#[doc(hidden)]
-pub use error::BootstrapResult;
 pub use error::{
     BootstrapError,
     BootstrapErrorKind,
+    BootstrapResult,
     PgEmbeddedError as Error,
     PgEmbeddedError,
     PrivilegeError,

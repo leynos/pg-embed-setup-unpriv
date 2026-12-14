@@ -19,6 +19,7 @@ mod serial;
 #[path = "../support/skip.rs"]
 mod skip;
 
+mod documented_paths;
 mod process_utils;
 mod steps;
 mod unit_tests;
