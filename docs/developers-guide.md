@@ -1065,6 +1065,36 @@ UTC schedule, and the profile a manual dispatch chooses (defaulting to
 to select the Cargo executable. Each summary records the command that repeats
 the run with those inputs, quoting any path that needs it.
 
+### The schedule gate
+
+A daily trigger costs almost nothing; the exploration behind it does. The first
+step of the workflow, after checkout and before any cache or toolchain, is
+`scripts/loom_schedule_gate.py`. It asks GitHub one bounded, read-only
+question: has an earlier `schedule` run of this workflow on this exact commit
+already completed the model step successfully? If so it publishes
+`explore=false`, and the cache restorations, both toolchain setups and the
+model run are skipped. The step summary and the uploaded report directory
+record the commit and link the qualifying run.
+
+Only one shape is proof: a run of this workflow, triggered by the schedule, on
+the event SHA, whose own conclusion is `success` and whose `Run Loom models`
+step finished `success`. A pull request, a manual dispatch (including one that
+chose `scheduled`), a green run whose model step was skipped or cancelled, and
+a failed, cancelled or unfinished attempt are each reported as no proof, in
+writing, and the lane explores as it always did. The commit is `github.sha`,
+never a fresh lookup of `main`, so the skip can only name the commit this run
+checked out.
+
+The check is bounded to one run listing (`per_page=5`), at most five job
+listings, a ten-second socket timeout and a thirty-second whole-check deadline.
+Any refusal, unreadable body or expired deadline is logged and the lane
+explores: the gate's only safe failure is to run. It always exits zero, so its
+own fault cannot retire the daily check.
+
+The consequence is deliberate: a direct push that changes `main` counts as a
+merge, and several merges between two daily triggers coalesce into one
+exploration on the newest commit.
+
 `make test-loom` runs `uv run --script scripts/loom_runner.py`. The runner
 builds the library test binary once with
 `--features loom-tests --lib --no-run`, reads the binary's `--list --ignored`

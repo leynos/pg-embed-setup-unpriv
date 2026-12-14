@@ -20,6 +20,9 @@ name: Loom
 
 permissions:
   contents: read
+  # Read-only, and the only scope the schedule gate needs: it lists this
+  # workflow's own runs and their jobs. Nothing in the lane writes.
+  actions: read
 
 # A pull request supersedes its own earlier runs. A scheduled or manual run is
 # never cancelled by a newer one, so a long exploration is not thrown away.
@@ -53,7 +56,30 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      # The daily trigger stays cheap: it asks whether this exact commit
+      # already passed the scheduled models, and skips the rest of the lane if
+      # so. The gate runs first, before any cache or toolchain, so a no-op
+      # costs one runner start-up and one bounded API read. It always exits
+      # zero and always publishes an output; a pull request and a manual
+      # dispatch are told to explore without consulting the history.
+      - name: Decide whether the schedule has work to do
+        id: gate
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: >-
+          python3 scripts/loom_schedule_gate.py
+          --event "$GITHUB_EVENT_NAME"
+          --api "$GITHUB_API_URL"
+          --repository "$GITHUB_REPOSITORY"
+          --sha "$GITHUB_SHA"
+          --output "$GITHUB_OUTPUT"
+          --summary "$GITHUB_STEP_SUMMARY"
+          --report-dir target/loom-report
+      # Every step that would pay for exploration is conditioned on the gate.
+      # The compare-and-CD toolchain setup, the two caches and the models are
+      # the work this issue exists to avoid paying for twice.
       - name: Cache Cargo registry and target
+        if: ${{ steps.gate.outputs.explore == 'true' }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: |
@@ -66,25 +92,31 @@ jobs:
           # compile the same binary.
           key: loom-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml') }}-loom-tests
       - name: Cache rustup toolchains
+        if: ${{ steps.gate.outputs.explore == 'true' }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ~/.rustup/toolchains
           key: loom-rustup-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml') }}
       - name: Setup Rust
+        if: ${{ steps.gate.outputs.explore == 'true' }}
         uses: leynos/shared-actions/.github/actions/setup-rust@a84a9e93fef3e4698bc736833c0900e52a9fc3a1
         with:
           install-mold: 'true'
       - name: Setup uv
+        if: ${{ steps.gate.outputs.explore == 'true' }}
         uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e
         with:
           enable-cache: false
       - name: Run Loom models
         # Local admission wrappers do not exist on a hosted runner, and the
-        # step owns its own compilation.
+        # step owns its own compilation. A skipped run never reaches it.
+        if: ${{ steps.gate.outputs.explore == 'true' }}
         env:
           RUSTC_WRAPPER: ''
         timeout-minutes: 60
         run: make test-loom LOOM_PROFILE="$LOOM_PROFILE"
+      # Always runs, so a skipped day still leaves the gate's verdict in the
+      # uploaded artefact rather than only in the step summary.
       - name: Upload Loom report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
