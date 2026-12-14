@@ -38,9 +38,9 @@ directories in place.
 
 The example prints the host, port, and superuser name, but never the password.
 
-Read a strong, unique password from your password manager or generator without
+Read a strong, unique password from a password manager or generator without
 echoing it. Run this step on its own, so the hidden prompt reads only the
-password you type:
+typed password:
 
 <!-- tested-example: root-playbook-full-bootstrap-password -->
 ```bash
