@@ -162,8 +162,16 @@ cargo run --release --example root_playbook_cluster
 
 Existing-cluster reuse follows the full bootstrap guidance: enter the original
 password, or keep the configuration exports, skip the password lines, and run
-`unset PG_PASSWORD` before the setup command and the example. Both then reuse
-the password stored in `$PG_RUNTIME_DIR/.pgpass`.
+`unset PG_PASSWORD` before invoking the setup command and the example directly
+(not through the guarded fence, whose `PG_PASSWORD` check would reject the
+unset value):
+
+<!-- tested-example: root-playbook-incremental-direct -->
+```sh
+cargo run --release --bin pg_embedded_setup_unpriv
+```
+
+Both then reuse the password stored in `$PG_RUNTIME_DIR/.pgpass`.
 
 ## Seeding data
 
@@ -200,10 +208,15 @@ export PGHOST="<host printed by the example>"
 export PGPORT="<port printed by the example>"
 export PGUSER="<user printed by the example>"
 
+# This second terminal does not inherit the first's exports. Set the same
+# PG_RUNTIME_DIR used to start the cluster (the default is shown) so the
+# psql lookup below reads the matching install tree.
+: "${PG_RUNTIME_DIR:=/var/tmp/pg-embedded-testing/install}"
+
 # Prefer a psql already on PATH; otherwise add the embedded client's bin
 # directory, which versioned installs nest under <version>/bin.
 if ! command -v psql >/dev/null 2>&1; then
-  PSQL_BIN="$(find "${PG_RUNTIME_DIR:-/var/tmp/pg-embedded-testing/install}" \
+  PSQL_BIN="$(find "$PG_RUNTIME_DIR" \
     -path '*/bin/psql' -type f 2>/dev/null | sort -V | tail -n 1)"
   if [ -n "$PSQL_BIN" ]; then
     PATH="$(dirname "$PSQL_BIN"):$PATH"
