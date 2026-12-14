@@ -101,6 +101,7 @@ fn scenario(sandbox: &TestSandbox) -> std::result::Result<(), Failure> {
     let second_metadata = second.read_metadata()?;
     // The reused cluster must still accept the password, not merely start.
     authenticate(&second_metadata).map_err(Failure::Failed)?;
+    psql_accepts_and_rejects(sandbox, &second_metadata)?;
     drop(second.child.stdin.take());
     let (second_status, second_transcript, second_stderr) = second.finish()?;
     ensure_no_secret(&second_transcript, &second_stderr)?;
