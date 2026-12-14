@@ -93,7 +93,7 @@
   on unsupported Unix targets such as macOS, including unit coverage for the
   error messaging and CI target checks for macOS and Windows.
 
-### 3.4 Maintain contributor quality gates
+### 3.4. Maintain contributor quality gates
 
 - [x] 3.4.1. Pin the Rust formatting and linting toolchain, import the shared
   rustfmt and Clippy policy, and require 100% Python docstring coverage in the
