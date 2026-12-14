@@ -28,21 +28,9 @@ SETUP_RUST = "leynos/shared-actions/.github/actions/setup-rust@"
 SETUP_UV = "astral-sh/setup-uv@"
 UPLOAD = "actions/upload-artifact@"
 
-#: The step that decides whether the lane explores, and the condition that
-#: every step paying for exploration carries.
+#: The step that decides whether the lane explores. Its ordering is held here;
+#: the conditions that hang from it are held in `test_loom_schedule_contract`.
 GATE_ID = "gate"
-GATE_SCRIPT = "python3 scripts/loom_schedule_gate.py"
-EXPLORE_CONDITION = "${{ steps.gate.outputs.explore == 'true' }}"
-
-#: The steps the gate may skip -- everything that restores a cache, installs a
-#: toolchain or compiles and runs the models.
-COSTING_STEP_NAMES = (
-    "Cache Cargo registry and target",
-    "Cache rustup toolchains",
-    "Setup Rust",
-    "Setup uv",
-    "Run Loom models",
-)
 
 
 def loom() -> Workflow:
@@ -311,92 +299,4 @@ def test_the_workflow_is_discovered_with_the_others() -> None:
 
     assert ".github/workflows/loom.yml" in paths, (
         "the workflow reader must discover the Loom lane"
-    )
-
-
-def test_the_schedule_gate_runs_after_checkout_and_before_any_cost() -> None:
-    """The gate is the first thing that can decide to skip, and it sees the SHA.
-
-    Checkout is what lands on the event commit, so the gate must follow it. It
-    must precede every cache, toolchain and model step, because those are the
-    work a skip exists to avoid. The step is identified by its `id`, which is
-    the anchor the conditions below hang from.
-    """
-    steps = [step for _, step in loom().steps()]
-    gate = next(step for step in steps if step.get("id") == GATE_ID)
-    checkout = next(
-        step for step in steps if str(step.get("uses", "")).startswith(CHECKOUT)
-    )
-
-    assert steps.index(checkout) < steps.index(gate), (
-        "the gate must read the event commit, so checkout must run first"
-    )
-    for name in COSTING_STEP_NAMES:
-        position = next(
-            index for index, step in enumerate(steps) if step.get("name") == name
-        )
-        assert position > steps.index(gate), (
-            f"{name} pays for exploration and must not run before the gate"
-        )
-
-
-def test_the_gate_runs_the_script_with_the_event_identity() -> None:
-    """The gate names the event SHA, the API and the repository; no moving branch.
-
-    `github.sha` is the commit the run checked out. Looking the branch up
-    again would race a push that advances `main`, and the skip could then name
-    a commit this run never built.
-    """
-    gate = step_named(loom(), "Decide whether the schedule has work to do")
-    run = " ".join(str(gate["run"]).split())
-
-    assert GATE_SCRIPT in run, "the gate must run the schedule gate script"
-    for flag, value in (
-        ("--event", '"$GITHUB_EVENT_NAME"'),
-        ("--api", '"$GITHUB_API_URL"'),
-        ("--repository", '"$GITHUB_REPOSITORY"'),
-        ("--sha", '"$GITHUB_SHA"'),
-        ("--output", '"$GITHUB_OUTPUT"'),
-        ("--summary", '"$GITHUB_STEP_SUMMARY"'),
-        ("--report-dir", "target/loom-report"),
-    ):
-        assert f"{flag} {value}" in run, f"the gate must pass {flag} {value}"
-    assert "github.head_ref" not in run and "origin/main" not in run, (
-        "the gate must use the event SHA, never a fresh lookup of a branch"
-    )
-    assert gate["env"]["GITHUB_TOKEN"] == "${{ github.token }}", (
-        "the gate reads history with the workflow's own read-only token"
-    )
-
-
-@pytest.mark.parametrize("name", COSTING_STEP_NAMES)
-def test_every_costing_step_is_conditioned_on_the_gate(name: str) -> None:
-    """A step that pays for exploration must not run when the gate skips.
-
-    This is the acceptance the issue asks for: the no-op avoids caches,
-    toolchain setup and model compilation, so every such step carries the
-    gate's condition rather than running unconditionally.
-    """
-    step = step_named(loom(), name)
-
-    assert step.get("if") == EXPLORE_CONDITION, (
-        f"{name} must run only when the gate found work to do"
-    )
-
-
-def test_the_report_is_still_uploaded_when_the_gate_skips() -> None:
-    """A skip still leaves the gate's verdict in the uploaded artefact.
-
-    The upload keeps its unconditional `always()`: a skipped run wrote its
-    verdict into the report directory, and dropping the upload would lose the
-    only record a no-op produces.
-    """
-    upload = steps_using(loom(), UPLOAD)
-    gate = step_named(loom(), "Decide whether the schedule has work to do")
-
-    assert upload[0]["if"] == "always()", (
-        "the skip's artefact must still be uploaded"
-    )
-    assert "--report-dir target/loom-report" in " ".join(str(gate["run"]).split()), (
-        "the gate must write into the directory the upload reads"
     )

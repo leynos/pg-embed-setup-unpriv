@@ -15,8 +15,8 @@ A failed, cancelled or unfinished attempt cannot vouch for a later one.
 Every read is bounded: one run listing, at most one job listing per candidate
 run, a per-request timeout and a whole-check deadline. A response this module
 cannot read raises `HistoryError`, which the gate reports before exploring, so
-an unexpected answer never becomes a silent skip. The token travels in a
-request header and no response body is kept, so neither can reach a log.
+an unexpected answer never becomes a silent skip. The HTTP seam and the token
+live in `loom_fetch`; this module only reads what came back.
 
 Examples
 --------
@@ -30,13 +30,12 @@ Examples
 
 from __future__ import annotations
 
-import json
 import time
 import typing as typ
-import urllib.error
 import urllib.parse
-import urllib.request
 from dataclasses import dataclass
+
+from loom_fetch import OK, Fetched, Fetcher, HistoryError
 
 #: The event whose runs are the only ones that can prove anything.
 SCHEDULE_EVENT: typ.Final = "schedule"
@@ -50,9 +49,6 @@ MODEL_STEP: typ.Final = "Run Loom models"
 #: How many earlier runs one check may list, and read job listings for.
 MAX_RUNS: typ.Final = 5
 
-#: How long one HTTP request may take.
-REQUEST_SECONDS: typ.Final = 10.0
-
 #: How long the whole history check may take.
 CHECK_SECONDS: typ.Final = 30.0
 
@@ -65,114 +61,21 @@ STEP_INCOMPLETE: typ.Final = "incomplete"
 #: The outcome reported when no job of a run carries the model step.
 STEP_MISSING: typ.Final = "missing"
 
-#: The only HTTP status the gate reads a document from.
-OK: typ.Final = 200
-
-
-class HistoryError(Exception):
-    """Raised when the scheduled history cannot be read or trusted."""
-
-
-@dataclass(frozen=True)
-class Fetched:
-    """One API response, reduced to the parts the gate may look at.
-
-    Attributes
-    ----------
-    status : int
-        The HTTP status code.
-    document : object
-        The decoded JSON body, or `None` when the body was not JSON. The raw
-        body is never kept, so it cannot reach a log by accident.
-    """
-
-    status: int
-    document: object
-
-
-class Fetcher(typ.Protocol):
-    """Fetch one absolute GitHub API URL and return its response."""
-
-    def __call__(self, url: str) -> Fetched:
-        """Return the response for `url`, raising when the call did not finish."""
-
-
-@dataclass(frozen=True)
-class HttpFetcher:
-    """Fetch GitHub API URLs under a bearer token, logging neither.
-
-    Attributes
-    ----------
-    token : str
-        The workflow's read-only token. It is written into the request header
-        and never into a message.
-    limit_seconds : float
-        The socket timeout of one request.
-    """
-
-    token: str
-    limit_seconds: float = REQUEST_SECONDS
-
-    def __call__(self, url: str) -> Fetched:
-        """Return the response for `url`.
-
-        Raises
-        ------
-        HistoryError
-            If the request did not complete. The message names the endpoint
-            without its query and never carries the token or a body.
-        """
-        request = urllib.request.Request(
-            url,
-            headers={
-                "Accept": "application/vnd.github+json",
-                "Authorization": f"Bearer {self.token}",
-                "X-GitHub-Api-Version": "2022-11-28",
-                "User-Agent": "pg-embed-setup-unpriv-loom-schedule-gate",
-            },
-        )
-        try:
-            # The URL is built here from configured values, never from input.
-            with urllib.request.urlopen(  # noqa: S310
-                request, timeout=self.limit_seconds
-            ) as response:
-                return Fetched(int(response.status), _decode(response.read()))
-        except urllib.error.HTTPError as err:
-            # A refusal is an answer: the gate reports the status and explores.
-            return Fetched(int(err.code), None)
-        except (urllib.error.URLError, TimeoutError, OSError) as err:
-            reason = getattr(err, "reason", err)
-            raise HistoryError(
-                f"the request to {_endpoint(url)} failed: {reason}"
-            ) from err
-
-
-def _decode(body: bytes) -> object:
-    """Return the decoded JSON body, or `None` when it is not JSON.
-
-    Examples
-    --------
-    >>> _decode(b'{"a": 1}')
-    {'a': 1}
-    >>> _decode(b'not json') is None
-    True
-    """
-    try:
-        return json.loads(body)
-    except ValueError:
-        # `json` reports bad UTF-8 and bad syntax with the same base class.
-        return None
-
-
-def _endpoint(url: str) -> str:
-    """Return a URL without its query, keeping a log line short and stable.
-
-    Examples
-    --------
-    >>> _endpoint("https://api.github.com/repos/o/r/runs?event=schedule")
-    'https://api.github.com/repos/o/r/runs'
-    """
-    return url.split("?", 1)[0]
+__all__ = [
+    "CHECK_SECONDS",
+    "MAX_RUNS",
+    "MODEL_STEP",
+    "SCHEDULE_EVENT",
+    "STEP_INCOMPLETE",
+    "STEP_MISSING",
+    "STEP_SUCCESS",
+    "History",
+    "HistoryError",
+    "Run",
+    "is_proof",
+    "model_step_outcome",
+    "parse_runs",
+]
 
 
 @dataclass(frozen=True)
@@ -415,7 +318,7 @@ class History:
         """
         if self.deadline - self.clock() <= 0:
             raise HistoryError("the history check ran out of time")
-        fetched = self.fetcher(url)
+        fetched: Fetched = self.fetcher(url)
         if fetched.status != OK:
             raise HistoryError(f"the API answered {fetched.status}")
         if fetched.document is None:

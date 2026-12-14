@@ -75,9 +75,9 @@ jobs:
           --output "$GITHUB_OUTPUT"
           --summary "$GITHUB_STEP_SUMMARY"
           --report-dir target/loom-report
-      # Every step that would pay for exploration is conditioned on the gate.
-      # The compare-and-CD toolchain setup, the two caches and the models are
-      # the work this issue exists to avoid paying for twice.
+      # Every step that would pay for exploration is conditioned on the gate:
+      # the two caches, both toolchain setups and the model run are the work
+      # this issue exists to avoid paying for twice.
       - name: Cache Cargo registry and target
         if: ${{ steps.gate.outputs.explore == 'true' }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9

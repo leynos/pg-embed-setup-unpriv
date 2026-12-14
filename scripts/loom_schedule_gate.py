@@ -52,13 +52,12 @@ import typing as typ
 from dataclasses import dataclass
 from pathlib import Path
 
+from loom_fetch import HistoryError, HttpFetcher
 from loom_history import (
     CHECK_SECONDS,
     MAX_RUNS,
     SCHEDULE_EVENT,
     History,
-    HistoryError,
-    HttpFetcher,
     is_proof,
 )
 

@@ -1,4 +1,4 @@
-"""Drive the schedule gate's decision, request bounds and failure modes.
+"""Drive the schedule gate's proof rule, request bounds and failure modes.
 
 The gate decides whether the daily Loom lane pays for exploration. A bug in
 either direction is expensive or silent: a wrong skip retires the only deep
@@ -7,13 +7,15 @@ canned history, so the suite needs no token, no network and no compilation,
 and every case that must *not* skip is driven beside the one that must, so a
 gate that always skips -- or never does -- fails here rather than in a run.
 
-The cases are synthetic. Evidence that the gate behaves in a real scheduled
-run is collected from GitHub's own runs, not from this file.
+The cases are synthetic. The evidence that the gate behaves in a real
+scheduled run is collected from GitHub's own runs, not from this file.
+
+Publishing, the HTTP seam and the listing parser are held in
+`test_loom_schedule_publish`.
 """
 
 from __future__ import annotations
 
-import json
 import sys
 from pathlib import Path
 
@@ -26,112 +28,22 @@ sys.path.insert(0, str(SCRIPTS))
 # The scripts are not a package: they are importable only after the path
 # insertion above, so these imports cannot precede it.
 import loom_schedule_gate  # noqa: E402
-from loom_history import (  # noqa: E402
-    CHECK_SECONDS,
-    MAX_RUNS,
-    History,
-    HistoryError,
-    HttpFetcher,
-    Fetched,
-    parse_runs,
+from loom_fetch import Fetched  # noqa: E402
+from loom_history import History, MAX_RUNS  # noqa: E402
+
+from loom_history_fakes import (  # noqa: E402
+    OTHER_SHA,
+    RUN_LINK,
+    SHA,
+    Canned,
+    decide,
+    fetch,
+    history,
+    jobs,
+    listing,
+    model_step,
+    run_entry,
 )
-
-SHA = "8b98fd498004d565c487700d39141edfd6b7dfba"
-OTHER_SHA = "7a99c522f5270000000000000000000000000000"
-RUN_LINK = f"https://github.com/loey/pg/actions/runs/49142636086"
-MODEL_STEP = "Run Loom models"
-
-
-class Canned:
-    """Answer each request from a table keyed by a URL fragment.
-
-    Attributes
-    ----------
-    answers : dict[str, Fetched]
-        The response per URL fragment, tried in insertion order.
-    calls : list[str]
-        Every URL asked for, so a test can assert the request bounds.
-    """
-
-    def __init__(self, answers: dict[str, Fetched]) -> None:
-        """Build the seam from a table of URL fragment to response."""
-        self.answers = answers
-        self.calls: list[str] = []
-
-    def __call__(self, url: str) -> Fetched:
-        """Return the first table entry whose key appears in `url`."""
-        self.calls.append(url)
-        for fragment, answer in self.answers.items():
-            if fragment in url:
-                return answer
-        raise AssertionError(f"unexpected URL {url}")
-
-
-def fetch(document: object, status: int = 200) -> Fetched:
-    """Return a successful response carrying `document`."""
-    return Fetched(status, document)
-
-
-def listing(*entries: dict[str, object]) -> Fetched:
-    """Return a run listing carrying `entries`."""
-    return fetch({"workflow_runs": list(entries)})
-
-
-def run_entry(
-    identifier: int = 1,
-    *,
-    event: str = "schedule",
-    sha: str = SHA,
-    status: str = "completed",
-    conclusion: str | None = "success",
-) -> dict[str, object]:
-    """Return one listing entry, scheduled and on `sha` unless told otherwise."""
-    return {
-        "id": identifier,
-        "event": event,
-        "head_sha": sha,
-        "status": status,
-        "conclusion": conclusion,
-        "html_url": f"https://github.com/loey/pg/actions/runs/{identifier}",
-    }
-
-
-def jobs(*steps: dict[str, object]) -> Fetched:
-    """Return a job listing carrying one job with `steps`."""
-    return fetch(
-        {
-            "jobs": [
-                {
-                    "name": "Loom model checking (schedule)",
-                    "steps": [{"name": "Set up job", "conclusion": "success"}, *steps],
-                }
-            ]
-        }
-    )
-
-
-def model_step(conclusion: str = "success", status: str = "completed") -> Fetched:
-    """Return a job listing whose model step has the given outcome."""
-    return jobs(
-        {"name": MODEL_STEP, "status": status, "conclusion": conclusion}
-    )
-
-
-def history(seam: Canned) -> History:
-    """Return a history reading through `seam` with a fresh deadline."""
-    return History(
-        fetcher=seam,
-        api="https://api.github.com",
-        repository="loey/pg",
-        deadline=CHECK_SECONDS + 1.0,
-        clock=lambda: 0.0,
-    )
-
-
-def decide(seam: Canned, sha: str = SHA) -> loom_schedule_gate.Verdict:
-    """Return the gate's decision for a scheduled event over `seam`."""
-    return loom_schedule_gate.guarded_decide(history(seam), sha, "schedule")
-
 
 # --- The four outcomes the issue names, each with its opposite --------------
 
@@ -394,140 +306,3 @@ def test_a_skipped_run_links_the_first_success_and_ignores_older_failures() -> N
 
     assert verdict.explore is False, "the newer success is the receipt"
     assert "runs/10" in verdict.reason, "the newest qualifying run must be named"
-
-
-# --- Publishing ------------------------------------------------------------
-
-
-def test_the_verdict_is_written_to_the_output_and_the_upload(tmp_path: Path) -> None:
-    """A skip is published for the workflow, the summary and the artefact."""
-    output = tmp_path / "output"
-    summary = tmp_path / "summary"
-    report = tmp_path / "report"
-
-    loom_schedule_gate.publish(
-        loom_schedule_gate.Verdict(False, f"{SHA} passed"),
-        output,
-        summary,
-        report,
-    )
-
-    assert "explore=false" in output.read_text(encoding="utf-8")
-    assert "reason=" in output.read_text(encoding="utf-8")
-    assert "skipping" in summary.read_text(encoding="utf-8")
-    assert "skipping" in (report / "gate.md").read_text(encoding="utf-8")
-
-
-def test_the_gate_exits_zero_even_when_it_skips(tmp_path: Path) -> None:
-    """The gate chooses whether to explore; it never fails the lane."""
-    output = tmp_path / "output"
-    summary = tmp_path / "summary"
-
-    code = loom_schedule_gate.main(
-        [
-            "--event",
-            "pull_request",
-            "--api",
-            "https://api.github.com",
-            "--repository",
-            "loey/pg",
-            "--sha",
-            SHA,
-            "--output",
-            str(output),
-            "--summary",
-            str(summary),
-        ]
-    )
-
-    assert code == 0
-    assert "explore=true" in output.read_text(encoding="utf-8")
-
-
-def test_an_unexpected_fault_still_publishes_exploration() -> None:
-    """The one safe failure is to run; a crashed gate must not skip."""
-
-    class Exploding:
-        """Raise anything but `HistoryError`, as a bug would."""
-
-        def __call__(self, url: str) -> Fetched:
-            """Fail as a defect would, not as a documented refusal does."""
-            raise TypeError("a defect the gate did not anticipate")
-
-    broken = History(
-        fetcher=Exploding(),
-        api="https://api.github.com",
-        repository="loey/pg",
-        deadline=CHECK_SECONDS + 1.0,
-        clock=lambda: 0.0,
-    )
-
-    with pytest.raises(TypeError):
-        # The guarded decision handles only the errors it documents; the
-        # top-level `_verdict` is what turns anything else into exploration.
-        loom_schedule_gate.guarded_decide(broken, SHA, "schedule")
-
-
-def test_the_http_fetcher_sends_the_token_in_a_header(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The token is a header on the request, and the body is decoded, not kept."""
-    captured: dict[str, object] = {}
-
-    class Response:
-        """Stand in for the object `urlopen` returns."""
-
-        status = 200
-
-        def read(self) -> bytes:
-            """Return a body the fetcher can decode as JSON."""
-            return b'{"workflow_runs": []}'
-
-        def __enter__(self) -> Response:
-            """Enter the context as `urlopen`'s own response does."""
-            return self
-
-        def __exit__(self, *exc: object) -> None:
-            """Leave the context without suppressing anything."""
-
-    def fake_urlopen(request: object, timeout: float) -> Response:
-        """Record the request and timeout, and answer with a canned body."""
-        captured["request"] = request
-        captured["timeout"] = timeout
-        return Response()
-
-    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
-
-    fetched = HttpFetcher("secret-token", limit_seconds=3.0)(
-        "https://api.github.com/repos/loey/pg/actions/workflows/loom.yml/runs"
-    )
-
-    request = captured["request"]
-    header = request.get_header("Authorization")  # type: ignore[attr-defined]
-    assert header == "Bearer secret-token", "the token must travel as a header"
-    assert captured["timeout"] == 3.0, "the request must carry the bound"
-    assert fetched.document == {"workflow_runs": []}
-
-
-def test_parse_runs_drops_runs_of_another_commit() -> None:
-    """The query is not trusted on its own; each entry is rechecked."""
-    document = {
-        "workflow_runs": [
-            run_entry(1, sha=SHA),
-            run_entry(2, sha=OTHER_SHA),
-            run_entry(3, event="push"),
-        ]
-    }
-
-    runs = parse_runs(document, SHA)
-
-    assert [run.identifier for run in runs] == [1]
-
-
-def test_a_listing_that_is_not_an_object_is_refused() -> None:
-    """An ambiguous document raises, and the guarded caller explores."""
-    with pytest.raises(HistoryError):
-        parse_runs([], SHA)
-
-
-def test_history_error_is_the_one_type_callers_catch() -> None:
-    """`HistoryError` is what both refusals share, so callers catch one type."""
-    assert issubclass(HistoryError, Exception)
