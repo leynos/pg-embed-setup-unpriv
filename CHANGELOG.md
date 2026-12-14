@@ -39,6 +39,14 @@ All notable changes to this crate are recorded here. The format follows
 See the [v0.9.0 migration guide](docs/v0-9-0-migration-guide.md) for the
 actions these changes require.
 
+### Fixes
+
+- The unprivileged bootstrap now clears upstream's `temporary` flag for every
+  layout, so `CleanupMode::None` keeps the data directory as documented. Before
+  this, dropping an unprivileged test cluster removed the directory even when
+  cleanup was disabled, which defeated the playbook example's promise that a
+  later run reuses the cluster.
+
 ### Dependency updates
 
 - The crate requires `ortho_config` 0.12.0 (it was 0.11.0), so a project that

@@ -101,7 +101,7 @@ pub enum CleanupMode {
     DataOnly,
     /// Remove both the data and installation directories.
     Full,
-    /// Skip cleanup entirely (useful for debugging).
+    /// Skip cleanup entirely, keeping every directory (useful for debugging).
     None,
 }
 

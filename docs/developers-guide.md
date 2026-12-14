@@ -99,6 +99,57 @@ asserts the load. The test fails the CI lane when that file cannot be created,
 so a passing Windows job proves the anchoring assertion ran; a non-CI checkout
 records the permission limitation by returning early.
 
+### Root playbook password guard tests
+
+`tests/root_playbook_password_guard.rs` (gated on `cfg(unix)`) loads the bash
+fences from `docs/testing-playbook-root.md` and runs the password handoffs
+against stub commands. The document marks every fence with a
+`<!-- tested-example: <id> -->` comment. `tests/support/root_playbook.rs`
+validates those markers and rejects unmarked, malformed, duplicate, or
+unterminated markers. It accepts backtick and tilde fences with runs of three
+or more delimiters, trims the language tag, and syntax-checks every shell tag
+with the shell it names; the illustrative `rust` fences are not shell-checked.
+`tests/support/root_playbook_props.rs` adds proptest coverage that round-trips
+supported fences, rejects short or mismatched closing runs, and ties the
+identifier judgement to the characters an identifier may contain.
+
+`tests/support/root_playbook_run.rs` installs the stub `cargo` and `psql`
+commands, records each invocation's `PG_PASSWORD` and `PGPASSWORD` separately,
+and redacts them from failure diagnostics. A setup fence must deliver the
+secret through `PG_PASSWORD` and the `psql` fence through `PGPASSWORD`, so a
+recipe that exported the other variable fails its test. Traced runs assign
+`PS4` inside the child shell, because Bash running as root ignores an inherited
+`PS4`; negative controls remove `set +x` from the documented setup and `psql`
+handoffs and prove the leak is detected. `tests/support/root_playbook_pty.rs`
+(Linux only) drives the silent read through `script(1)` and waits for the
+terminal to report both `-echo` and `icanon`, which distinguishes the read from
+Readline. It needs `script` and `stty` on the host.
+
+The crate is in the `no_std_fs_operations` exclusion list in `dylint.toml` for
+the same reason as the other integration-test crates: its support modules stage
+stub files through `std::fs`. The style guide records the privileged-recipe
+exception these tests follow: root- and PostgreSQL-dependent recipes and
+illustrative fragments need a separate privileged harness, while every fence is
+still marked and parsed and the password handoffs run with stubs.
+
+`tests/root_playbook_example_e2e.rs` runs the built example against a real
+cluster in an isolated sandbox. Nextest does not build examples, so the test
+runs `cargo build --example` when the binary is absent, using Cargo's JSON
+messages to return the exact executable path. It authenticates with the
+supplied password, proves a wrong password is rejected, checks that the printed
+details omit the password, stops the example with Enter, and proves both the
+data and installation directories survive. A second run reuses the cluster,
+authenticates again with the reused password, and closes stdin to prove the
+documented error. Both runs redact the synthetic password before any captured
+stderr reaches a failure message, and both check every stream for it.
+
+A developer host without an embedded cluster soft-skips the test. The two
+required CI lanes set `PG_EMBED_REQUIRE_LIVE=1`, which turns that skip into a
+hard failure, so a passing lane proves the live run and its authentication
+executed rather than returning success after a skip. The root lane runs the
+same test as root with `PG_EMBEDDED_WORKER` set, exercising the worker path.
+The test runs in the cluster timeout tier and takes no scenario lock.
+
 ## Fetching dependencies before tests
 
 Cargo resolves dependencies while it holds the package-cache lock in
@@ -1962,6 +2013,11 @@ default and the opt-out. Each is mutation-proved.
 ## Per-cluster data directories
 
 ADR 005 records the design; this section covers the code.
+
+Both preparation paths clear upstream's `temporary` flag, so `CleanupMode`
+solely owns directory removal: `DataOnly` and `Full` remove the data directory
+after a successful stop, and `None` preserves it. Upstream otherwise removes
+the directory during its own drop, regardless of the selected mode.
 
 - `src/bootstrap/prepare/cluster_slot/mod.rs` holds `claim_slot` and
   `sweep_dead_slots`; `cluster_slot/removal.rs` removes a swept slot's files.

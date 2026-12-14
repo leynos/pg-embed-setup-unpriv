@@ -60,6 +60,7 @@ ISOLATED_CHILD_CLUSTER_BINARIES: typ.Final[frozenset[str]] = frozenset(
         "durability_defaults",
         "fresh_cluster_per_process",
         "per_cluster_directories",
+        "root_playbook_example_e2e",
     }
 )
 
@@ -84,6 +85,7 @@ def test_the_scan_names_the_known_parent_child_cluster_binaries() -> None:
             "fresh_cluster_per_process",
             "per_cluster_directories",
             "quick_start_password_handoff_e2e",
+            "root_playbook_example_e2e",
             "shared_cluster_retry",
             "shutdown_hook_lifecycle",
             "start_ramp",

@@ -128,23 +128,24 @@ pub(super) struct PreparedBootstrap {
 
 /// Prepares a bootstrap as the invoking user.
 ///
-/// A persistent layout clears upstream's `temporary` flag so the cluster
-/// outlives the setup-only handle, matching the root path. A per-cluster test
-/// layout keeps the flag, because that cluster dies with its test process.
+/// Directory removal belongs to `CleanupMode`, so upstream's `temporary` flag
+/// is cleared for every layout, matching the root path. Upstream removes the
+/// data directory whenever its handle drops while the flag is set, which would
+/// otherwise override `CleanupMode::None` and delete a cluster an operator
+/// asked to keep.
 fn bootstrap_unprivileged(
     mut settings: Settings,
     cfg: &PgEnvCfg,
     layout: DataLayout,
     env: &dyn EnvSource,
 ) -> BootstrapResult<PreparedBootstrap> {
-    // The setup-only `run` initializes a cluster for a later process, so the
-    // worker's setup handle must not take the data directory with it when the
-    // subprocess exits. The root path keeps it for the same reason. A test
-    // bootstrap keeps upstream's temporary flag, because its cluster dies with
-    // its test process.
-    if layout == DataLayout::Persistent {
-        settings.temporary = false;
-    }
+    // The setup-only `run` initializes a cluster for a later process, so its
+    // in-process handle must not take the data directory with it when it is
+    // dropped. The same holds when a caller selects `CleanupMode::None`, and
+    // the root path clears the flag for every layout because each worker
+    // subprocess drops once its operation finishes. Clearing it everywhere
+    // leaves `CleanupMode` as the single owner of directory removal.
+    settings.temporary = false;
     let mut paths = resolve_settings_paths_for_current_user(&mut settings, cfg)?;
     claim_derived_slot(&mut settings, &mut paths, layout)?;
     reuse_existing_password(

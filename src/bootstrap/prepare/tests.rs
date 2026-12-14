@@ -162,6 +162,35 @@ mod behaviour_tests {
         assert_eq!(locks, usize::from(is_slot), "slot lock files under data");
     }
 
+    /// Upstream removes the data directory when its handle drops while
+    /// `temporary` is set, which would override `CleanupMode::None`. The
+    /// bootstrap clears the flag for every layout so `CleanupMode` owns
+    /// removal.
+    #[rstest::rstest]
+    #[case::test_bootstrap(DataLayout::PerCluster)]
+    #[case::setup_only_run(DataLayout::Persistent)]
+    fn bootstrap_unprivileged_clears_the_temporary_flag(#[case] layout: DataLayout) {
+        let root = tempdir().expect("root");
+        let root_dir =
+            Utf8PathBuf::from_path_buf(root.path().to_path_buf()).expect("root dir utf8");
+        let cfg = PgEnvCfg {
+            embed_root: Some(root_dir.clone()),
+            ..PgEnvCfg::default()
+        };
+        let mut settings = cfg.to_settings().expect("settings");
+        settings.temporary = true;
+        let env = MapEnv::new()
+            .with_var("TZDIR", root_dir.as_str())
+            .with_var("TZ", "UTC");
+
+        let prepared = bootstrap_unprivileged(settings, &cfg, layout, &env).expect("bootstrap");
+
+        assert!(
+            !prepared.settings.temporary,
+            "upstream must not remove the data directory behind CleanupMode"
+        );
+    }
+
     /// The unprivileged bootstrap adopts the stored password of an existing
     /// cluster when `PG_PASSWORD` is unset, and keeps an explicit one.
     #[rstest::rstest]
