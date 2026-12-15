@@ -16,7 +16,8 @@ complete.
 Integration tests that exercise PostgreSQL-backed repositories currently pay
 the full cluster bootstrap cost (download, `initdb`, and `postmaster` startup)
 plus schema migration for every test function. In real-world projects using
-`pgtestkit`, this manifests as 20–30 second test runtimes per function:
+`pg_embedded_setup_unpriv`, this manifests as 20–30 second test runtimes per
+function:
 
 ```plaintext
 PASS [  21.604s] backend::diesel_user_repository diesel_upsert_updates_existing_user
@@ -554,3 +555,9 @@ This proposal aligns with the project's core design principles:
 - Backend abstraction proposal: `docs/adrs/adr-0001-pglite-oxide-backend.md`.
 - PostgreSQL `CREATE DATABASE` documentation:
   <https://www.postgresql.org/docs/current/sql-createdatabase.html>.
+
+## Addendum (2026-12-15)
+
+Version 0.9.0 introduces the `pgtestkit` name and is the last release of
+`pg-embed-setup-unpriv`. Both packages implement the same template database
+decision. The original crate path above records the name used at the time.

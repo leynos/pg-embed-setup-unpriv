@@ -146,7 +146,7 @@ injected constructor instead:
 ```rust,no_run
 use std::sync::Arc;
 
-use ortho_config::MapEnv;
+use pgtestkit::ortho_config::MapEnv;
 use pgtestkit::{BootstrapResult, TestCluster};
 
 # fn example() -> BootstrapResult<()> {

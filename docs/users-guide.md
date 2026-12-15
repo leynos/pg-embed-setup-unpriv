@@ -874,26 +874,95 @@ does, and supplying no worker binary falls back to `PATH` discovery. An
 explicit shutdown timeout must be between one and 600 seconds; the default is
 15 seconds.
 
-Some inputs are still ambient by design. They are read after configuration
-resolution, and none of them can be supplied through `TestBootstrapConfig`:
+### Injecting an environment
 
-| Input                         | When it is read                                                    |
-| ----------------------------- | ------------------------------------------------------------------ |
-| `PG_EMBED_DURABLE`            | converting the `PgEnvCfg` into settings for a test bootstrap       |
-| `TZ`, `TZDIR`                 | preparing the cluster environment                                  |
-| `PATH`                        | discovering the worker binary when no explicit worker is supplied  |
-| binary cache fallbacks        | resolving the cache directory when `binary_cache_dir` is unset     |
-| extension cache fallbacks     | resolving the cache directory when `extensions_cache_dir` is unset |
-| `PG_EMBED_ORPHAN_WATCHER`     | starting the cluster                                               |
-| privilege detection           | deciding whether the worker drops privileges                       |
-| `Settings::default()` lookups | home and current-directory fallbacks inside `postgresql_embedded`  |
+For a test that needs its own environment, use the `MapEnv` type re-exported
+through `pgtestkit::ortho_config`. The environment-aware constructors read
+variables from this source in place of the process environment. The worker
+receives the prepared environment in its request. Two clusters can therefore
+use different settings without changing the caller's environment.
 
-_Table 5: Inputs that remain ambient after explicit configuration resolution._
+<!-- tested-example: guide-injected-source -->
 
-The prepared environment produced by the bootstrap is still applied to the
-worker for the lifetime of the cluster, exactly as with the ambient
-constructors. The difference is in what is read to build that environment, not
-in whether it is installed. The test process environment remains unchanged.
+```rust,no_run
+use std::sync::Arc;
+
+use pgtestkit::ortho_config::MapEnv;
+use pgtestkit::{BootstrapResult, TestCluster};
+
+fn start_cluster() -> BootstrapResult<TestCluster> {
+    let source = MapEnv::new()
+        .with_var("TZ", "UTC")
+        .with_var("PG_EMBEDDED_WORKER", "/usr/local/bin/pg_worker");
+    TestCluster::new_with_env(Arc::new(source))
+}
+```
+
+`PgEnvCfg::load_with_env`, `run_with_env`, `bootstrap_for_tests_with_env`,
+`TestCluster::new_with_env` and `TestCluster::new_split_with_env` take an
+`Arc<E>` so configuration discovery can scan the supplied environment. With
+`async-api`, use `TestCluster::start_async_with_env` or
+`TestCluster::start_async_split_with_env`. To convert an existing `PgEnvCfg`,
+pass a borrowed source to `to_settings_with_env` or
+`to_settings_for_tests_with_env`.
+
+With explicit configuration, pass the config and a borrowed
+`&dyn ortho_config::EnvSource` to `bootstrap_for_tests_with_config_and_env`,
+`TestCluster::new_with_config_and_env` or
+`TestCluster::new_split_with_config_and_env`. The async equivalents are
+`TestCluster::start_async_with_config_and_env` and
+`TestCluster::start_async_split_with_config_and_env`. These constructors keep
+the explicit configuration and read the following remaining inputs from the
+supplied source. The plain `*_with(config)` variants read them from the process
+environment.
+
+| Input                     | When it is read                                                    |
+| ------------------------- | ------------------------------------------------------------------ |
+| `PG_EMBED_DURABLE`        | converting the `PgEnvCfg` into settings for a test bootstrap       |
+| `TZ`, `TZDIR`             | preparing the cluster environment                                  |
+| `PATH`                    | discovering the worker binary when no explicit worker is supplied  |
+| binary cache fallbacks    | resolving the cache directory when `binary_cache_dir` is unset     |
+| extension cache fallbacks | resolving the cache directory when `extensions_cache_dir` is unset |
+| `PG_EMBED_ORPHAN_WATCHER` | starting the cluster                                               |
+
+_Table 5: Environment inputs used alongside explicit configuration._
+
+Privilege detection still uses the host identity. Upstream
+`Settings::default()` can also consult the home and current directories.
+
+<!-- tested-example: guide-injected-explicit -->
+
+```rust,no_run
+use pgtestkit::ortho_config::MapEnv;
+use pgtestkit::{
+    BootstrapResult,
+    PgEnvCfg,
+    TestBootstrapConfig,
+    TestCluster,
+    bootstrap_for_tests_with_config_and_env,
+};
+
+fn injected_cluster() -> BootstrapResult<()> {
+    // The explicit config supplies the worker directly. The explicit path
+    // deliberately ignores `PG_EMBEDDED_WORKER`, so an injected variable would
+    // not select it.
+    let config = TestBootstrapConfig::new(PgEnvCfg {
+        superuser: Some("app".to_owned()),
+        ..PgEnvCfg::default()
+    })
+    .with_worker_binary("/usr/local/bin/pg_worker");
+    let env = MapEnv::new().with_var("TZ", "UTC");
+
+    let bootstrap = bootstrap_for_tests_with_config_and_env(config.clone(), &env)?;
+    let cluster = TestCluster::new_with_config_and_env(config, &env)?;
+    let _ = bootstrap;
+    drop(cluster);
+    Ok(())
+}
+```
+
+See [migration task 6](v0-9-0-migration-guide.md#6-inject-environment-changes)
+for how to replace process-wide overrides.
 
 ### Shared clusters with explicit configuration
 
