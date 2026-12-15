@@ -31,6 +31,7 @@ from loom_fetch import Fetched, HistoryError  # noqa: E402
 from loom_history import (  # noqa: E402
     MAX_RUNS,
     SCHEDULE_EVENT,
+    STEP_MISSING,
     History,
     model_step_outcome,
     parse_runs,
@@ -180,86 +181,144 @@ def test_the_gate_skips_exactly_when_the_proof_holds(
     ), f"event={event} sha={sha} run={(run_status, run_conclusion)} step={(step_status, step_conclusion)}"
 
 
-@settings(max_examples=200, deadline=None)
-@given(document=st.recursive(
-    st.none()
-    | st.booleans()
-    | st.integers()
-    | st.text(max_size=8)
-    | st.lists(st.text(max_size=4), max_size=3),
-    lambda children: st.dictionaries(
-        st.sampled_from(["jobs", "workflow_runs", "status", "conclusion", "id"]),
-        children,
-        max_size=3,
-    ),
-    max_leaves=8,
-))
-def test_an_arbitrary_run_listing_either_supplies_runs_or_raises(
-    document: object,
-) -> None:
-    """A listing never becomes a false skip, whatever shape it has.
+#: One run entry with the generated fields. `st.fixed_dictionaries` builds a
+#: well-formed entry, so `parse_runs` really sees run objects rather than the
+#: scalars a free-form document strategy would produce.
+RUN_ENTRIES = st.fixed_dictionaries(
+    {
+        "id": st.integers(min_value=1, max_value=10_000),
+        "event": EVENTS,
+        "head_sha": SHAS,
+        "status": RUN_STATUSES,
+        "conclusion": CONCLUSIONS,
+        "html_url": st.just("https://example.test/runs/1"),
+    }
+)
 
-    `parse_runs` either returns runs that genuinely match `event` and
-    `head_sha`, or raises `HistoryError`. It never returns a run it could not
-    read, so a malformed document cannot smuggle in a "proof".
+#: A run listing carrying between zero and one page of generated entries.
+RUN_LISTINGS = st.lists(RUN_ENTRIES, max_size=MAX_RUNS + 3).map(
+    lambda entries: {"workflow_runs": entries}
+)
+
+
+@settings(max_examples=200, deadline=None)
+@given(listing=RUN_LISTINGS, sha=SHAS)
+def test_the_run_read_returns_only_runs_of_this_commit_and_event(
+    listing: dict[str, object], sha: str
+) -> None:
+    """Every returned run is a scheduled run of the commit that was asked for.
+
+    The listing deliberately mixes events and commits. Whatever it carries,
+    the filter either raises or hands back only `schedule` runs whose
+    `head_sha` is the query's, and never more of them than the listing held.
     """
+    entries = listing["workflow_runs"]
+    assert isinstance(entries, list)
+    matching = [
+        entry for entry in entries if entry["event"] == SCHEDULE_EVENT
+    ]
+
     try:
-        runs = parse_runs(document, SHA)
+        runs = parse_runs(listing, sha)
     except HistoryError:
         return
+
+    assert len(runs) <= len(matching), (
+        "no more runs may come back than the listing held"
+    )
     for run in runs:
+        assert run.identifier in {entry["id"] for entry in matching}, (
+            "a returned run must be one of the scheduled entries"
+        )
         assert run.link, "a returned run always carries its page"
-        assert isinstance(run.identifier, int)
-        assert run.status
+    expected = sum(
+        1
+        for entry in matching
+        if entry["head_sha"] == sha
+    )
+    assert len(runs) == expected, (
+        "exactly the scheduled runs of the requested commit are returned"
+    )
+
+
+#: A job listing with a real `jobs` list of step dictionaries, plus the
+#: malformed shapes a broken response can carry.
+JOB_LISTINGS = st.one_of(
+    st.just({}),
+    st.just({"jobs": "not-a-list"}),
+    st.just({"jobs": [{"steps": "not-a-list"}]}),
+    st.just({"jobs": ["not-an-object"]}),
+    st.just({"jobs": [{"steps": ["not-an-object"]}]}),
+    st.lists(
+        st.fixed_dictionaries(
+            {
+                "name": st.sampled_from([MODEL_STEP, "Set up job"]),
+                "status": STEP_STATUSES,
+                "conclusion": STEP_CONCLUSIONS,
+            }
+        ),
+        max_size=3,
+    ).map(lambda steps: {"jobs": [{"steps": steps}]}),
+)
 
 
 @settings(max_examples=200, deadline=None)
-@given(document=st.recursive(
-    st.none()
-    | st.booleans()
-    | st.integers()
-    | st.text(max_size=8),
-    lambda children: st.dictionaries(
-        st.sampled_from(["jobs", "steps", "name", "status", "conclusion"]),
-        children,
-        max_size=3,
-    ),
-    max_leaves=8,
-))
-def test_an_arbitrary_job_listing_reads_or_raises_history_error(
-    document: object,
+@given(document=JOB_LISTINGS)
+def test_the_model_step_read_names_a_state_or_raises(
+    document: dict[str, object],
 ) -> None:
-    """The job read fails open too: an outcome, or the documented refusal.
+    """A readable listing yields a named state; an unreadable one raises.
 
-    The outcome is either a named state or `missing` for a readable listing
-    without the step. Anything it cannot read is a `HistoryError`, never a
-    quiet `missing` that hides a malformed response.
+    The generated documents include real `jobs` lists with real step
+    dictionaries, so this reaches the success path rather than only the
+    refusal. Every returned outcome is one the gate knows how to weigh, and
+    the outcome follows the model step's own status and conclusion.
     """
     try:
         outcome = model_step_outcome(document)
     except HistoryError:
         return
-    assert outcome in {"success", "failure", "cancelled", "skipped", "incomplete", "missing"}
+
+    assert outcome in {
+        "success",
+        "failure",
+        "cancelled",
+        "skipped",
+        "incomplete",
+        "missing",
+    }, f"an unexpected outcome {outcome!r} would be read as evidence"
+    if outcome == STEP_MISSING:
+        assert "jobs" in document, "missing only comes from a readable listing"
 
 
 @settings(max_examples=100, deadline=None)
 @given(count=st.integers(min_value=0, max_value=MAX_RUNS + 3))
-def test_the_run_read_is_bounded_by_its_page(count: int) -> None:
-    """One listing, one page: the gate never reads more runs than it asked for."""
+def test_the_job_read_stops_at_one_page_of_runs(count: int) -> None:
+    """Every green run costs a job read, but never more than one page.
+
+    The runs are green, so each one that survives the page bound is worth a
+    job read; its model step then fails, so no skip short-circuits the loop.
+    The count of job reads is therefore the number of runs read, capped at
+    the page size. A gate that read every listed run, or read none, would
+    disagree on the arithmetic.
+    """
     entries = [
-        _run_entry("schedule", SHA, "completed", "failure", index)
+        _run_entry(SCHEDULE_EVENT, SHA, "completed", "success", index)
         for index in range(count)
     ]
     seam = _Canned(
         {"workflow_runs": entries},
-        _job_listing("success", "success"),
+        _job_listing("completed", "failure"),
     )
 
     loom_schedule_gate.decide(_history(seam), SHA)
 
-    assert len([url for url in seam.calls if "/jobs" in url]) <= MAX_RUNS, (
-        "the job reads must not exceed the page the listing asked for"
+    job_reads = len([url for url in seam.calls if "/jobs" in url])
+    assert job_reads == min(count, MAX_RUNS), (
+        f"{count} green runs must cost min(count, {MAX_RUNS}) job reads, "
+        f"not {job_reads}"
     )
     assert sum(1 for url in seam.calls if "/runs?" in url) == 1, (
         "the run listing is read exactly once"
     )
+

@@ -95,6 +95,7 @@ SCRIPT_PY_DOCTESTS := scripts/loom_discovery.py \
 	scripts/loom_runner.py \
 	scripts/loom_fetch.py \
 	scripts/loom_history.py \
+	scripts/loom_listing.py \
 	scripts/loom_schedule_gate.py \
 	scripts/msrv_check.py \
 	scripts/tests/loom_history_fakes.py \

@@ -108,6 +108,16 @@ class HttpFetcher:
     def __call__(self, url: str) -> Fetched:
         """Return the response for `url`.
 
+        Parameters
+        ----------
+        url : str
+            The absolute GitHub API URL to read.
+
+        Returns
+        -------
+        Fetched
+            The status and, when it decoded, the JSON body.
+
         Raises
         ------
         FetchError

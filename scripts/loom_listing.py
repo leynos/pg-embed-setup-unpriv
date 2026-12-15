@@ -1,0 +1,287 @@
+"""Translate GitHub's run and job listings into the gate's own values.
+
+This is the shape-translation layer beneath `loom_history`. It knows the JSON
+GitHub returns and refuses anything else: a run listing supplies its runs, a
+job listing yields its steps, and an answer that cannot be read raises
+`HistoryError` rather than reporting a value that looks like data.
+
+The distinction it protects is the one the gate's safety rests on. A readable
+job listing that simply carries no model step is *data* -- the step was absent,
+and `STEP_MISSING` says so. A listing that is not an object, carries no list,
+or carries a malformed entry is *a fault* -- it raises, so a broken response
+can never be mistaken for a run that executed nothing.
+
+Examples
+--------
+>>> [run.identifier for run in parse_runs(
+...     {"workflow_runs": [{"id": 7, "event": "schedule", "status": "completed",
+...                         "conclusion": "success", "head_sha": "abc",
+...                         "html_url": "u"}]},
+...     "abc",
+... )]
+[7]
+"""
+
+from __future__ import annotations
+
+import typing as typ
+from dataclasses import dataclass
+
+from loom_fetch import HistoryError
+
+#: The event whose runs are the only ones that can prove anything.
+SCHEDULE_EVENT: typ.Final = "schedule"
+
+#: The step that proves model execution actually happened.
+MODEL_STEP: typ.Final = "Run Loom models"
+
+#: The step conclusion that proves the models ran and passed.
+STEP_SUCCESS: typ.Final = "success"
+
+#: The outcome reported for a step that has not finished.
+STEP_INCOMPLETE: typ.Final = "incomplete"
+
+#: The outcome reported when no job of a run carries the model step.
+STEP_MISSING: typ.Final = "missing"
+
+#: The step conclusions GitHub reports. Anything else is read as unfinished.
+KNOWN_CONCLUSIONS: typ.Final = frozenset(
+    {"success", "failure", "cancelled", "skipped"}
+)
+
+__all__ = [
+    "KNOWN_CONCLUSIONS",
+    "MODEL_STEP",
+    "SCHEDULE_EVENT",
+    "STEP_INCOMPLETE",
+    "STEP_MISSING",
+    "STEP_SUCCESS",
+    "Run",
+    "is_proof",
+    "model_step_outcome",
+    "parse_runs",
+]
+
+
+@dataclass(frozen=True)
+class Run:
+    """One scheduled run of the Loom workflow.
+
+    Attributes
+    ----------
+    identifier : int
+        The run's numeric identifier, used to read its jobs.
+    status : str
+        The run's status: `queued`, `in_progress` or `completed`.
+    conclusion : str or None
+        The run's conclusion once it completed, or `None` while it has not.
+    link : str
+        The run's page, so a skip can name the run that proved the work.
+    """
+
+    identifier: int
+    status: str
+    conclusion: str | None
+    link: str
+
+    @property
+    def green(self) -> bool:
+        """Return whether the run finished and succeeded.
+
+        Examples
+        --------
+        >>> Run(1, "completed", "success", "u").green
+        True
+        >>> Run(2, "in_progress", None, "u").green
+        False
+        """
+        return self.status == "completed" and self.conclusion == STEP_SUCCESS
+
+
+def parse_runs(document: object, sha: str) -> tuple[Run, ...]:
+    """Return the scheduled runs of `sha` a listing reports, newest first.
+
+    Parameters
+    ----------
+    document : object
+        The decoded listing response.
+    sha : str
+        The commit every kept run must name. The query already asks for it,
+        and a run that names another commit is dropped rather than trusted.
+
+    Returns
+    -------
+    tuple[Run, ...]
+        The runs of this workflow, triggered by the schedule, on `sha`.
+
+    Raises
+    ------
+    HistoryError
+        If the document is not the listing this module expects. A shape that
+        cannot be read is ambiguous, and an ambiguous answer must explore.
+    """
+    entries = _entries(document)
+    runs: list[Run] = []
+    for entry in entries:
+        if entry.get("event") != SCHEDULE_EVENT:
+            continue
+        if entry.get("head_sha") != sha:
+            continue
+        runs.append(_run(entry))
+    return tuple(runs)
+
+
+def _entries(document: object) -> list[typ.Mapping[str, object]]:
+    """Return the run entries of a listing response.
+
+    Raises
+    ------
+    HistoryError
+        If the document is not an object carrying a list of run objects.
+    """
+    if not isinstance(document, dict):
+        raise HistoryError("the run listing was not an object")
+    listed = document.get("workflow_runs")
+    if not isinstance(listed, list):
+        raise HistoryError("the run listing carried no run list")
+    if not all(isinstance(entry, dict) for entry in listed):
+        raise HistoryError("the run listing carried an entry that is not an object")
+    return listed
+
+
+def _run(entry: typ.Mapping[str, object]) -> Run:
+    """Return one run from its listing entry.
+
+    Raises
+    ------
+    HistoryError
+        If the entry carries no usable identifier, status or page.
+    """
+    identifier = entry.get("id")
+    status = entry.get("status")
+    link = entry.get("html_url")
+    if not isinstance(identifier, int) or not isinstance(status, str):
+        raise HistoryError("a run entry carried no identifier or status")
+    if not isinstance(link, str):
+        raise HistoryError("a run entry carried no page")
+    conclusion = entry.get("conclusion")
+    return Run(
+        identifier=identifier,
+        status=status,
+        conclusion=conclusion if isinstance(conclusion, str) else None,
+        link=link,
+    )
+
+
+def model_step_outcome(document: object) -> str:
+    """Return the model step's outcome across every job of one run.
+
+    A well-formed listing that carries no job with the model step reports
+    `missing`: the gate has no evidence and must explore. A listing that
+    cannot be read at all is a different matter, and raises, so a broken
+    response never masquerades as "the step was absent".
+
+    Parameters
+    ----------
+    document : object
+        The decoded response of a run's job listing.
+
+    Returns
+    -------
+    str
+        The step's conclusion once it finished (`success`, `failure`,
+        `cancelled` or `skipped`), `incomplete` while it has not, or `missing`
+        when no job carries it.
+
+    Raises
+    ------
+    HistoryError
+        If the document is not an object, its `jobs` value is not a list, or
+        a job or step entry is not an object.
+    """
+    step = next(_model_steps(document), None)
+    return STEP_MISSING if step is None else _step_outcome(step)
+
+
+def _model_steps(document: object) -> typ.Iterator[typ.Mapping[str, object]]:
+    """Yield every step named as the model step, across the run's jobs.
+
+    A separate generator keeps `model_step_outcome` flat: the two nested
+    loops live here, over one comprehension, rather than as a ladder of
+    guards inside the decision.
+    """
+    return (
+        step
+        for steps in _job_steps(document)
+        for step in steps
+        if step.get("name") == MODEL_STEP
+    )
+
+
+def _jobs(document: object) -> list[typ.Mapping[str, object]]:
+    """Return the job entries of a job listing response.
+
+    Raises
+    ------
+    HistoryError
+        If the document is not an object, its `jobs` value is not a list, or
+        a job entry is not an object.
+    """
+    if not isinstance(document, dict):
+        raise HistoryError("the job listing was not an object")
+    listed = document.get("jobs")
+    if not isinstance(listed, list):
+        raise HistoryError("the job listing carried no job list")
+    if not all(isinstance(job, dict) for job in listed):
+        raise HistoryError("the job listing carried an entry that is not an object")
+    return listed
+
+
+def _job_steps(document: object) -> typ.Iterator[list[typ.Mapping[str, object]]]:
+    """Yield each job's list of step mappings.
+
+    Raises
+    ------
+    HistoryError
+        If the listing is unreadable, or a job's `steps` value is not a list,
+        or a step entry is not an object. An omitted `steps` key is a job with
+        no steps, which is read as an empty list.
+    """
+    for job in _jobs(document):
+        steps = job.get("steps", [])
+        if not isinstance(steps, list):
+            raise HistoryError(
+                "the job listing carried a job whose steps are not a list"
+            )
+        if not all(isinstance(step, dict) for step in steps):
+            raise HistoryError(
+                "the job listing carried a step that is not an object"
+            )
+        yield steps
+
+
+def _step_outcome(step: typ.Mapping[str, object]) -> str:
+    """Return one step's outcome, from the conclusions the gate understands.
+
+    A conclusion outside the four GitHub reports is treated as unfinished
+    rather than passed through. Passing it through would let an unexpected
+    word reach `is_proof` and the verdict text, so the reported state would
+    name something the gate never reasoned about.
+    """
+    if step.get("status") != "completed":
+        return STEP_INCOMPLETE
+    conclusion = step.get("conclusion")
+    if conclusion in KNOWN_CONCLUSIONS:
+        return conclusion
+    return STEP_INCOMPLETE
+
+
+def is_proof(outcome: str) -> bool:
+    """Return whether a step outcome proves the models were executed.
+
+    Examples
+    --------
+    >>> is_proof("success"), is_proof("skipped"), is_proof("cancelled")
+    (True, False, False)
+    """
+    return outcome == STEP_SUCCESS

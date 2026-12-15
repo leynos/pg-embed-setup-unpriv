@@ -15,6 +15,7 @@ restate the API's lifetime.
 from __future__ import annotations
 
 import sys
+import typing as typ
 from pathlib import Path
 
 import pytest
@@ -26,7 +27,7 @@ sys.path.insert(0, str(SCRIPTS))
 # The scripts are not a package: they are importable only after the path
 # insertion above, so these imports cannot precede it.
 import loom_schedule_gate  # noqa: E402
-from loom_fetch import Fetched, HistoryError, HttpFetcher  # noqa: E402
+from loom_fetch import FetchError, Fetched, HistoryError, HttpFetcher  # noqa: E402
 from loom_history import parse_runs  # noqa: E402
 
 from loom_history_fakes import (  # noqa: E402
@@ -51,10 +52,18 @@ def test_the_verdict_is_written_to_the_output_and_the_upload(tmp_path: Path) -> 
         report,
     )
 
-    assert "explore=false" in output.read_text(encoding="utf-8")
-    assert "reason=" in output.read_text(encoding="utf-8")
-    assert "skipping" in summary.read_text(encoding="utf-8")
-    assert "skipping" in (report / "gate.md").read_text(encoding="utf-8")
+    assert "explore=false" in output.read_text(encoding="utf-8"), (
+        "the output must carry explore=false"
+    )
+    assert "reason=" in output.read_text(encoding="utf-8"), (
+        "the output must carry the reason"
+    )
+    assert "skipping" in summary.read_text(encoding="utf-8"), (
+        "the summary must say the run skipped"
+    )
+    assert "skipping" in (report / "gate.md").read_text(encoding="utf-8"), (
+        "the uploaded artefact must say the run skipped"
+    )
 
 
 def test_a_pull_request_trigger_exits_zero_and_explores(tmp_path: Path) -> None:
@@ -79,8 +88,10 @@ def test_a_pull_request_trigger_exits_zero_and_explores(tmp_path: Path) -> None:
         ]
     )
 
-    assert code == 0
-    assert "explore=true" in output.read_text(encoding="utf-8")
+    assert code == 0, "a pull request must not fail the lane"
+    assert "explore=true" in output.read_text(encoding="utf-8"), (
+        "a pull request must explore"
+    )
 
 
 def test_the_gate_exits_zero_even_when_it_skips(
@@ -121,7 +132,9 @@ def test_the_gate_exits_zero_even_when_it_skips(
     )
 
     assert code == 0, "a skip must not fail the lane"
-    assert "explore=false" in output.read_text(encoding="utf-8")
+    assert "explore=false" in output.read_text(encoding="utf-8"), (
+        "the skip must reach the output"
+    )
 
 
 def test_an_unexpected_fault_still_publishes_exploration(
@@ -169,7 +182,9 @@ def test_an_unexpected_fault_still_publishes_exploration(
     assert "explore=true" in output.read_text(encoding="utf-8"), (
         "an unexpected fault must still publish exploration"
     )
-    assert "failed unexpectedly" in output.read_text(encoding="utf-8")
+    assert "failed unexpectedly" in output.read_text(encoding="utf-8"), (
+        "an unexpected fault must say so in the reason"
+    )
 
 
 def test_the_http_fetcher_sends_the_token_in_a_header(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -208,7 +223,14 @@ def test_the_http_fetcher_sends_the_token_in_a_header(monkeypatch: pytest.Monkey
     header = request.get_header("Authorization")  # type: ignore[attr-defined]
     assert header == "Bearer secret-token", "the token must travel as a header"
     assert captured["timeout"] == 3.0, "the request must carry the bound"
-    assert fetched.document == {"workflow_runs": []}
+    assert fetched.document == {"workflow_runs": []}, (
+        "the body must be decoded, not discarded"
+    )
+    version = request.get_header("X-github-api-version")  # type: ignore[attr-defined]
+    assert version == "2022-11-28", (
+        "the request must pin the API version, or a new default could change "
+        "the shape of the answer the gate reads"
+    )
 
 
 def test_parse_runs_drops_runs_of_another_commit() -> None:
@@ -232,6 +254,59 @@ def test_a_listing_that_is_not_an_object_is_refused() -> None:
         parse_runs([], SHA)
 
 
-def test_history_error_is_the_one_type_callers_catch() -> None:
-    """`HistoryError` is what both refusals share, so callers catch one type."""
-    assert issubclass(HistoryError, Exception)
+def test_fetch_error_is_caught_as_history_error() -> None:
+    """A transport fault is caught by the gate's one error type, not beside it.
+
+    `guarded_decide` catches `HistoryError`. If `FetchError` were not a
+    subclass, an unreachable API would escape the guard and crash the gate
+    instead of exploring, so the relationship is load-bearing, not
+    incidental.
+    """
+    assert issubclass(FetchError, HistoryError), (
+        "a fetch failure must be the kind of failure the gate already handles"
+    )
+
+
+def test_a_failed_publication_does_not_fail_the_lane(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A write fault is reported, and the gate still exits zero.
+
+    The conditioned setup and model steps also carry GitHub's implicit
+    `success()` guard, so a gate step that failed on a full disk would skip
+    the models and silence the daily check. Each destination is written
+    independently, so the output survives a later summary failure.
+    """
+    output = tmp_path / "output"
+    summary = tmp_path / "summary"
+    original_open = Path.open
+
+    def deny_summary(self: Path, *args: object, **kwargs: object) -> typ.Any:
+        """Refuse to open the summary, as a full disk would."""
+        if self == summary:
+            raise OSError("no space left on device")
+        return original_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", deny_summary)
+
+    code = loom_schedule_gate.main(
+        [
+            "--event",
+            "pull_request",
+            "--api",
+            "https://api.github.com",
+            "--repository",
+            "loey/pg",
+            "--sha",
+            SHA,
+            "--output",
+            str(output),
+            "--summary",
+            str(summary),
+        ]
+    )
+
+    assert code == 0, "a publication fault must not fail the lane"
+    assert "explore=true" in output.read_text(encoding="utf-8"), (
+        "the output was written before the summary failed, so it survives"
+    )

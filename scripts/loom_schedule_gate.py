@@ -165,6 +165,15 @@ def guarded_decide(
     -------
     Verdict
         The decision, never an exception.
+
+    Examples
+    --------
+    A pull request never touches the history, so it needs none to decide:
+
+    >>> guarded_decide(None, "abc", "pull_request").explore
+    True
+    >>> guarded_decide(None, "abc", "pull_request").reason
+    'the pull_request trigger explores as it always has'
     """
     if event != SCHEDULE_EVENT:
         return Verdict(True, f"the {event} trigger explores as it always has")
@@ -184,9 +193,13 @@ def publish(
 ) -> None:
     """Record the verdict in the log, in `$GITHUB_OUTPUT`, in the summary.
 
-    The report directory is written too, when the lane gives one: a skipped
-    run produces no `summary.json`, so the uploaded artefact would otherwise
-    be empty, and the verdict is the only thing there is to preserve.
+    Each destination is written independently, and a write that fails is
+    reported on the log rather than raised. A publication fault must not fail
+    the step: the conditioned setup and model steps also carry GitHub's
+    implicit `success()` guard, so a failed gate step would skip them and the
+    daily check would go quiet for reasons that have nothing to do with the
+    models. The order matters, too: `$GITHUB_OUTPUT` is written first, so a
+    later summary failure still leaves the conditions a verdict to read.
 
     Parameters
     ----------
@@ -198,24 +211,84 @@ def publish(
         The step summary file, or `None` when the gate runs by hand.
     report_dir : Path or None
         The directory the lane uploads, or `None` when nothing is uploaded.
+
+    Examples
+    --------
+    With no destinations, every write is a no-op and only the log line lands:
+
+    >>> publish(Verdict(True, "no proof"), None, None)
+    loom-schedule-gate: exploring: no proof
     """
     print(verdict.line())
-    if output is not None:
-        with output.open("a", encoding="utf-8") as handle:
-            handle.write(f"{EXPLORE_OUTPUT}={str(verdict.explore).lower()}\n")
-            handle.write(f"{REASON_OUTPUT}={verdict.reason}\n")
-    if summary is not None:
-        with summary.open("a", encoding="utf-8") as handle:
-            handle.write(f"### Loom schedule gate\n\n{verdict.line()}\n")
-    if report_dir is not None:
-        report_dir.mkdir(parents=True, exist_ok=True)
-        (report_dir / "gate.md").write_text(
-            f"# Loom schedule gate\n\n{verdict.line()}\n", encoding="utf-8"
-        )
+    _write_unless_faulted(
+        "the step output",
+        lambda: _write_output(verdict, output),
+    )
+    _write_unless_faulted(
+        "the step summary",
+        lambda: _write_summary(verdict, summary),
+    )
+    _write_unless_faulted(
+        "the uploaded report",
+        lambda: _write_report(verdict, report_dir),
+    )
+
+
+def _write_unless_faulted(destination: str, write: typ.Callable[[], None]) -> None:
+    """Run one destination's write, reporting a fault instead of raising."""
+    try:
+        write()
+    except OSError as err:
+        print(f"{PREFIX} could not write {destination}: {err}")
+
+
+def _write_output(verdict: Verdict, output: Path | None) -> None:
+    """Append the verdict to the step's output file, when there is one."""
+    if output is None:
+        return
+    with output.open("a", encoding="utf-8") as handle:
+        handle.write(f"{EXPLORE_OUTPUT}={str(verdict.explore).lower()}\n")
+        handle.write(f"{REASON_OUTPUT}={verdict.reason}\n")
+
+
+def _write_summary(verdict: Verdict, summary: Path | None) -> None:
+    """Append the verdict to the step summary, when there is one."""
+    if summary is None:
+        return
+    with summary.open("a", encoding="utf-8") as handle:
+        handle.write(f"### Loom schedule gate\n\n{verdict.line()}\n")
+
+
+def _write_report(verdict: Verdict, report_dir: Path | None) -> None:
+    """Write the verdict into the uploaded report directory, when there is one."""
+    if report_dir is None:
+        return
+    report_dir.mkdir(parents=True, exist_ok=True)
+    (report_dir / "gate.md").write_text(
+        f"# Loom schedule gate\n\n{verdict.line()}\n", encoding="utf-8"
+    )
 
 
 def parse_arguments(arguments: typ.Sequence[str]) -> argparse.Namespace:
-    """Return the gate's arguments, each of which the lane supplies."""
+    """Return the gate's arguments, each of which the lane supplies.
+
+    Parameters
+    ----------
+    arguments : Sequence[str]
+        The command line to parse, usually `sys.argv[1:]`.
+
+    Returns
+    -------
+    argparse.Namespace
+        The parsed options: `event`, `api`, `repository`, `sha`, `output`,
+        `summary`, `report_dir` and `timeout`.
+
+    Raises
+    ------
+    SystemExit
+        If a required option is missing, which argparse reports before the
+        gate makes a request.
+    """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--event", required=True, help="The workflow's event.")
     parser.add_argument("--api", required=True, help="GitHub API base URL.")
@@ -244,6 +317,17 @@ def main(arguments: typ.Sequence[str] | None = None) -> int:
     It returns `0` in every case, including that of a fault it did not expect:
     a crashed gate would otherwise fail the step before the models were
     reached, which silently retires the daily check instead of running it.
+
+    Parameters
+    ----------
+    arguments : Sequence[str] or None
+        The command line, or `None` to read `sys.argv[1:]`.
+
+    Returns
+    -------
+    int
+        Always `0`. The verdict, not the exit code, decides whether the lane
+        explores.
     """
     options = parse_arguments(sys.argv[1:] if arguments is None else arguments)
     verdict = _verdict(options)

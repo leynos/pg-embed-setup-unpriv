@@ -18,7 +18,7 @@ import sys
 import threading
 import typing as typ
 import urllib.error
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -87,7 +87,7 @@ class _Answers:
 
     runs: tuple[dict[str, object], int]
     jobs: tuple[dict[str, object], int]
-    requests: typ.ClassVar[list[tuple[str, str | None]]] = []
+    requests: list[tuple[str, str | None]] = field(default_factory=list)
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -142,7 +142,6 @@ def server() -> typ.Iterator[_Server]:
         and job listings (and their statuses) before invoking the gate.
     """
     answers = _Answers(runs=({"workflow_runs": []}, 200), jobs=({}, 200))
-    answers.requests = []
     _Handler.answers = answers
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
@@ -158,13 +157,14 @@ def server() -> typ.Iterator[_Server]:
 def _invoke(
     api: str, event: str, tmp_path: Path, sha: str = SHA
 ) -> tuple[int, str, str, str]:
-    """Run the gate as a subprocess and return its exit code and three texts.
+    """Run the gate as a subprocess and return its code and its four texts.
 
     Returns
     -------
-    tuple[int, str, str, str]
-        The exit code, the `$GITHUB_OUTPUT` text, the step summary and the
-        `gate.md` the run wrote.
+    tuple[int, str, str, str, str]
+        The exit code, the `$GITHUB_OUTPUT` text, the step summary, the
+        `gate.md` the run wrote, and the process's own stdout and stderr.
+        The last exists so a test can prove the token never reaches a log.
     """
     output = tmp_path / "output"
     summary = tmp_path / "summary"
@@ -201,6 +201,7 @@ def _invoke(
         (report / "gate.md").read_text(encoding="utf-8")
         if (report / "gate.md").exists()
         else "",
+        result.stdout + result.stderr,
     )
 
 
@@ -209,7 +210,7 @@ def test_a_proven_sha_skips_end_to_end(server: _Server, tmp_path: Path) -> None:
     server.answers.runs = (_run_listing(_run_entry()), 200)
     server.answers.jobs = (_job_listing(), 200)
 
-    code, output, summary, gate = _invoke(server.api, "schedule", tmp_path)
+    code, output, summary, gate, _log = _invoke(server.api, "schedule", tmp_path)
 
     assert code == 0, "a skip must still exit zero"
     assert "explore=false" in output, "the skip must reach $GITHUB_OUTPUT"
@@ -226,7 +227,7 @@ def test_the_token_is_sent_as_a_header_and_never_logged(
     server.answers.runs = (_run_listing(_run_entry()), 200)
     server.answers.jobs = (_job_listing(), 200)
 
-    _, output, summary, gate = _invoke(server.api, "schedule", tmp_path)
+    _, output, summary, gate, log = _invoke(server.api, "schedule", tmp_path)
 
     sent = [auth for _, auth in server.answers.requests]
     assert sent and all(auth == f"Bearer {SECRET_TOKEN}" for auth in sent), (
@@ -234,6 +235,11 @@ def test_the_token_is_sent_as_a_header_and_never_logged(
     )
     assert SECRET_TOKEN not in (output + summary + gate), (
         "the token must never reach a published text"
+    )
+    assert SECRET_TOKEN not in log, (
+        "the token must never reach the workflow log either, so a regression "
+        "that printed the request or an exception carrying its headers would "
+        "be caught here rather than on a public run page"
     )
 
 
@@ -244,20 +250,22 @@ def test_a_refused_api_explores_end_to_end(
     """A refused history is reported and the lane explores, exit 0."""
     server.answers.runs = (_run_listing(), status)
 
-    code, output, _, _ = _invoke(server.api, "schedule", tmp_path)
+    code, output, _, _, _ = _invoke(server.api, "schedule", tmp_path)
 
-    assert code == 0
-    assert "explore=true" in output
+    assert code == 0, "a refusal must not fail the lane"
+    assert "explore=true" in output, "a refusal must explore"
     assert str(status) in output, "the reason must name the status"
 
 
 def test_a_closed_port_explores_end_to_end(tmp_path: Path) -> None:
     """A connection that cannot be made is a reported explore, not a crash."""
-    code, output, _, _ = _invoke("http://127.0.0.1:9", "schedule", tmp_path)
+    code, output, _, _, _ = _invoke("http://127.0.0.1:9", "schedule", tmp_path)
 
     assert code == 0, "an unreachable API must not fail the lane"
-    assert "explore=true" in output
-    assert "unavailable or ambiguous" in output
+    assert "explore=true" in output, "an unreachable API must explore"
+    assert "unavailable or ambiguous" in output, (
+        "the reason must say the check could not be trusted"
+    )
 
 
 def test_a_pull_request_makes_no_request_end_to_end(
@@ -266,10 +274,10 @@ def test_a_pull_request_makes_no_request_end_to_end(
     """A pull request explores without consulting the history at all."""
     server.answers.runs = (_run_listing(_run_entry()), 200)
 
-    code, output, _, _ = _invoke(server.api, "pull_request", tmp_path)
+    code, output, _, _, _ = _invoke(server.api, "pull_request", tmp_path)
 
-    assert code == 0
-    assert "explore=true" in output
+    assert code == 0, "a pull request must not fail the lane"
+    assert "explore=true" in output, "a pull request must explore"
     assert server.answers.requests == [], (
         "an unchanged trigger must not spend a request"
     )
@@ -282,7 +290,7 @@ def test_a_green_run_whose_model_step_failed_explores_end_to_end(
     server.answers.runs = (_run_listing(_run_entry()), 200)
     server.answers.jobs = (_job_listing("failure"), 200)
 
-    _, output, _, _ = _invoke(server.api, "schedule", tmp_path)
+    _, output, _, _, _ = _invoke(server.api, "schedule", tmp_path)
 
     assert "explore=true" in output, (
         "a green run whose model step failed executed nothing and must explore"

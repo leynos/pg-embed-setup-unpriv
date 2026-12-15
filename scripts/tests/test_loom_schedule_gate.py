@@ -81,7 +81,7 @@ def test_a_first_run_with_no_listing_at_all_runs() -> None:
 
     verdict = decide(seam)
 
-    assert verdict.explore is True
+    assert verdict.explore is True, "an unproven SHA must explore"
 
 
 @pytest.mark.parametrize(
@@ -149,7 +149,7 @@ def test_a_run_whose_jobs_omit_the_model_step_explores() -> None:
 
     verdict = decide(seam)
 
-    assert verdict.explore is True
+    assert verdict.explore is True, "this case must explore"
 
 
 def test_a_run_failing_after_its_models_passed_explores() -> None:
@@ -198,7 +198,7 @@ def test_a_manual_or_pr_trigger_does_not_consult_the_history() -> None:
 
     verdict = loom_schedule_gate.guarded_decide(history(seam), SHA, "workflow_dispatch")
 
-    assert verdict.explore is True
+    assert verdict.explore is True, "this case must explore"
     assert seam.calls == [], "an unchanged trigger must not spend an API call"
 
 
@@ -237,7 +237,7 @@ def test_a_refused_request_explores_rather_than_raising() -> None:
 
     verdict = decide(seam)
 
-    assert verdict.explore is True
+    assert verdict.explore is True, "this case must explore"
     assert "502" in verdict.reason, "the reason must name the status"
 
 
@@ -254,8 +254,10 @@ def test_a_deadline_that_has_expired_stops_before_any_request() -> None:
 
     verdict = loom_schedule_gate.guarded_decide(expired, SHA, "schedule")
 
-    assert verdict.explore is True
-    assert "ran out of time" in verdict.reason
+    assert verdict.explore is True, "this case must explore"
+    assert "ran out of time" in verdict.reason, (
+        "an expired check must say so in its reason"
+    )
     assert seam.calls == [], "an expired check must not spend a request"
 
 
@@ -270,7 +272,7 @@ def test_a_multi_page_listing_is_cut_to_the_run_bound() -> None:
 
     verdict = decide(seam)
 
-    assert verdict.explore is True
+    assert verdict.explore is True, "this case must explore"
     assert len([url for url in seam.calls if "/jobs" in url]) <= MAX_RUNS, (
         "the gate must not read more job listings than one page holds"
     )
