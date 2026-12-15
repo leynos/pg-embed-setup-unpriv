@@ -57,8 +57,11 @@ SCRIPT_PY_TESTS := scripts/tests/test_cluster_sources_loader_contract.py \
 	scripts/tests/test_loom_runner.py \
 	scripts/tests/test_loom_runner_report.py \
 	scripts/tests/test_loom_schedule_contract.py \
+	scripts/tests/test_loom_schedule_e2e.py \
 	scripts/tests/test_loom_schedule_gate.py \
+	scripts/tests/test_loom_schedule_properties.py \
 	scripts/tests/test_loom_schedule_publish.py \
+	scripts/tests/test_loom_schedule_reading.py \
 	scripts/tests/test_loom_workflow_contract.py \
 	scripts/tests/test_markdown_gate_contract.py \
 	scripts/tests/test_markdown_gate_e2e.py \

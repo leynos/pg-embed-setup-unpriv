@@ -32,6 +32,7 @@ from loom_fetch import Fetched  # noqa: E402
 from loom_history import History, MAX_RUNS  # noqa: E402
 
 from loom_history_fakes import (  # noqa: E402
+    MODEL_STEP,
     OTHER_SHA,
     RUN_LINK,
     SHA,
@@ -61,9 +62,7 @@ def test_an_unchanged_sha_with_a_prior_scheduled_success_is_skipped() -> None:
 
     assert verdict.explore is False, "a proven SHA must not explore again"
     assert SHA in verdict.reason, "the skip must name the commit it skipped"
-    assert RUN_LINK.split("/runs/")[0] in verdict.reason or "runs/49142636086" in (
-        verdict.reason
-    ), "the skip must link the qualifying run"
+    assert RUN_LINK in verdict.reason, "the skip must link the qualifying run"
 
 
 def test_a_new_sha_runs() -> None:
@@ -306,3 +305,32 @@ def test_a_skipped_run_links_the_first_success_and_ignores_older_failures() -> N
 
     assert verdict.explore is False, "the newer success is the receipt"
     assert "runs/10" in verdict.reason, "the newest qualifying run must be named"
+
+
+def test_the_job_read_names_the_qualifying_run_and_its_latest_attempt() -> None:
+    """The job listing is read for the run that proved the SHA, latest attempt.
+
+    The run listing hands back every scheduled run of the commit. The job
+    read must follow the *qualifying* one, not merely the newest, and ask for
+    its latest attempt: a re-run replaces the original attempt's evidence.
+    """
+    seam = Canned(
+        {
+            "/jobs": model_step("success"),
+            "/runs?": listing(
+                run_entry(20, outcome=("completed", "failure")),
+                run_entry(19, outcome=("completed", "success")),
+            ),
+        }
+    )
+
+    decide(seam)
+
+    job_calls = [url for url in seam.calls if "/jobs" in url]
+    assert len(job_calls) == 1, "only the green run is worth a job read"
+    assert "/actions/runs/19/jobs" in job_calls[0], (
+        "the job read must follow the qualifying run, not the newest"
+    )
+    assert "filter=latest" in job_calls[0], (
+        "the latest attempt is the one whose evidence counts"
+    )

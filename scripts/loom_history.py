@@ -202,8 +202,10 @@ def _run(entry: typ.Mapping[str, object]) -> Run:
 def model_step_outcome(document: object) -> str:
     """Return the model step's outcome across every job of one run.
 
-    A run that never carried the step at all, or whose job list cannot be
-    read, reports `missing`: the gate has no evidence and must explore.
+    A well-formed listing that carries no job with the model step reports
+    `missing`: the gate has no evidence and must explore. A listing that
+    cannot be read at all is a different matter, and raises, so a broken
+    response never masquerades as "the step was absent".
 
     Parameters
     ----------
@@ -216,6 +218,12 @@ def model_step_outcome(document: object) -> str:
         The step's conclusion once it finished (`success`, `failure`,
         `cancelled` or `skipped`), `incomplete` while it has not, or `missing`
         when no job carries it.
+
+    Raises
+    ------
+    HistoryError
+        If the document is not an object, its `jobs` value is not a list, or
+        a job or step entry is not an object.
     """
     step = next(_model_steps(document), None)
     return STEP_MISSING if step is None else _step_outcome(step)
@@ -236,15 +244,46 @@ def _model_steps(document: object) -> typ.Iterator[typ.Mapping[str, object]]:
     )
 
 
+def _jobs(document: object) -> list[typ.Mapping[str, object]]:
+    """Return the job entries of a job listing response.
+
+    Raises
+    ------
+    HistoryError
+        If the document is not an object, its `jobs` value is not a list, or
+        a job entry is not an object.
+    """
+    if not isinstance(document, dict):
+        raise HistoryError("the job listing was not an object")
+    listed = document.get("jobs")
+    if not isinstance(listed, list):
+        raise HistoryError("the job listing carried no job list")
+    if not all(isinstance(job, dict) for job in listed):
+        raise HistoryError("the job listing carried an entry that is not an object")
+    return listed
+
+
 def _job_steps(document: object) -> typ.Iterator[list[typ.Mapping[str, object]]]:
-    """Yield each job's list of step mappings, skipping malformed entries."""
-    jobs = document.get("jobs") if isinstance(document, dict) else None
-    if not isinstance(jobs, list):
-        return
-    for job in jobs:
-        steps = job.get("steps") if isinstance(job, dict) else None
-        if isinstance(steps, list):
-            yield [step for step in steps if isinstance(step, dict)]
+    """Yield each job's list of step mappings.
+
+    Raises
+    ------
+    HistoryError
+        If the listing is unreadable, or a job's `steps` value is not a list,
+        or a step entry is not an object. An omitted `steps` key is a job with
+        no steps, which is read as an empty list.
+    """
+    for job in _jobs(document):
+        steps = job.get("steps", [])
+        if not isinstance(steps, list):
+            raise HistoryError(
+                "the job listing carried a job whose steps are not a list"
+            )
+        if not all(isinstance(step, dict) for step in steps):
+            raise HistoryError(
+                "the job listing carried a step that is not an object"
+            )
+        yield steps
 
 
 def _step_outcome(step: typ.Mapping[str, object]) -> str:

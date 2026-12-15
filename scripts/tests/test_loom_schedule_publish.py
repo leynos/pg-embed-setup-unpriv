@@ -29,7 +29,14 @@ import loom_schedule_gate  # noqa: E402
 from loom_fetch import Fetched, HistoryError, HttpFetcher  # noqa: E402
 from loom_history import parse_runs  # noqa: E402
 
-from loom_history_fakes import OTHER_SHA, SHA, run_entry  # noqa: E402
+from loom_history_fakes import (  # noqa: E402
+    OTHER_SHA,
+    SHA,
+    Canned,
+    listing,
+    model_step,
+    run_entry,
+)
 
 def test_the_verdict_is_written_to_the_output_and_the_upload(tmp_path: Path) -> None:
     """A skip is published for the workflow, the summary and the artefact."""
@@ -50,8 +57,8 @@ def test_the_verdict_is_written_to_the_output_and_the_upload(tmp_path: Path) -> 
     assert "skipping" in (report / "gate.md").read_text(encoding="utf-8")
 
 
-def test_the_gate_exits_zero_even_when_it_skips(tmp_path: Path) -> None:
-    """The gate chooses whether to explore; it never fails the lane."""
+def test_a_pull_request_trigger_exits_zero_and_explores(tmp_path: Path) -> None:
+    """A pull request never consults the history and always explores, exit 0."""
     output = tmp_path / "output"
     summary = tmp_path / "summary"
 
@@ -74,6 +81,47 @@ def test_the_gate_exits_zero_even_when_it_skips(tmp_path: Path) -> None:
 
     assert code == 0
     assert "explore=true" in output.read_text(encoding="utf-8")
+
+
+def test_the_gate_exits_zero_even_when_it_skips(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A real skip still exits zero, so the lane reports success, not failure.
+
+    This is the path the lane takes on a quiet day. It must publish
+    ``explore=false`` *and* exit zero: a non-zero exit here would fail the
+    workflow step and turn a no-op into a red build. A schedule event drives
+    it through ``main`` with a proven history.
+    """
+    seam = Canned(
+        {
+            "/jobs": model_step("success"),
+            "/runs?": listing(run_entry(49142636086)),
+        }
+    )
+    monkeypatch.setattr(loom_schedule_gate, "HttpFetcher", lambda token: seam)
+    output = tmp_path / "output"
+    summary = tmp_path / "summary"
+
+    code = loom_schedule_gate.main(
+        [
+            "--event",
+            "schedule",
+            "--api",
+            "https://api.github.com",
+            "--repository",
+            "loey/pg",
+            "--sha",
+            SHA,
+            "--output",
+            str(output),
+            "--summary",
+            str(summary),
+        ]
+    )
+
+    assert code == 0, "a skip must not fail the lane"
+    assert "explore=false" in output.read_text(encoding="utf-8")
 
 
 def test_an_unexpected_fault_still_publishes_exploration(
