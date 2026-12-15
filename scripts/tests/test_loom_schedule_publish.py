@@ -32,6 +32,8 @@ from loom_fetch import FetchError, Fetched, HistoryError, HttpFetcher  # noqa: E
 from loom_history import parse_runs  # noqa: E402
 
 from loom_history_fakes import (  # noqa: E402
+
+
     OTHER_SHA,
     SHA,
     Canned,
@@ -39,6 +41,33 @@ from loom_history_fakes import (  # noqa: E402
     model_step,
     run_entry,
 )
+
+def _main_args(event: str, tmp_path: Path, sha: str = SHA) -> list[str]:
+    """Return the command line `main` takes for one event and its files.
+
+    Parameters
+    ----------
+    event : str
+        The workflow event to pass.
+    tmp_path : Path
+        The directory holding the output and summary files.
+    sha : str
+        The commit to pass.
+
+    Returns
+    -------
+    list[str]
+        The arguments, ready to pass to `main`.
+    """
+    return [
+        "--event", event,
+        "--api", "https://api.github.com",
+        "--repository", "loey/pg",
+        "--sha", sha,
+        "--output", str(tmp_path / "output"),
+        "--summary", str(tmp_path / "summary"),
+    ]
+
 
 def test_the_verdict_is_written_to_the_output_and_the_upload(tmp_path: Path) -> None:
     """A skip is published for the workflow, the summary and the artefact."""
@@ -72,22 +101,7 @@ def test_a_pull_request_trigger_exits_zero_and_explores(tmp_path: Path) -> None:
     output = tmp_path / "output"
     summary = tmp_path / "summary"
 
-    code = loom_schedule_gate.main(
-        [
-            "--event",
-            "pull_request",
-            "--api",
-            "https://api.github.com",
-            "--repository",
-            "loey/pg",
-            "--sha",
-            SHA,
-            "--output",
-            str(output),
-            "--summary",
-            str(summary),
-        ]
-    )
+    code = loom_schedule_gate.main(_main_args('pull_request', tmp_path))
 
     assert code == 0, "a pull request must not fail the lane"
     assert "explore=true" in output.read_text(encoding="utf-8"), (
@@ -115,22 +129,7 @@ def test_the_gate_exits_zero_even_when_it_skips(
     output = tmp_path / "output"
     summary = tmp_path / "summary"
 
-    code = loom_schedule_gate.main(
-        [
-            "--event",
-            "schedule",
-            "--api",
-            "https://api.github.com",
-            "--repository",
-            "loey/pg",
-            "--sha",
-            SHA,
-            "--output",
-            str(output),
-            "--summary",
-            str(summary),
-        ]
-    )
+    code = loom_schedule_gate.main(_main_args('schedule', tmp_path))
 
     assert code == 0, "a skip must not fail the lane"
     assert "explore=false" in output.read_text(encoding="utf-8"), (
@@ -162,22 +161,7 @@ def test_an_unexpected_fault_still_publishes_exploration(
     output = tmp_path / "output"
     summary = tmp_path / "summary"
 
-    code = loom_schedule_gate.main(
-        [
-            "--event",
-            "schedule",
-            "--api",
-            "https://api.github.com",
-            "--repository",
-            "loey/pg",
-            "--sha",
-            SHA,
-            "--output",
-            str(output),
-            "--summary",
-            str(summary),
-        ]
-    )
+    code = loom_schedule_gate.main(_main_args('schedule', tmp_path))
 
     assert code == 0, "a fault must not fail the lane"
     assert "explore=true" in output.read_text(encoding="utf-8"), (
@@ -276,22 +260,7 @@ def test_a_failed_publication_does_not_fail_the_lane(
 
     monkeypatch.setattr(Path, "open", deny_summary)
 
-    code = loom_schedule_gate.main(
-        [
-            "--event",
-            "pull_request",
-            "--api",
-            "https://api.github.com",
-            "--repository",
-            "loey/pg",
-            "--sha",
-            SHA,
-            "--output",
-            str(output),
-            "--summary",
-            str(summary),
-        ]
-    )
+    code = loom_schedule_gate.main(_main_args('pull_request', tmp_path))
 
     assert code == 0, "a publication fault must not fail the lane"
     assert "explore=true" in output.read_text(encoding="utf-8"), (

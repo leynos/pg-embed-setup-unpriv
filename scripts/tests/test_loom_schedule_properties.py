@@ -226,6 +226,15 @@ def test_the_run_read_returns_only_runs_of_this_commit_and_event(
     )
 
 
+def _job(run_attempt: int, steps: list[dict[str, object]]) -> dict[str, object]:
+    """Return a one-job listing whose job carries `run_attempt` and `steps`.
+
+    The attempt sits on the job, where GitHub reports it and where the reader
+    reads it; a listing with the attempt on a step would be misread.
+    """
+    return {"jobs": [{"run_attempt": run_attempt, "steps": steps}]}
+
+
 #: A job listing with a real `jobs` list of step dictionaries, plus the
 #: malformed shapes a broken response can carry. A generated `run_attempt`
 #: exercises the attempt that the reader binds each step to.
@@ -235,17 +244,20 @@ JOB_LISTINGS = st.one_of(
     st.just({"jobs": [{"steps": "not-a-list"}]}),
     st.just({"jobs": ["not-an-object"]}),
     st.just({"jobs": [{"steps": ["not-an-object"]}]}),
-    st.lists(
-        st.fixed_dictionaries(
-            {
-                "run_attempt": st.integers(min_value=1, max_value=5),
-                "name": st.sampled_from([MODEL_STEP, "Set up job"]),
-                "status": STEP_STATUSES,
-                "conclusion": STEP_CONCLUSIONS,
-            }
+    st.builds(
+        _job,
+        run_attempt=st.integers(min_value=1, max_value=5),
+        steps=st.lists(
+            st.fixed_dictionaries(
+                {
+                    "name": st.sampled_from([MODEL_STEP, "Set up job"]),
+                    "status": STEP_STATUSES,
+                    "conclusion": STEP_CONCLUSIONS,
+                }
+            ),
+            max_size=3,
         ),
-        max_size=3,
-    ).map(lambda steps: {"jobs": [{"steps": steps}]}),
+    ),
 )
 
 

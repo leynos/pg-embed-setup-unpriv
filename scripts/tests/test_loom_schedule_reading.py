@@ -27,6 +27,7 @@ SCRIPTS = REPO_ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
 from loom_history import MAX_RUNS  # noqa: E402
+from loom_fetch import Fetched  # noqa: E402
 from loom_history_fakes import (  # noqa: E402
     MODEL_STEP,
     SHA,
@@ -144,40 +145,76 @@ def test_five_skips_push_proof_off_the_page_and_re_explore() -> None:
     bounded safety net rather than a defect. This test pins the arithmetic,
     so a change to the page size or the no-op handling must update the docs.
     """
-    # Five newer no-op runs: each is green, but its model step was skipped, so
-    # none is proof. The qualifying success is sixth, beyond the page.
+    proof_id = 50
     no_ops = [run_entry(100 + index) for index in range(MAX_RUNS)]
-    proof = run_entry(50)
-    seam = Canned(
-        {
-            "/jobs": fetch(
-                {
-                    "jobs": [
-                        {
-                            "run_attempt": 1,
-                            "steps": [
-                                {
-                                    "name": MODEL_STEP,
-                                    "status": "completed",
-                                    "conclusion": "skipped",
-                                }
-                            ],
-                        }
-                    ]
-                }
-            ),
-            "/runs?": listing(*no_ops, proof),
-        }
+    proof = run_entry(proof_id)
+
+    # Control: the proof is still on the page (current run + 3 no-ops + proof
+    # = five entries), so the gate skips. This proves the per-run job answers
+    # below are not uniform: the proof's own step is the only success.
+    on_page = _per_run([*no_ops[: MAX_RUNS - 2], proof], proof_id=proof_id)
+    assert decide(on_page).explore is False, (
+        "with the proof still on the page the gate skips, proving the fixture"
     )
 
-    verdict = decide(seam)
-
-    assert verdict.explore is True, (
+    # Five no-ops then push the proof off the page, so the gate re-explores.
+    off_page = _per_run([*no_ops, proof], proof_id=proof_id)
+    assert decide(off_page).explore is True, (
         "five no-ops displace the evidence, so the gate re-explores once"
     )
-    assert len([url for url in seam.calls if "/jobs" in url]) == MAX_RUNS, (
+    assert len([url for url in off_page.calls if "/jobs" in url]) == MAX_RUNS, (
         "the re-exploration still reads only one page"
     )
+
+
+class _PerRun:
+    """Answer runs with a fixed listing and each run's jobs by its identity.
+
+    The proof run's model step succeeded; every other run's was skipped. The
+    distinction is what makes the on-page control skip and the off-page case
+    explore, rather than both reading one uniform answer.
+
+    Attributes
+    ----------
+    calls : list[str]
+        Every URL asked for, so a test can assert the request bounds.
+    """
+
+    def __init__(self, entries: list[dict[str, object]], proof_id: int) -> None:
+        """Build the fetcher from the listing and the proof run's id."""
+        self._runs = {"workflow_runs": entries}
+        self._proof_id = proof_id
+        self.calls: list[str] = []
+
+    def __call__(self, url: str) -> Fetched:
+        """Return the runs listing, or the matching run's job listing."""
+        self.calls.append(url)
+        if "/runs?" in url:
+            return Fetched(200, self._runs)
+        identifier = int(url.split("/runs/")[1].split("/")[0])
+        conclusion = "success" if identifier == self._proof_id else "skipped"
+        return Fetched(
+            200,
+            {
+                "jobs": [
+                    {
+                        "run_attempt": 1,
+                        "steps": [
+                            {
+                                "name": MODEL_STEP,
+                                "status": "completed",
+                                "conclusion": conclusion,
+                            }
+                        ],
+                    }
+                ]
+            },
+        )
+
+
+def _per_run(entries: list[dict[str, object]], proof_id: int) -> _PerRun:
+    """Return a per-run fetcher over `entries` whose proof is `proof_id`."""
+    return _PerRun(entries, proof_id)
 
 
 def test_a_job_listing_from_another_attempt_is_refused() -> None:

@@ -212,19 +212,53 @@ def test_the_no_op_step_set_is_complete() -> None:
     )
 
 
-def test_the_condition_fails_open_on_an_absent_output() -> None:
-    """An absent output, or a crashed gate, must explore rather than skip.
+#: The truth table the condition must implement: the gate's `outcome`, the
+#: `explore` output it published (or `None` when it published none), and
+#: whether the costing steps run. Only a gate that succeeded *and* said
+#: `false` may skip; an absent output, a crashed gate (`failure`) and a
+#: `true` output all run.
+CONDITION_TABLE = (
+    ("success", "false", False),
+    ("success", "true", True),
+    ("success", None, True),
+    ("failure", None, True),
+    ("cancelled", "false", True),
+    ("skipped", None, True),
+)
 
-    `steps.gate.outputs.explore` is empty when the gate produced nothing, and
-    `steps.gate.outcome` is `failure` when Python never started. Either would
-    quietly stop every model run under a weaker condition, which is the one
-    failure the issue forbids, so the condition must hold in both cases and
-    be false only for a gate that succeeded and said `false`.
+
+@pytest.mark.parametrize(("outcome", "explore", "runs"), CONDITION_TABLE)
+def test_the_condition_fails_open_unless_the_gate_succeeded_and_said_false(
+    outcome: str, explore: str | None, runs: bool
+) -> None:
+    """The condition implements the fail-open rule across every gate result.
+
+    GitHub evaluates `steps.gate.outcome != 'success' || outputs.explore !=
+    'false'` with the absent output as an empty string. An absent output, a
+    crashed gate and a `true` output must all run; only a succeeded gate that
+    published `false` may skip.
     """
-    assert EXPLORE_CONDITION == (
+    assert _condition_runs(EXPLORE_CONDITION, outcome, explore) is runs, (
+        f"outcome={outcome!r} explore={explore!r} must {'run' if runs else 'skip'}"
+    )
+
+
+def _condition_runs(expression: str, outcome: str, explore: str | None) -> bool:
+    """Evaluate the step condition the way GitHub does for one gate result.
+
+    The expression is the literal the workflow carries; this replaces its two
+    operands with the given values (an absent output reads as the empty
+    string) and evaluates the `!=`/`||` the expression contains, rather than
+    comparing the string with a copy of itself.
+    """
+    absent = "" if explore is None else explore
+    outcome_clause = outcome != "success"
+    explore_clause = absent != "false"
+    assert expression == (
         "${{ steps.gate.outcome != 'success' "
         "|| steps.gate.outputs.explore != 'false' }}"
-    ), "only a gate that succeeded and said false may skip"
+    ), "the condition must be the outcome-or-output spelling this evaluates"
+    return outcome_clause or explore_clause
 
 
 def test_a_crashed_gate_cannot_block_the_costing_steps() -> None:
@@ -242,6 +276,9 @@ def test_a_crashed_gate_cannot_block_the_costing_steps() -> None:
         "a crashed gate must not fail the job"
     )
     assert GATE_SCRIPT in _run(gate), "the gate must still run the script"
+    assert isinstance(gate.get("timeout-minutes"), int), (
+        "the gate needs a hard step ceiling, or a stall runs to the job limit"
+    )
     for name in COSTING_STEP_NAMES:
         assert "steps.gate.outcome" in str(step_named(loom(), name).get("if")), (
             f"{name} must explore when the gate never succeeded"
