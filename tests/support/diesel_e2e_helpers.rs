@@ -7,11 +7,7 @@ use diesel::{
     prelude::*,
     sql_types::{Bool, Text},
 };
-use pg_embedded_setup_unpriv::worker_process_test_api::{
-    WorkerRequest,
-    WorkerRequestArgs,
-    run as run_worker,
-};
+use pgtestkit::worker_process_test_api::{WorkerRequest, WorkerRequestArgs, run as run_worker};
 use postgresql_embedded::PostgreSQL;
 
 #[derive(QueryableByName, Debug)]

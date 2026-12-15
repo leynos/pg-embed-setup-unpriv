@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 /// # Examples
 ///
 /// ```
-/// use pg_embedded_setup_unpriv::extensions::Sha256Hex;
+/// use pgtestkit::extensions::Sha256Hex;
 ///
 /// let digest = Sha256Hex::of_bytes(b"hello");
 /// assert_eq!(

@@ -1,6 +1,6 @@
 //! Tests for the effective PostgreSQL version diagnostic.
 
-use pg_embedded_setup_unpriv::{PgEnvCfg, test_support::capture_debug_logs};
+use pgtestkit::{PgEnvCfg, test_support::capture_debug_logs};
 use rstest::rstest;
 
 #[rstest]

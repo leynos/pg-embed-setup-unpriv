@@ -4,7 +4,7 @@
 use std::{ffi::OsString, time::Duration};
 
 use color_eyre::eyre::{Result, ensure, eyre};
-use pg_embedded_setup_unpriv::bootstrap_for_tests_with_env;
+use pgtestkit::bootstrap_for_tests_with_env;
 
 #[path = "support/cap_fs_bootstrap.rs"]
 mod cap_fs;

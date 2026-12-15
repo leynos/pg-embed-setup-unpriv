@@ -22,7 +22,7 @@ use std::ffi::OsString;
 use color_eyre::eyre::{Report, Result, ensure, eyre};
 use diesel::{Connection, PgConnection, RunQueryDsl, sql_query};
 use ortho_config::MapEnv;
-use pg_embedded_setup_unpriv::{BootstrapError, TestCluster, bootstrap_for_tests_with_env};
+use pgtestkit::{BootstrapError, TestCluster, bootstrap_for_tests_with_env};
 use rstest::rstest;
 use tracing::warn;
 

@@ -34,7 +34,7 @@ from loom_manifest import (
 )
 
 #: The libtest target the runner builds and executes.
-TEST_TARGET: typ.Final = "pg_embedded_setup_unpriv"
+TEST_TARGET: typ.Final = "pgtestkit"
 
 #: The feature that compiles the Loom models.
 LOOM_FEATURE: typ.Final = "loom-tests"
@@ -128,7 +128,7 @@ def select_test_executable(
     --------
     >>> message = {
     ...     "reason": "compiler-artifact",
-    ...     "target": {"name": "pg_embedded_setup_unpriv", "kind": ["lib"], "test": True},
+    ...     "target": {"name": "pgtestkit", "kind": ["lib"], "test": True},
     ...     "features": ["loom-tests"],
     ...     "executable": "/tmp/loom-tests",
     ... }

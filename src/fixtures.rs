@@ -8,7 +8,7 @@
 //! `#[rstest]` function; the macro injects a running cluster:
 //!
 //! ```no_run
-//! use pg_embedded_setup_unpriv::{TestCluster, fixtures::test_cluster};
+//! use pgtestkit::{TestCluster, fixtures::test_cluster};
 //! use rstest::rstest;
 //!
 //! #[rstest]

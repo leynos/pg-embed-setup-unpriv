@@ -24,11 +24,11 @@ use crate::error::{BootstrapErrorKind, BootstrapResult};
 ///
 /// ```no_run
 /// use camino::Utf8Path;
-/// use pg_embedded_setup_unpriv::extensions::running_version;
+/// use pgtestkit::extensions::running_version;
 ///
 /// let version = running_version(Utf8Path::new("/var/tmp/pg/install/17.11.0"))?;
 /// assert_eq!((version.major, version.minor), (17, 11));
-/// # Ok::<(), pg_embedded_setup_unpriv::BootstrapError>(())
+/// # Ok::<(), pgtestkit::BootstrapError>(())
 /// ```
 pub fn running_version(install_dir: &Utf8Path) -> BootstrapResult<Version> {
     if let Some(version) = version_from_dir_name(install_dir) {
@@ -64,7 +64,7 @@ fn version_from_dir_name(install_dir: &Utf8Path) -> Option<Version> {
 /// # Examples
 ///
 /// ```
-/// use pg_embedded_setup_unpriv::extensions::parse_pg_config_version;
+/// use pgtestkit::extensions::parse_pg_config_version;
 ///
 /// let version = parse_pg_config_version("PostgreSQL 17.11\n").expect("parses");
 /// assert_eq!((version.major, version.minor, version.patch), (17, 11, 0));

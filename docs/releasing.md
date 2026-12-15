@@ -3,18 +3,36 @@
 This guide describes how a release is prepared, checked, and published. One
 version tag publishes two things:
 
-- the `pg-embed-setup-unpriv` crate, to [crates.io](https://crates.io/); and
+- the `pgtestkit` crate, to [crates.io](https://crates.io/); and
 - a GitHub release that carries the `cargo binstall` archives of the
-  `pg_embedded_setup_unpriv` and `pg_worker` binaries, and the crate archive.
+  `pgtestkit` and `pg_worker` binaries, and the crate archive.
 
-The crate is uploaded through
-[Trusted Publishing](https://crates.io/docs/trusted-publishing), so no registry
-token is stored. Trusted publishing is intended for releases from the renamed
-`pgtestkit` crate onward; the final `pg-embed-setup-unpriv` v0.9.0 release is
-published manually from a separate branch.
+After the [first manual upload](#the-first-release-of-a-new-crate-name), the
+workflow uses [Trusted Publishing](https://crates.io/docs/trusted-publishing)
+without a stored registry token. The final release under the former name is
+published manually from its own branch outside this workflow.
 
 [ADR 007](adrs/adr-0007-publish-through-trusted-publishing.md) records why the
 process has this shape.
+
+## Release refs for v0.9.0
+
+Only the reviewed `pgtestkit` landing commit on `main` is eligible for
+`v0.9.0`. That tag starts the publishing workflow. Check the first-release
+procedure below before creating it. The repository name used for the trusted
+publisher must match the repository running the workflow.
+
+Derive the final `pg-embed-setup-unpriv` 0.9.0 companion from that same source.
+Its library and setup executable are both `pg_embedded_setup_unpriv`. Qualify
+the companion by commit and keep it outside the tag workflow. Its registry
+upload is a separate manual operation. Each binary archive needs the
+`pg_worker` built alongside its setup executable. Later releases use only
+`pgtestkit`.
+
+On each clean release commit, run `cargo publish --dry-run --locked` and check
+the package name, library, executables and guides inside the resulting crate.
+Run `make release-archive TARGET=x86_64-unknown-linux-gnu` on Linux and verify
+the versioned archive and checksum before using its worker for the smoke test.
 
 ## Tooling
 

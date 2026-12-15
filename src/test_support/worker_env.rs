@@ -21,7 +21,7 @@ use sha2::{Digest, Sha256};
 /// # Examples
 ///
 /// ```no_run
-/// use pg_embedded_setup_unpriv::test_support::worker_binary_for_tests;
+/// use pgtestkit::test_support::worker_binary_for_tests;
 ///
 /// let worker = worker_binary_for_tests();
 /// # let _ = worker;

@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use ortho_config::MapEnv;
-use pg_embedded_setup_unpriv::{
+use pgtestkit::{
     BootstrapResult,
     TestBootstrapConfig,
     TestCluster,

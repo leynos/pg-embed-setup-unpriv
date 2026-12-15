@@ -5,11 +5,11 @@
 	package-crates install-lading publish-check publish-crates \
 	test-release-scripts
 
-APP ?= pg_embedded_setup_unpriv
+APP ?= pgtestkit
 CARGO ?= cargo
 BUILD_JOBS ?=
 DIST_DIR ?= dist
-RELEASE_BINARIES ?= pg_embedded_setup_unpriv pg_worker
+RELEASE_BINARIES ?= pgtestkit pg_worker
 TARGET ?=
 UV ?= uv
 UV_ENV = UV_CACHE_DIR=.uv-cache UV_TOOL_DIR=.uv-tools

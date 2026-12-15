@@ -11,7 +11,7 @@
 #![cfg(unix)]
 
 use ortho_config::MapEnv;
-use pg_embedded_setup_unpriv::{
+use pgtestkit::{
     PgEnvCfg,
     TestBootstrapConfig,
     test_support::{

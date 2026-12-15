@@ -10,7 +10,7 @@ use std::{ffi::OsString, os::unix::fs::PermissionsExt, path::PathBuf, time::Dura
 use camino::Utf8PathBuf;
 use color_eyre::eyre::{Result, bail, ensure, eyre};
 use nix::unistd::geteuid;
-use pg_embedded_setup_unpriv::{
+use pgtestkit::{
     BootstrapErrorKind,
     BootstrapResult,
     PgEnvCfg,

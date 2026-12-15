@@ -334,7 +334,7 @@ jobs:
               --install-path "$RUNNER_TEMP/binstall-dry-run" \
               --force \
               --dry-run \
-              pg-embed-setup-unpriv
+              pgtestkit
           done
 
           cargo binstall -y \
@@ -345,16 +345,16 @@ jobs:
             --root-certificates "$ROOT_CERTIFICATE" \
             --install-path "$install_dir" \
             --force \
-            pg-embed-setup-unpriv
+            pgtestkit
 
           binary_ext=""
           if [[ "$RUNNER_OS" == "Windows" ]]; then
             binary_ext=".exe"
           fi
 
-          test -f "$install_dir/pg_embedded_setup_unpriv${binary_ext}"
+          test -f "$install_dir/pgtestkit${binary_ext}"
           test -f "$install_dir/pg_worker${binary_ext}"
-          "$install_dir/pg_embedded_setup_unpriv${binary_ext}" --version
+          "$install_dir/pgtestkit${binary_ext}" --version
 
   publish-crates-io:
     name: Publish to crates.io
@@ -542,5 +542,5 @@ jobs:
               --install-path "$RUNNER_TEMP/binstall-url-dry-run" \
               --force \
               --dry-run \
-              pg-embed-setup-unpriv
+              pgtestkit
           done

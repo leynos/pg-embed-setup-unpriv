@@ -23,9 +23,9 @@ use crate::error::BootstrapResult;
 /// # Examples
 ///
 /// ```no_run
-/// use pg_embedded_setup_unpriv::test_support::hash_directory;
+/// use pgtestkit::test_support::hash_directory;
 ///
-/// # fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+/// # fn main() -> pgtestkit::BootstrapResult<()> {
 /// let hash = hash_directory("migrations")?;
 /// let template_name = format!("template_{}", &hash[..8]);
 /// # Ok(())

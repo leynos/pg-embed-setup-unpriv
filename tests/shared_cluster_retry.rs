@@ -16,7 +16,7 @@
 use std::{io::Write, process::Command};
 
 use cap_std::{ambient_authority, fs::Dir};
-use pg_embedded_setup_unpriv::{BootstrapError, test_support};
+use pgtestkit::{BootstrapError, test_support};
 
 /// Set in the child's environment so its test runs only when spawned.
 const CHILD_MARKER: &str = "PG_EMBED_RETRY_CHILD";

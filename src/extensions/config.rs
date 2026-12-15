@@ -32,7 +32,7 @@ const CACHE_SUBDIR: &str = "pg-embedded/extensions";
 /// # Examples
 ///
 /// ```
-/// use pg_embedded_setup_unpriv::extensions::resolve_extension_cache_dir;
+/// use pgtestkit::extensions::resolve_extension_cache_dir;
 ///
 /// assert!(!resolve_extension_cache_dir().as_str().is_empty());
 /// ```
@@ -55,7 +55,7 @@ pub fn resolve_extension_cache_dir() -> Utf8PathBuf {
 ///
 /// ```
 /// use ortho_config::MapEnv;
-/// use pg_embedded_setup_unpriv::extensions::resolve_extension_cache_dir_with_env;
+/// use pgtestkit::extensions::resolve_extension_cache_dir_with_env;
 ///
 /// let env = MapEnv::new().with_var("XDG_CACHE_HOME", "/tmp/cache-home");
 /// let cache = resolve_extension_cache_dir_with_env(&env);
@@ -123,7 +123,7 @@ impl ExtensionRequest {
     /// # Examples
     ///
     /// ```
-    /// use pg_embedded_setup_unpriv::{PgEnvCfg, extensions::ExtensionRequest};
+    /// use pgtestkit::{PgEnvCfg, extensions::ExtensionRequest};
     ///
     /// let cfg = PgEnvCfg {
     ///     extensions: Some("vector, vector".into()),
@@ -132,7 +132,7 @@ impl ExtensionRequest {
     /// };
     /// let request = ExtensionRequest::from_config(&cfg)?.expect("names were declared");
     /// assert_eq!(request.names.len(), 1, "duplicates collapse in order");
-    /// # Ok::<(), pg_embedded_setup_unpriv::BootstrapError>(())
+    /// # Ok::<(), pgtestkit::BootstrapError>(())
     /// ```
     pub fn from_config(cfg: &PgEnvCfg) -> BootstrapResult<Option<Self>> {
         Self::from_config_with_env(cfg, &ProcessEnv)
@@ -151,7 +151,7 @@ impl ExtensionRequest {
     ///
     /// ```
     /// use ortho_config::MapEnv;
-    /// use pg_embedded_setup_unpriv::{PgEnvCfg, extensions::ExtensionRequest};
+    /// use pgtestkit::{PgEnvCfg, extensions::ExtensionRequest};
     ///
     /// let cfg = PgEnvCfg {
     ///     extensions: Some("vector".into()),
@@ -164,7 +164,7 @@ impl ExtensionRequest {
     ///     request.cache_dir.as_str(),
     ///     "/tmp/cache-home/pg-embedded/extensions"
     /// );
-    /// # Ok::<(), pg_embedded_setup_unpriv::BootstrapError>(())
+    /// # Ok::<(), pgtestkit::BootstrapError>(())
     /// ```
     pub fn from_config_with_env(
         cfg: &PgEnvCfg,

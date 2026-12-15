@@ -19,7 +19,7 @@ use std::{env, fs, path::Path, thread, time::Duration};
 
 use cluster_skip::cluster_skip_message;
 use color_eyre::eyre::{Context, Result, eyre};
-use pg_embedded_setup_unpriv::test_support::{
+use pgtestkit::test_support::{
     PostmasterProcess,
     postmaster_process_is_running,
     read_postmaster_process,
@@ -129,23 +129,23 @@ fn shutdown_hook_lifecycle_child_entry() -> Result<()> {
         return Ok(());
     };
 
-    let env = pg_embedded_setup_unpriv::test_support::injected_env();
-    let (handle, guard) =
-        match pg_embedded_setup_unpriv::TestCluster::new_split_with_env(std::sync::Arc::new(env)) {
-            Ok(pair) => pair,
-            Err(err) => {
-                let message = err.to_string();
-                let debug = format!("{err:?}");
-                if should_skip(&message, &debug) {
-                    // Signal soft skip to the parent process by writing "SKIP"
-                    // and exiting cleanly, so the parent does not treat this as
-                    // a hard failure.
-                    let _unused = fs::write(&pid_file_path, "SKIP");
-                    std::process::exit(0);
-                }
-                return Err(err).context("create cluster in child");
+    let env = pgtestkit::test_support::injected_env();
+    let (handle, guard) = match pgtestkit::TestCluster::new_split_with_env(std::sync::Arc::new(env))
+    {
+        Ok(pair) => pair,
+        Err(err) => {
+            let message = err.to_string();
+            let debug = format!("{err:?}");
+            if should_skip(&message, &debug) {
+                // Signal soft skip to the parent process by writing "SKIP"
+                // and exiting cleanly, so the parent does not treat this as
+                // a hard failure.
+                let _unused = fs::write(&pid_file_path, "SKIP");
+                std::process::exit(0);
             }
-        };
+            return Err(err).context("create cluster in child");
+        }
+    };
 
     handle
         .register_shutdown_on_exit()

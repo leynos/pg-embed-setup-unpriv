@@ -5,7 +5,7 @@ use std::{cell::RefCell, thread, time::Duration};
 
 use camino::Utf8PathBuf;
 use color_eyre::eyre::{Context, Result, ensure, eyre};
-use pg_embedded_setup_unpriv::TestCluster;
+use pgtestkit::TestCluster;
 use rstest::fixture;
 use rstest_bdd_macros::{given, scenario, then, when};
 

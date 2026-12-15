@@ -4,7 +4,7 @@
 //! `tests/ui.rs` includes this as a module of the `ui` integration test on
 //! every platform, so the extension exports stay reachable from a consumer.
 
-use pg_embedded_setup_unpriv::extensions::{
+use pgtestkit::extensions::{
     ALLOWED_PREFIXES,
     ArchiveOrigin,
     ExtensionName,

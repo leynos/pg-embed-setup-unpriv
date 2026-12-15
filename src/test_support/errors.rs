@@ -16,8 +16,8 @@ use crate::error::{BootstrapError, PrivilegeError};
 /// # Examples
 /// ```
 /// # use color_eyre::Report;
-/// # use pg_embedded_setup_unpriv::Error;
-/// use pg_embedded_setup_unpriv::test_support::bootstrap_error;
+/// # use pgtestkit::Error;
+/// use pgtestkit::test_support::bootstrap_error;
 ///
 /// let err = bootstrap_error(Report::msg("bootstrap failed"));
 /// assert!(matches!(err, Error::Bootstrap(_)));
@@ -33,8 +33,8 @@ pub fn bootstrap_error(err: Report) -> Error { Error::Bootstrap(BootstrapError::
 /// # Examples
 /// ```
 /// # use color_eyre::Report;
-/// # use pg_embedded_setup_unpriv::Error;
-/// use pg_embedded_setup_unpriv::test_support::privilege_error;
+/// # use pgtestkit::Error;
+/// use pgtestkit::test_support::privilege_error;
 ///
 /// let err = privilege_error(Report::msg("missing capability"));
 /// assert!(matches!(err, Error::Privilege(_)));

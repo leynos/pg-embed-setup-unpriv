@@ -109,7 +109,7 @@ pub fn spawn_child(root: &Path, mode: &str, extra: &[(&str, &Path)]) -> std::io:
     for (key, value) in extra {
         command.env(key, value);
     }
-    if let Some(worker) = pg_embedded_setup_unpriv::test_support::worker_binary_for_tests() {
+    if let Some(worker) = pgtestkit::test_support::worker_binary_for_tests() {
         command.env("PG_EMBEDDED_WORKER", worker);
     }
     let mut child = command.spawn()?;

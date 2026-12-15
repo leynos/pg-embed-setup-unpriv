@@ -5,7 +5,7 @@ use std::{cell::RefCell, io::Write};
 use camino::{Utf8Path, Utf8PathBuf};
 use color_eyre::eyre::{Context, Result, eyre};
 use flate2::{Compression, write::GzEncoder};
-use pg_embedded_setup_unpriv::{
+use pgtestkit::{
     BootstrapError,
     BootstrapErrorKind,
     extensions::{

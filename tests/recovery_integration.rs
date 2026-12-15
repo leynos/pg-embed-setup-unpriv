@@ -7,7 +7,7 @@
 use std::{fs, path::Path};
 
 use color_eyre::eyre::{Result, ensure, eyre};
-use pg_embedded_setup_unpriv::test_support::create_partial_data_dir;
+use pgtestkit::test_support::create_partial_data_dir;
 
 #[path = "support/pg_worker_helpers.rs"]
 mod pg_worker_helpers;
@@ -25,7 +25,7 @@ use pg_worker_helpers::{pg_worker_binary, run_pg_worker};
 /// binaries. This is sufficient to trigger recovery detection before the
 /// actual setup fails (or succeeds if binaries are cached elsewhere).
 fn create_minimal_worker_config(temp_dir: &Path, data_dir: &Path) -> Result<std::path::PathBuf> {
-    use pg_embedded_setup_unpriv::worker::{SettingsSnapshot, WorkerPayload};
+    use pgtestkit::worker::{SettingsSnapshot, WorkerPayload};
     use postgresql_embedded::Settings;
 
     let install_dir = temp_dir.join("install");

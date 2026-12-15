@@ -60,7 +60,7 @@ impl CacheLock {
     ///
     /// ```no_run
     /// use camino::Utf8Path;
-    /// use pg_embedded_setup_unpriv::cache::CacheLock;
+    /// use pgtestkit::cache::CacheLock;
     ///
     /// let cache_dir = Utf8Path::new("/tmp/pg-cache");
     /// let _lock = CacheLock::acquire_exclusive(cache_dir, "17.4.0")?;
@@ -91,7 +91,7 @@ impl CacheLock {
     ///
     /// ```no_run
     /// use camino::Utf8Path;
-    /// use pg_embedded_setup_unpriv::cache::CacheLock;
+    /// use pgtestkit::cache::CacheLock;
     ///
     /// let cache_dir = Utf8Path::new("/tmp/pg-cache");
     /// let _lock = CacheLock::acquire_shared(cache_dir, "17.4.0")?;

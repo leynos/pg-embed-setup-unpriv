@@ -1,10 +1,10 @@
 # Shared binary cache
 
-The `pg_embedded_setup_unpriv` crate provides a shared binary cache that stores
-PostgreSQL binaries across test runs. When `TestCluster` creates a cluster, it
-first checks the cache for a matching version. If binaries are found, they are
-copied to the installation directory, avoiding the download cost. After a
-successful download, the cache is populated so subsequent runs benefit.
+The `pgtestkit` crate provides a shared binary cache that stores PostgreSQL
+binaries across test runs. When `TestCluster` creates a cluster, it first
+checks the cache for a matching version. If binaries are found, they are copied
+to the installation directory, avoiding the download cost. After a successful
+download, the cache is populated so subsequent runs benefit.
 
 ## Cache location
 
@@ -25,7 +25,7 @@ directory may be inaccessible.
 
 ## Warming the cache in CI
 
-Run the `pg_embedded_setup_unpriv` binary before the test step with the same
+Run the `pgtestkit` binary before the test step with the same
 `PG_BINARY_CACHE_DIR` and `PG_VERSION_REQ`. It fills this cache, and the test
 processes then copy from it instead of downloading. Population is best effort:
 it is skipped when the cache lock cannot be taken, and the tests then download

@@ -16,8 +16,7 @@ complete.
 Integration tests that exercise PostgreSQL-backed repositories currently pay
 the full cluster bootstrap cost (download, `initdb`, and `postmaster` startup)
 plus schema migration for every test function. In real-world projects using
-`pg_embedded_setup_unpriv`, this manifests as 20–30 second test runtimes per
-function:
+`pgtestkit`, this manifests as 20–30 second test runtimes per function:
 
 ```plaintext
 PASS [  21.604s] backend::diesel_user_repository diesel_upsert_updates_existing_user

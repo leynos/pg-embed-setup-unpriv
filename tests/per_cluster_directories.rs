@@ -26,7 +26,7 @@ use std::{
     time::Duration,
 };
 
-use pg_embedded_setup_unpriv::{BootstrapError, test_support};
+use pgtestkit::{BootstrapError, test_support};
 
 #[path = "support/cluster_children.rs"]
 mod cluster_children;
@@ -66,7 +66,7 @@ fn async_bootstrap_and_connect() -> Result<PathBuf, BootstrapError> {
         .enable_all()
         .build()
         .map_err(|err| BootstrapError::from(color_eyre::eyre::eyre!("{err}")))?;
-    let cluster = runtime.block_on(pg_embedded_setup_unpriv::TestCluster::start_async())?;
+    let cluster = runtime.block_on(pgtestkit::TestCluster::start_async())?;
     let dir = cluster.settings().data_dir.clone();
     // The process is killed or its stdin closes next; the cluster must outlive
     // this function, and its drop would stop the server.

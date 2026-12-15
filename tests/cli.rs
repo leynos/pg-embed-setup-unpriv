@@ -12,7 +12,7 @@ enum CliMetadataExpectation {
 }
 
 fn run_cli_metadata_flag(flag: &str) -> Result<String> {
-    let output = Command::new(env!("CARGO_BIN_EXE_pg_embedded_setup_unpriv"))
+    let output = Command::new(env!("CARGO_BIN_EXE_pgtestkit"))
         .arg(flag)
         .env("PG_VERSION_REQ", "not a valid semver requirement")
         .env("PG_TEST_BACKEND", "definitely_unsupported_backend")
@@ -68,14 +68,11 @@ fn assert_help_output(stdout: &str) -> Result<()> {
         stdout.contains("PG_BINARY_CACHE_DIR"),
         "expected stdout to document PG_BINARY_CACHE_DIR; stdout: {stdout}"
     );
-    let normalized_stdout = stdout.replace(
-        "Usage: pg_embedded_setup_unpriv.exe",
-        "Usage: pg_embedded_setup_unpriv",
-    );
+    let normalized_stdout = stdout.replace("Usage: pgtestkit.exe", "Usage: pgtestkit");
     insta::assert_snapshot!(normalized_stdout.as_str(), @r"
 Initializes postgresql_embedded clusters with platform-appropriate setup
 
-Usage: pg_embedded_setup_unpriv
+Usage: pgtestkit
 
 Options:
   -h, --help     Print help

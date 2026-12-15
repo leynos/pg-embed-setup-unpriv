@@ -1,7 +1,7 @@
 //! Behaviour and unit coverage for the public `rstest` fixture.
 #![cfg(unix)]
 
-use pg_embedded_setup_unpriv::TestCluster;
+use pgtestkit::TestCluster;
 use sandbox::TestSandbox;
 
 #[path = "../support/cap_fs_bootstrap.rs"]

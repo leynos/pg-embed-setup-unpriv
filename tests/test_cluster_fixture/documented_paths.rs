@@ -139,16 +139,13 @@ fn the_migration_guide_shows_both_paths() -> Result<()> {
 /// alone. This pins both directions so a later edit cannot regress to a bare
 /// brace match, which would fail a correct documented import.
 #[rstest::rstest]
-#[case::direct_internal("use pg_embedded_setup_unpriv::test_support::test_cluster;", true)]
-#[case::grouped_internal(
-    "use pg_embedded_setup_unpriv::test_support::{shared_cluster, test_cluster};",
-    true
-)]
+#[case::direct_internal("use pgtestkit::test_support::test_cluster;", true)]
+#[case::grouped_internal("use pgtestkit::test_support::{shared_cluster, test_cluster};", true)]
 #[case::grouped_internal_single("use x::test_support::{shared_test_cluster};", true)]
-#[case::documented_direct("use pg_embedded_setup_unpriv::fixtures::test_cluster;", false)]
-#[case::documented_grouped("use pg_embedded_setup_unpriv::fixtures::{shared_cluster};", false)]
+#[case::documented_direct("use pgtestkit::fixtures::test_cluster;", false)]
+#[case::documented_grouped("use pgtestkit::fixtures::{shared_cluster};", false)]
 #[case::documented_grouped_many(
-    "use pg_embedded_setup_unpriv::fixtures::{shared_cluster_handle, test_cluster};",
+    "use pgtestkit::fixtures::{shared_cluster_handle, test_cluster};",
     false
 )]
 fn the_import_guard_accepts_only_internal_imports(#[case] line: &str, #[case] is_internal: bool) {
@@ -165,14 +162,11 @@ fn the_import_guard_accepts_only_internal_imports(#[case] line: &str, #[case] is
 /// the two guards stay symmetric. A line that reaches `test_cluster` through
 /// `test_support`, or through no `fixtures` path at all, is not documented.
 #[rstest::rstest]
-#[case::direct("use pg_embedded_setup_unpriv::fixtures::test_cluster;", true)]
-#[case::grouped("use pg_embedded_setup_unpriv::fixtures::{test_cluster};", true)]
-#[case::grouped_many(
-    "use pg_embedded_setup_unpriv::fixtures::{shared_cluster, test_cluster};",
-    true
-)]
-#[case::internal_not_documented("use pg_embedded_setup_unpriv::test_support::test_cluster;", false)]
-#[case::grouped_other_only("use pg_embedded_setup_unpriv::fixtures::{shared_cluster};", false)]
+#[case::direct("use pgtestkit::fixtures::test_cluster;", true)]
+#[case::grouped("use pgtestkit::fixtures::{test_cluster};", true)]
+#[case::grouped_many("use pgtestkit::fixtures::{shared_cluster, test_cluster};", true)]
+#[case::internal_not_documented("use pgtestkit::test_support::test_cluster;", false)]
+#[case::grouped_other_only("use pgtestkit::fixtures::{shared_cluster};", false)]
 #[case::prose_not_a_use_line("Import `fixtures::test_cluster` in your test.", false)]
 fn the_wrong_verdict_for_documented_imports(#[case] text: &str, #[case] is_documented: bool) {
     assert_eq!(
