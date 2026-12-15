@@ -204,15 +204,29 @@ class History:
             If the check has spent its deadline, the API answered with a
             status other than 200, or the body was not JSON.
         """
-        if self.deadline - self.clock() <= 0:
-            raise HistoryError("the history check ran out of time")
+        self._check_deadline()
         fetched: Fetched = self.fetcher(url)
         # The socket timeout bounds one call, not the whole check: recheck
         # after the fetch so a slow answer cannot extend past the deadline.
+        self._check_deadline()
+        return _document(fetched)
+
+    def _check_deadline(self) -> None:
+        """Raise when the check has spent its whole-run budget."""
         if self.deadline - self.clock() <= 0:
             raise HistoryError("the history check ran out of time")
-        if fetched.status != OK:
-            raise HistoryError(f"the API answered {fetched.status}")
-        if fetched.document is None:
-            raise HistoryError("the API answered with no readable document")
-        return fetched.document
+
+
+def _document(fetched: Fetched) -> object:
+    """Return a response's decoded body, refusing a refusal or empty body.
+
+    Raises
+    ------
+    HistoryError
+        If the API answered with a status other than 200, or no readable body.
+    """
+    if fetched.status != OK:
+        raise HistoryError(f"the API answered {fetched.status}")
+    if fetched.document is None:
+        raise HistoryError("the API answered with no readable document")
+    return fetched.document

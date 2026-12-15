@@ -52,16 +52,14 @@ class _RefuseRedirects(urllib.request.HTTPRedirectHandler):
     `HTTPError`, which the caller reports and explores.
     """
 
-    def redirect_request(
-        self,
-        req: urllib.request.Request,
-        fp: typ.Any,
-        code: int,
-        msg: str,
-        headers: typ.Any,
-        newurl: str,
-    ) -> None:
-        """Return None, so no redirect is followed."""
+    def redirect_request(self, *args: object) -> None:
+        """Return None, so no redirect is followed.
+
+        The positional arguments (`req`, `fp`, `code`, `msg`, `headers`,
+        `newurl`) are fixed by `urllib.request.HTTPRedirectHandler`; they are
+        accepted whole and ignored. Returning None is what tells urllib not
+        to follow the redirect.
+        """
         return None
 
 
