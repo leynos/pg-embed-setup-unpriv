@@ -81,12 +81,31 @@ fn internal_import_in(text: &str) -> Option<&'static str> {
     None
 }
 
+/// Returns whether `text` has a `use` line that reaches `test_cluster` through
+/// the documented `fixtures` path, directly or in a grouped import.
+///
+/// Both `use …::fixtures::test_cluster;` and `use …::fixtures::{test_cluster};`
+/// are the documented path, so the positive check must accept the grouped form
+/// just as the negative check treats the grouped `test_support` form as
+/// internal.
+fn documented_import_in(text: &str) -> bool {
+    text.lines().any(|line| {
+        let trimmed = line.trim_start();
+        trimmed.starts_with("use ")
+            && (trimmed.contains("fixtures::test_cluster")
+                || trimmed.split("fixtures::{").skip(1).any(|tail| {
+                    tail.split('}')
+                        .next()
+                        .is_some_and(|group| group.contains("test_cluster"))
+                }))
+    })
+}
+
 #[test]
 fn the_guides_teach_the_documented_fixture_path() -> Result<()> {
     for (path, text) in DOCUMENTS_USING_ONLY_THE_DOCUMENTED_PATH {
         ensure!(
-            text.lines()
-                .any(|line| { line.trim_start().starts_with("use ") && line.contains(DOCUMENTED) }),
+            documented_import_in(text),
             "{path} should import the fixture on a `use` line as {DOCUMENTED}",
         );
         if let Some(marker) = internal_import_in(text) {
@@ -102,8 +121,8 @@ fn the_guides_teach_the_documented_fixture_path() -> Result<()> {
 #[test]
 fn the_migration_guide_shows_both_paths() -> Result<()> {
     ensure!(
-        MIGRATION_GUIDE.contains(DOCUMENTED),
-        "the migration guide should teach {DOCUMENTED}",
+        documented_import_in(MIGRATION_GUIDE),
+        "the migration guide should teach {DOCUMENTED} on a `use` line",
     );
     ensure!(
         MIGRATION_GUIDE.contains(INTERNAL),
@@ -137,6 +156,29 @@ fn the_import_guard_accepts_only_internal_imports(#[case] line: &str, #[case] is
         internal_import_in(line).is_some(),
         is_internal,
         "wrong verdict for {line:?}",
+    );
+}
+
+/// The documented-path guard accepts the grouped `fixtures::{…}` form.
+///
+/// The positive check must see a grouped documented import as documented, so
+/// the two guards stay symmetric. A line that reaches `test_cluster` through
+/// `test_support`, or through no `fixtures` path at all, is not documented.
+#[rstest::rstest]
+#[case::direct("use pg_embedded_setup_unpriv::fixtures::test_cluster;", true)]
+#[case::grouped("use pg_embedded_setup_unpriv::fixtures::{test_cluster};", true)]
+#[case::grouped_many(
+    "use pg_embedded_setup_unpriv::fixtures::{shared_cluster, test_cluster};",
+    true
+)]
+#[case::internal_not_documented("use pg_embedded_setup_unpriv::test_support::test_cluster;", false)]
+#[case::grouped_other_only("use pg_embedded_setup_unpriv::fixtures::{shared_cluster};", false)]
+#[case::prose_not_a_use_line("Import `fixtures::test_cluster` in your test.", false)]
+fn the_wrong_verdict_for_documented_imports(#[case] text: &str, #[case] is_documented: bool) {
+    assert_eq!(
+        documented_import_in(text),
+        is_documented,
+        "wrong verdict for {text:?}",
     );
 }
 
