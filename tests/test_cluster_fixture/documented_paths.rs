@@ -34,29 +34,51 @@ const DOCUMENTED: &str = "fixtures::test_cluster";
 /// The internal fixture import the migration guide keeps as the "before" form.
 const INTERNAL: &str = "test_support::test_cluster";
 
-/// Every `use` line that reaches a fixture or shared-cluster helper through the
-/// internal `test_support` module, whether named directly or in a nested group
-/// such as `test_support::{test_cluster}` or `test_support::{shared_cluster}`.
-///
-/// A plain substring test for `test_support::test_cluster` would miss the
-/// nested form, so the negative check below matches these markers.
-const INTERNAL_IMPORT_MARKERS: &[&str] = &[
+/// Fixture and shared-cluster helper names that a document must reach through
+/// `fixtures`, never through the internal `test_support` module.
+const FIXTURE_NAMES: &[&str] = &[
+    "test_cluster",
+    "shared_test_cluster",
+    "shared_test_cluster_handle",
+    "shared_cluster",
+    "shared_cluster_handle",
+    "shared_cluster_handle_with",
+];
+
+/// Direct `test_support::<name>` paths, which are always internal.
+const DIRECT_INTERNAL_MARKERS: &[&str] = &[
     "test_support::test_cluster",
     "test_support::shared_test_cluster",
     "test_support::shared_test_cluster_handle",
     "test_support::shared_cluster",
     "test_support::shared_cluster_handle",
-    "{test_cluster}",
-    "{shared_cluster}",
-    "{shared_test_cluster}",
+    "test_support::shared_cluster_handle_with",
 ];
 
 /// Returns the first internal-import marker `text` contains, if any.
+///
+/// A nested group such as `test_support::{test_cluster}` names the same
+/// internal item as the direct path, so it must be rejected too. Only a
+/// `test_support::{…}` group is treated as internal: a documented grouped
+/// import such as `fixtures::{shared_cluster}` is legitimate and must pass.
 fn internal_import_in(text: &str) -> Option<&'static str> {
-    INTERNAL_IMPORT_MARKERS
+    if let Some(marker) = DIRECT_INTERNAL_MARKERS
         .iter()
         .copied()
         .find(|marker| text.contains(marker))
+    {
+        return Some(marker);
+    }
+    // Each tail begins just after a `test_support::{`; its leading text up to
+    // the next `}` is that group's contents.
+    for tail in text.split("test_support::{").skip(1) {
+        if let Some(group) = tail.split('}').next()
+            && FIXTURE_NAMES.iter().any(|name| group.contains(name))
+        {
+            return Some("test_support::{…}");
+        }
+    }
+    None
 }
 
 #[test]
@@ -88,6 +110,34 @@ fn the_migration_guide_shows_both_paths() -> Result<()> {
         "the migration guide should keep {INTERNAL} as the working old path",
     );
     Ok(())
+}
+
+/// The internal-import guard rejects only `test_support` imports.
+///
+/// A documented grouped import such as `fixtures::{shared_cluster}` shares the
+/// `{shared_cluster}` text with the internal `test_support::{shared_cluster}`
+/// form, so the guard must key on the `test_support::` path, not the brace
+/// alone. This pins both directions so a later edit cannot regress to a bare
+/// brace match, which would fail a correct documented import.
+#[rstest::rstest]
+#[case::direct_internal("use pg_embedded_setup_unpriv::test_support::test_cluster;", true)]
+#[case::grouped_internal(
+    "use pg_embedded_setup_unpriv::test_support::{shared_cluster, test_cluster};",
+    true
+)]
+#[case::grouped_internal_single("use x::test_support::{shared_test_cluster};", true)]
+#[case::documented_direct("use pg_embedded_setup_unpriv::fixtures::test_cluster;", false)]
+#[case::documented_grouped("use pg_embedded_setup_unpriv::fixtures::{shared_cluster};", false)]
+#[case::documented_grouped_many(
+    "use pg_embedded_setup_unpriv::fixtures::{shared_cluster_handle, test_cluster};",
+    false
+)]
+fn the_import_guard_accepts_only_internal_imports(#[case] line: &str, #[case] is_internal: bool) {
+    assert_eq!(
+        internal_import_in(line).is_some(),
+        is_internal,
+        "wrong verdict for {line:?}",
+    );
 }
 
 /// The crate root re-exports `BootstrapResult` without `#[doc(hidden)]`.
