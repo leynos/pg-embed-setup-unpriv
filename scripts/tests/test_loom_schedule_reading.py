@@ -138,11 +138,11 @@ def test_five_skips_push_proof_off_the_page_and_re_explore() -> None:
     """The five-run window is bounded memory, and the docs must match it.
 
     A skipped day is itself a scheduled run, so each no-op takes one of the
-    five listing slots. After five consecutive skips on an unchanged commit,
-    the qualifying proof has fallen off the page. The gate then explores
-    once, which the developer guide states as a deliberate bounded safety
-    net rather than a defect. This test pins that arithmetic, so a change to
-    the page size or the no-op handling has to update the documentation.
+    five listing slots. With the proof still on the page the gate skips; once
+    a fifth no-op (here modelled without the current run) pushes it off, the
+    gate explores once. The developer guide states this as a deliberate
+    bounded safety net rather than a defect. This test pins the arithmetic,
+    so a change to the page size or the no-op handling must update the docs.
     """
     # Five newer no-op runs: each is green, but its model step was skipped, so
     # none is proof. The qualifying success is sixth, beyond the page.

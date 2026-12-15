@@ -1089,12 +1089,13 @@ when none is. The commit is `github.sha`, never a fresh lookup of `main`, so
 the skip can only name the commit this run checked out.
 
 One consequence is deliberate. A skipped day is itself a scheduled run, so each
-no-op occupies one of the five listing slots. After five consecutive skips on
-an unchanged commit the original proof has fallen off the page, and the gate
-explores once more. That is a bounded safety net: an unchanged `main` is
-re-verified at most once every sixth day, which costs one scheduled run and
-re-confirms the models still pass on a commit no one has touched. It is also a
-reminder that the check is a five-run window, not an unbounded memory.
+no-op occupies one of the five listing slots, and the current run occupies one
+too. After four consecutive skips on an unchanged commit the original proof has
+fallen off the page, and the fifth day's run explores once more. That is a
+bounded safety net: an unchanged `main` is re-verified at most once every five
+days, which costs one scheduled run and re-confirms the models still pass on a
+commit no one has touched. It is also a reminder that the check is a five-run
+window, not an unbounded memory.
 
 The check is bounded to one run listing (`per_page=5`), at most five job
 listings, a ten-second socket timeout and a thirty-second whole-check deadline.

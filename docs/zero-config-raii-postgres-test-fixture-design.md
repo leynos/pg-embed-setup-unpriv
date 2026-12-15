@@ -1177,11 +1177,12 @@ lookup of a moving branch, so a skip can only name the commit this run checked
 out. The proof rule, the request bounds and the fail-open behaviour are
 recorded in `docs/developers-guide.md`, section "The schedule gate".
 
-Because a skipped day is itself a scheduled run, five consecutive skips on an
-unchanged commit push the original proof off the five-run window, and the gate
-re-explores once. This is a deliberate bounded safety net: an unchanged `main`
-is re-verified at most once every sixth day, which costs one run and confirms
-the models still pass on a commit nobody has touched.
+Because a skipped day is itself a scheduled run, and the current run also
+occupies a slot, four consecutive skips on an unchanged commit push the
+original proof off the five-run window, and the fifth day's run re-explores.
+This is a deliberate bounded safety net: an unchanged `main` is re-verified at
+most once every five days, which costs one run and confirms the models still
+pass on a commit nobody has touched.
 
 A pull request run and a manual dispatch are unchanged, and both still explore
 unconditionally. The decision recorded here is threefold: exploration is paid
