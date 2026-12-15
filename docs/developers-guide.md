@@ -99,6 +99,16 @@ asserts the load. The test fails the CI lane when that file cannot be created,
 so a passing Windows job proves the anchoring assertion ran; a non-CI checkout
 records the permission limitation by returning early.
 
+`tests/config_source_formats.rs` pins the other half of the empty-source
+policy: a supplied file that cannot be used is an error, never the defaults. It
+supplies JSON5 and YAML both through automatic discovery (the `pg/config.<ext>`
+variants beside `pg/config.toml`) and through the required `PG_CONFIG_PATH`
+selector, and covers a malformed document and an explicit top-level `null`.
+Each unusable document is paired with a valid one at the same location, so a
+rejection cannot pass because discovery never reached the file. The `null` case
+also proves first that the same isolated environment yields the defaults with
+no file, which is what makes "supplied but unusable" distinct from "absent".
+
 ### Root playbook password guard tests
 
 `tests/root_playbook_password_guard.rs` (gated on `cfg(unix)`) loads the bash
