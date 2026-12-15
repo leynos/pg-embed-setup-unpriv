@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import sys
 import typing as typ
+from dataclasses import dataclass
 from pathlib import Path
 
 from hypothesis import given, settings
@@ -132,59 +133,68 @@ def _history(seam: _Canned) -> History:
     )
 
 
-def _proof_holds(
-    event: str,
-    sha: str,
-    run_status: str,
-    run_conclusion: str | None,
-    step_status: str,
-    step_conclusion: str | None,
-) -> bool:
-    """Return whether all four proof conditions hold for one generated case."""
-    return (
-        event == SCHEDULE_EVENT
-        and sha == SHA
-        and run_status == "completed"
-        and run_conclusion == "success"
-        and step_status == "completed"
-        and step_conclusion == "success"
-    )
+@dataclass(frozen=True)
+class _Case:
+    """One generated combination of the six fields the proof rule weighs.
+
+    Attributes
+    ----------
+    event : str
+        The run's triggering event.
+    sha : str
+        The commit the run names.
+    run : tuple[str, str or None]
+        The run's `(status, conclusion)`.
+    step : tuple[str, str or None]
+        The model step's `(status, conclusion)`.
+    """
+
+    event: str
+    sha: str
+    run: tuple[str, str | None]
+    step: tuple[str, str | None]
+
+    def proof_holds(self) -> bool:
+        """Return whether all proof conditions hold for this case."""
+        return (
+            self.event == SCHEDULE_EVENT
+            and self.sha == SHA
+            and self.run == ("completed", "success")
+            and self.step == ("completed", "success")
+        )
+
+
+#: One generated case. Grouping the fields keeps the strategy and the test
+#: within the argument count the code-health gate allows.
+CASES = st.builds(
+    _Case,
+    event=EVENTS,
+    sha=SHAS,
+    run=st.tuples(RUN_STATUSES, CONCLUSIONS),
+    step=st.tuples(STEP_STATUSES, STEP_CONCLUSIONS),
+)
 
 
 @settings(max_examples=200, deadline=None)
-@given(
-    event=EVENTS,
-    sha=SHAS,
-    run_status=RUN_STATUSES,
-    run_conclusion=CONCLUSIONS,
-    step_status=STEP_STATUSES,
-    step_conclusion=STEP_CONCLUSIONS,
-)
-def test_the_gate_skips_exactly_when_the_proof_holds(
-    event: str,
-    sha: str,
-    run_status: str,
-    run_conclusion: str | None,
-    step_status: str,
-    step_conclusion: str | None,
-) -> None:
+@given(case=CASES)
+def test_the_gate_skips_exactly_when_the_proof_holds(case: _Case) -> None:
     """Skip iff schedule + same SHA + green run + green model step.
 
     The generated space crosses every field, so a proof rule that dropped or
-    widened any one condition would disagree with `_proof_holds` on some
+    widened any one condition would disagree with `proof_holds` on some
     case. The reason must be non-empty whichever way the verdict falls.
     """
     seam = _Canned(
-        {"workflow_runs": [_run_entry(1, event, sha, (run_status, run_conclusion))]},
-        _job_listing(step_status, step_conclusion),
+        {"workflow_runs": [_run_entry(1, case.event, case.sha, case.run)]},
+        _job_listing(*case.step),
     )
 
     verdict = loom_schedule_gate.decide(_history(seam), SHA)
 
     assert verdict.reason, "every verdict must carry a reason"
-    assert verdict.explore is not _proof_holds(
-        event, sha, run_status, run_conclusion, step_status, step_conclusion
-    ), f"event={event} sha={sha} run={(run_status, run_conclusion)} step={(step_status, step_conclusion)}"
+    assert verdict.explore is not case.proof_holds(), (
+        f"the verdict disagreed with the proof rule for {case!r}"
+    )
 
 
 #: One run entry with the generated fields. `st.fixed_dictionaries` builds a
