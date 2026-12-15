@@ -62,8 +62,16 @@ jobs:
       # costs one runner start-up and one bounded API read. It always exits
       # zero and always publishes an output; a pull request and a manual
       # dispatch are told to explore without consulting the history.
+      #
+      # `continue-on-error` covers the one failure the script cannot: Python
+      # itself failing to start. Without it that would fail the step, and the
+      # implicit `success()` guard would skip every costing step below, so a
+      # broken interpreter could retire the daily check. The step's *outcome*
+      # still records the failure, and the conditions below read it, so a
+      # crashed gate explores rather than skipping.
       - name: Decide whether the schedule has work to do
         id: gate
+        continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: >-
@@ -77,12 +85,14 @@ jobs:
           --report-dir target/loom-report
       # Every step that would pay for exploration is conditioned on the gate:
       # the two caches, both toolchain setups and the model run are the work
-      # this issue exists to avoid paying for twice. The condition tests for
-      # `!= 'false'` rather than `== 'true'` on purpose: if the gate step ever
-      # produced no output, an equality test would skip every one of them and
-      # silently retire the daily check, while this spelling keeps exploring.
+      # this issue exists to avoid paying for twice. The condition explores
+      # unless the gate both succeeded *and* said `false`. An equality test
+      # against `'true'` would skip every one of them on an absent output and
+      # silently retire the daily check, and reading only the output would
+      # skip them when the gate never got far enough to write one; this
+      # spelling keeps exploring in both cases.
       - name: Cache Cargo registry and target
-        if: ${{ steps.gate.outputs.explore != 'false' }}
+        if: ${{ steps.gate.outcome != 'success' || steps.gate.outputs.explore != 'false' }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: |
@@ -95,25 +105,25 @@ jobs:
           # compile the same binary.
           key: loom-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml') }}-loom-tests
       - name: Cache rustup toolchains
-        if: ${{ steps.gate.outputs.explore != 'false' }}
+        if: ${{ steps.gate.outcome != 'success' || steps.gate.outputs.explore != 'false' }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ~/.rustup/toolchains
           key: loom-rustup-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml') }}
       - name: Setup Rust
-        if: ${{ steps.gate.outputs.explore != 'false' }}
+        if: ${{ steps.gate.outcome != 'success' || steps.gate.outputs.explore != 'false' }}
         uses: leynos/shared-actions/.github/actions/setup-rust@a84a9e93fef3e4698bc736833c0900e52a9fc3a1
         with:
           install-mold: 'true'
       - name: Setup uv
-        if: ${{ steps.gate.outputs.explore != 'false' }}
+        if: ${{ steps.gate.outcome != 'success' || steps.gate.outputs.explore != 'false' }}
         uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e
         with:
           enable-cache: false
       - name: Run Loom models
         # Local admission wrappers do not exist on a hosted runner, and the
         # step owns its own compilation. A skipped run never reaches it.
-        if: ${{ steps.gate.outputs.explore != 'false' }}
+        if: ${{ steps.gate.outcome != 'success' || steps.gate.outputs.explore != 'false' }}
         env:
           RUSTC_WRAPPER: ''
         timeout-minutes: 60

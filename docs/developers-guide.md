@@ -1071,28 +1071,42 @@ A daily trigger costs almost nothing; the exploration behind it does. The first
 step of the workflow, after checkout and before any cache or toolchain, is
 `scripts/loom_schedule_gate.py`. It asks GitHub one bounded, read-only
 question: has an earlier `schedule` run of this workflow on this exact commit
-already completed the model step successfully? If so it publishes
+already completed the model step successfully? If so, it publishes
 `explore=false`, and the cache restorations, both toolchain setups and the
 model run are skipped. The step summary and the uploaded report directory
 record the commit and link the qualifying run.
 
 Only one shape is proof: a run of this workflow, triggered by the schedule, on
-the event SHA, whose own conclusion is `success` and whose `Run Loom models`
-step finished `success`. A pull request, a manual dispatch (including one that
-chose `scheduled`), a green run whose model step was skipped or cancelled, and
-a failed, cancelled or unfinished attempt are each reported as no proof, in
-writing, and the lane explores as it always did. The commit is `github.sha`,
-never a fresh lookup of `main`, so the skip can only name the commit this run
-checked out.
+the event SHA, whose own conclusion is `success` *and* whose `Run Loom models`
+step finished `success`. Both are required: a run that passed its model step
+and then failed later -- while uploading the report, say -- is a failed attempt
+and is not proof. A pull request, a manual dispatch (including one that chose
+`scheduled`), a green run whose model step was skipped or cancelled, and a
+failed, cancelled or unfinished attempt are each reported as no proof, in
+writing. A newer failed attempt does not by itself force a rerun: the gate
+skips when *any* run in the listing is a qualifying success, and explores only
+when none is. The commit is `github.sha`, never a fresh lookup of `main`, so
+the skip can only name the commit this run checked out.
+
+One consequence is deliberate. A skipped day is itself a scheduled run, so each
+no-op occupies one of the five listing slots. After five consecutive skips on
+an unchanged commit the original proof has fallen off the page, and the gate
+explores once more. That is a bounded safety net: an unchanged `main` is
+re-verified at most once every sixth day, which costs one scheduled run and
+re-confirms the models still pass on a commit no one has touched. It is also a
+reminder that the check is a five-run window, not an unbounded memory.
 
 The check is bounded to one run listing (`per_page=5`), at most five job
 listings, a ten-second socket timeout and a thirty-second whole-check deadline.
 Any refusal, unreadable body or expired deadline is logged and the lane
 explores: the gate's only safe failure is to run. It always exits zero, so its
-own fault cannot retire the daily check. Each conditioned step tests
-`steps.gate.outputs.explore != 'false'`, not an equality against `'true'`, so
-an absent output explores rather than skips; only the gate's explicit `false`
-turns the models off.
+own fault cannot retire the daily check. The gate step also sets
+`continue-on-error`, so an interpreter that never starts cannot fail the step
+and skip every conditioned step through the implicit `success()` guard. Each
+conditioned step runs unless the gate both succeeded *and* said `false`:
+`steps.gate.outcome != 'success' || steps.gate.outputs.explore != 'false'`. An
+absent output and a crashed gate therefore explore; only a gate that succeeded
+and published `false` turns the models off.
 
 The consequence is deliberate: a direct push that changes `main` counts as a
 merge, and several merges between two daily triggers coalesce into one

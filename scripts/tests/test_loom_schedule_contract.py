@@ -32,12 +32,15 @@ UPLOAD = "actions/upload-artifact@"
 GATE_ID = "gate"
 GATE_STEP = "Decide whether the schedule has work to do"
 GATE_SCRIPT = "python3 scripts/loom_schedule_gate.py"
-#: The condition every costing step carries. It is an inequality on purpose:
-#: an equality against `'true'` would also match an *absent* output and skip
-#: every costing step, so a gate that ever failed to publish would silently
-#: retire the daily check instead of running it. Only an explicit `false`
-#: skips, and the gate publishes that string in every other case.
-EXPLORE_CONDITION = "${{ steps.gate.outputs.explore != 'false' }}"
+#: The condition every costing step carries. It explores unless the gate both
+#: succeeded *and* said `false`. Two failure modes are closed by the two
+#: clauses: an equality against `'true'` would skip on an absent output, and
+#: reading only the output would skip when the gate never started. Both are
+#: silent retirement of the daily check, so both must explore.
+EXPLORE_CONDITION = (
+    "${{ steps.gate.outcome != 'success' "
+    "|| steps.gate.outputs.explore != 'false' }}"
+)
 REPORT_DIR = "target/loom-report"
 
 #: The steps the gate may skip -- everything that restores a cache, installs a
@@ -173,21 +176,39 @@ def test_the_no_op_step_set_is_complete() -> None:
 
 
 def test_the_condition_fails_open_on_an_absent_output() -> None:
-    """An absent output must explore, not skip.
+    """An absent output, or a crashed gate, must explore rather than skip.
 
-    `steps.gate.outputs.explore` is empty when the gate produced nothing, for
-    example if its step were ever removed or its output renamed. An equality
-    test against `'true'` would read that absence as a skip and quietly stop
-    every model run, which is the one failure the issue forbids. The condition
-    must therefore be true for the empty string and false only for `'false'`.
+    `steps.gate.outputs.explore` is empty when the gate produced nothing, and
+    `steps.gate.outcome` is `failure` when Python never started. Either would
+    quietly stop every model run under a weaker condition, which is the one
+    failure the issue forbids, so the condition must hold in both cases and
+    be false only for a gate that succeeded and said `false`.
     """
-    expression = EXPLORE_CONDITION
-    value = expression.split("outputs.explore", 1)[1].strip(" }")
+    assert EXPLORE_CONDITION == (
+        "${{ steps.gate.outcome != 'success' "
+        "|| steps.gate.outputs.explore != 'false' }}"
+    ), "only a gate that succeeded and said false may skip"
 
-    assert value.startswith("!="), "the condition must not be an equality"
-    assert value == "!= 'false'", (
-        "only an explicit false may skip; an absent output must explore"
+
+def test_a_crashed_gate_cannot_block_the_costing_steps() -> None:
+    """The gate step is allowed to fail, and every condition reads its outcome.
+
+    `continue-on-error` keeps a crashed gate from failing the job; without it
+    the implicit `success()` guard would skip every costing step. The step's
+    outcome still records the failure, and the conditions above read it, so a
+    gate that never published a verdict explores instead of retiring the
+    check.
+    """
+    gate = _gate()
+
+    assert gate.get("continue-on-error") is True, (
+        "a crashed gate must not fail the job"
     )
+    assert GATE_SCRIPT in _run(gate), "the gate must still run the script"
+    for name in COSTING_STEP_NAMES:
+        assert "steps.gate.outcome" in str(step_named(loom(), name).get("if")), (
+            f"{name} must explore when the gate never succeeded"
+        )
 
 
 def test_the_report_is_still_uploaded_when_the_gate_skips() -> None:

@@ -83,7 +83,18 @@ class Fetched:
 
 
 class Fetcher(typ.Protocol):
-    """Fetch one absolute GitHub API URL and return its response."""
+    """Fetch one absolute GitHub API URL and return its response.
+
+    Examples
+    --------
+    A canned fetcher stands in for the network in the tests:
+
+    >>> class Canned:
+    ...     def __call__(self, url: str) -> Fetched:
+    ...         return Fetched(200, {"workflow_runs": []})
+    >>> Canned()("https://api.github.com/repos/o/r/runs").document
+    {'workflow_runs': []}
+    """
 
     def __call__(self, url: str) -> Fetched:
         """Return the response for `url`, raising when the call did not finish."""
@@ -123,9 +134,24 @@ class HttpFetcher:
         FetchError
             If the request did not complete. The message names the endpoint
             without its query and never carries the token or a body.
+
+        Examples
+        --------
+        A refusal is a returned status; no response object is built:
+
+        >>> Fetched(403, None).status
+        403
         """
+        if not url.startswith(("https://", "http://")):
+            # Only an absolute http(s) URL is fetched; `urlopen` would also
+            # accept file:// and ftp://, which a caller must never reach.
+            raise FetchError(_endpoint(url), "not an http(s) URL")
         request = self._request(url)
         try:
+            # S310 is suppressed here because `url` is built by `History` from
+            # the configured API base and a fixed path, never from input, and
+            # the scheme is checked above. No redirect is followed to another
+            # scheme by urllib for http(s).
             with urllib.request.urlopen(  # noqa: S310
                 request, timeout=self.limit_seconds
             ) as response:

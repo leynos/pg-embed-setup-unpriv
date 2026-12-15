@@ -245,7 +245,9 @@ def test_parse_runs_drops_runs_of_another_commit() -> None:
 
     runs = parse_runs(document, SHA)
 
-    assert [run.identifier for run in runs] == [1]
+    assert [run.identifier for run in runs] == [1], (
+        "only the run of this commit survives the filter"
+    )
 
 
 def test_a_listing_that_is_not_an_object_is_refused() -> None:

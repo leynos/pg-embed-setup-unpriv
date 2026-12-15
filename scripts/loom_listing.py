@@ -198,24 +198,35 @@ def model_step_outcome(document: object) -> str:
     HistoryError
         If the document is not an object, its `jobs` value is not a list, or
         a job or step entry is not an object.
+
+    Examples
+    --------
+    A readable listing that carries no model step is absence, not failure:
+
+    >>> model_step_outcome({"jobs": [{"steps": []}]})
+    'missing'
+
+    A step that ran and passed is the proof the gate is looking for:
+
+    >>> model_step_outcome({"jobs": [{"steps": [
+    ...     {"name": MODEL_STEP, "status": "completed", "conclusion": "success"}
+    ... ]}]})
+    'success'
     """
-    step = next(_model_steps(document), None)
+    step = _first_model_step(document)
     return STEP_MISSING if step is None else _step_outcome(step)
 
 
-def _model_steps(document: object) -> typ.Iterator[typ.Mapping[str, object]]:
-    """Yield every step named as the model step, across the run's jobs.
+def _first_model_step(document: object) -> typ.Mapping[str, object] | None:
+    """Return the first model step, after validating every job in the listing.
 
-    A separate generator keeps `model_step_outcome` flat: the two nested
-    loops live here, over one comprehension, rather than as a ladder of
-    guards inside the decision.
+    The whole listing is read before the first match is returned. A
+    short-circuit that stopped at the first matching job would accept a
+    listing whose *later* jobs are malformed, so a response the reader would
+    otherwise reject could become a skip.
     """
-    return (
-        step
-        for steps in _job_steps(document)
-        for step in steps
-        if step.get("name") == MODEL_STEP
-    )
+    steps = [step for job_steps in _job_steps(document) for step in job_steps]
+    return next((step for step in steps if step.get("name") == MODEL_STEP), None)
 
 
 def _jobs(document: object) -> list[typ.Mapping[str, object]]:
@@ -271,7 +282,7 @@ def _step_outcome(step: typ.Mapping[str, object]) -> str:
     if step.get("status") != "completed":
         return STEP_INCOMPLETE
     conclusion = step.get("conclusion")
-    if conclusion in KNOWN_CONCLUSIONS:
+    if isinstance(conclusion, str) and conclusion in KNOWN_CONCLUSIONS:
         return conclusion
     return STEP_INCOMPLETE
 

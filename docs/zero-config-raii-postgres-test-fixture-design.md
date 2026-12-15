@@ -1166,15 +1166,22 @@ has any exploration left to pay for, and the cache restorations, both toolchain
 setups and the model run are skipped when it does not.
 
 The gate skips model exploration only when an earlier `schedule` run of this
-workflow completed the model step successfully on the same `github.sha`. A
-green workflow whose model step was skipped is not proof, and neither is a pull
-request or a manual dispatch, including one that chose the deeper profile. In
-every other case the gate explores, and it fails open: a refused, unreadable or
-timed-out history is reported and the lane runs. The event SHA is used
-throughout, never a fresh lookup of a moving branch, so a skip can only name
-the commit this run checked out. The proof rule, the request bounds and the
-fail-open behaviour are recorded in `docs/developers-guide.md`, section "The
-schedule gate".
+workflow, and its model step, both completed with `success` on the same
+`github.sha`; a run that passed its model step and then failed later is still a
+failed attempt and is not proof. A green workflow whose model step was skipped
+is not proof, and neither a pull request nor a manual dispatch supplies proof,
+including one that chose the deeper profile. In every other case the gate
+explores, and it fails open: a refused, unreadable or timed-out history is
+reported and the lane runs. The event SHA is used throughout, never a fresh
+lookup of a moving branch, so a skip can only name the commit this run checked
+out. The proof rule, the request bounds and the fail-open behaviour are
+recorded in `docs/developers-guide.md`, section "The schedule gate".
+
+Because a skipped day is itself a scheduled run, five consecutive skips on an
+unchanged commit push the original proof off the five-run window, and the gate
+re-explores once. This is a deliberate bounded safety net: an unchanged `main`
+is re-verified at most once every sixth day, which costs one run and confirms
+the models still pass on a commit nobody has touched.
 
 A pull request run and a manual dispatch are unchanged, and both still explore
 unconditionally. The decision recorded here is threefold: exploration is paid

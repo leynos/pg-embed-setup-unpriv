@@ -213,7 +213,7 @@ def test_the_run_read_returns_only_runs_of_this_commit_and_event(
     `head_sha` is the query's, and never more of them than the listing held.
     """
     entries = listing["workflow_runs"]
-    assert isinstance(entries, list)
+    assert isinstance(entries, list), "the strategy must build a list"
     matching = [
         entry for entry in entries if entry["event"] == SCHEDULE_EVENT
     ]

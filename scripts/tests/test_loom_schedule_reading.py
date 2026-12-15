@@ -26,6 +26,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = REPO_ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
+from loom_history import MAX_RUNS  # noqa: E402
 from loom_history_fakes import (  # noqa: E402
     MODEL_STEP,
     SHA,
@@ -90,7 +91,7 @@ def test_a_well_formed_listing_without_the_model_step_is_missing_not_a_fault() -
 
     verdict = decide(seam)
 
-    assert verdict.explore is True
+    assert verdict.explore is True, "an absent step must explore"
     assert "job listing" not in verdict.reason, (
         "a readable listing without the step is not an unreadable one"
     )
@@ -130,4 +131,49 @@ def test_a_model_step_that_has_not_concluded_explores(
 
     assert verdict.explore is True, (
         "an unfinished model step cannot prove the models ran"
+    )
+
+
+def test_five_skips_push_proof_off_the_page_and_re_explore() -> None:
+    """The five-run window is bounded memory, and the docs must match it.
+
+    A skipped day is itself a scheduled run, so each no-op takes one of the
+    five listing slots. After five consecutive skips on an unchanged commit,
+    the qualifying proof has fallen off the page. The gate then explores
+    once, which the developer guide states as a deliberate bounded safety
+    net rather than a defect. This test pins that arithmetic, so a change to
+    the page size or the no-op handling has to update the documentation.
+    """
+    # Five newer no-op runs: each is green, but its model step was skipped, so
+    # none is proof. The qualifying success is sixth, beyond the page.
+    no_ops = [run_entry(100 + index) for index in range(MAX_RUNS)]
+    proof = run_entry(50)
+    seam = Canned(
+        {
+            "/jobs": fetch(
+                {
+                    "jobs": [
+                        {
+                            "steps": [
+                                {
+                                    "name": MODEL_STEP,
+                                    "status": "completed",
+                                    "conclusion": "skipped",
+                                }
+                            ]
+                        }
+                    ]
+                }
+            ),
+            "/runs?": listing(*no_ops, proof),
+        }
+    )
+
+    verdict = decide(seam)
+
+    assert verdict.explore is True, (
+        "five no-ops displace the evidence, so the gate re-explores once"
+    )
+    assert len([url for url in seam.calls if "/jobs" in url]) == MAX_RUNS, (
+        "the re-exploration still reads only one page"
     )

@@ -156,7 +156,7 @@ def server() -> typ.Iterator[_Server]:
 
 def _invoke(
     api: str, event: str, tmp_path: Path, sha: str = SHA
-) -> tuple[int, str, str, str]:
+) -> tuple[int, str, str, str, str]:
     """Run the gate as a subprocess and return its code and its four texts.
 
     Returns

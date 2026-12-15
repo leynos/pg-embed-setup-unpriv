@@ -113,6 +113,21 @@ class History:
         ------
         HistoryError
             If the listing cannot be read or trusted.
+
+        Examples
+        --------
+        A canned fetcher answers without a token; only the scheduled runs of
+        the requested commit survive the filter:
+
+        >>> entry = {"id": 1, "event": "schedule", "head_sha": "abc",
+        ...          "status": "completed", "conclusion": "success",
+        ...          "html_url": "u"}
+        >>> canned = lambda url: Fetched(200, {"workflow_runs": [entry]})
+        >>> history = History(canned, "https://api.github.com", "o/r", 1e9)
+        >>> [run.identifier for run in history.scheduled_runs("abc")]
+        [1]
+        >>> history.scheduled_runs("other")
+        ()
         """
         query = urllib.parse.urlencode(
             {"event": SCHEDULE_EVENT, "head_sha": sha, "per_page": MAX_RUNS}
@@ -143,6 +158,18 @@ class History:
         ------
         HistoryError
             If the job listing cannot be read or trusted.
+
+        Examples
+        --------
+        The job listing is translated into the one outcome the gate weighs:
+
+        >>> jobs = {"jobs": [{"steps": [
+        ...     {"name": MODEL_STEP, "status": "completed", "conclusion": "failure"}
+        ... ]}]}
+        >>> canned = lambda url: Fetched(200, jobs)
+        >>> history = History(canned, "https://api.github.com", "o/r", 1e9)
+        >>> history.model_outcome(Run(1, "completed", "success", "u"))
+        'failure'
         """
         document = self._read(
             f"{self.api}/repos/{self.repository}/actions/runs"

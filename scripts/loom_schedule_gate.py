@@ -123,6 +123,21 @@ def decide(history: History, sha: str) -> Verdict:
     -------
     Verdict
         The decision and the sentence that explains it.
+
+    Examples
+    --------
+    A commit with no scheduled run yet explores; the reason names it. The
+    fetcher is canned, and `History` and `Fetched` come from the modules the
+    gate already imports:
+
+    >>> from loom_fetch import Fetched
+    >>> from loom_history import History
+    >>> canned = lambda url: Fetched(200, {"workflow_runs": []})
+    >>> empty = History(canned, "https://api.github.com", "o/r", 1e9)
+    >>> decide(empty, "abc").explore
+    True
+    >>> decide(empty, "abc").reason
+    'no earlier schedule run is recorded for abc'
     """
     runs = history.scheduled_runs(sha)
     if not runs:
@@ -168,11 +183,15 @@ def guarded_decide(
 
     Examples
     --------
-    A pull request never touches the history, so it needs none to decide:
+    A pull request never touches the history, so a fetcher that would fail if
+    called goes unused, and the verdict explores:
 
-    >>> guarded_decide(None, "abc", "pull_request").explore
+    >>> from loom_history import History
+    >>> def refuse(url): raise AssertionError("a pull request must not read")
+    >>> history = History(refuse, "https://api.github.com", "o/r", 1e9)
+    >>> guarded_decide(history, "abc", "pull_request").explore
     True
-    >>> guarded_decide(None, "abc", "pull_request").reason
+    >>> guarded_decide(history, "abc", "pull_request").reason
     'the pull_request trigger explores as it always has'
     """
     if event != SCHEDULE_EVENT:
@@ -288,6 +307,17 @@ def parse_arguments(arguments: typ.Sequence[str]) -> argparse.Namespace:
     SystemExit
         If a required option is missing, which argparse reports before the
         gate makes a request.
+
+    Examples
+    --------
+    The parsed options are a plain namespace the caller reads by name:
+
+    >>> options = parse_arguments([
+    ...     "--event", "schedule", "--api", "https://api.github.com",
+    ...     "--repository", "o/r", "--sha", "abc",
+    ... ])
+    >>> options.event, options.sha
+    ('schedule', 'abc')
     """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--event", required=True, help="The workflow's event.")
@@ -328,6 +358,15 @@ def main(arguments: typ.Sequence[str] | None = None) -> int:
     int
         Always `0`. The verdict, not the exit code, decides whether the lane
         explores.
+
+    Examples
+    --------
+    A pull request needs no history and returns zero:
+
+    >>> main(["--event", "pull_request", "--api", "https://api.github.com",
+    ...       "--repository", "o/r", "--sha", "abc"])  # doctest: +ELLIPSIS
+    loom-schedule-gate: exploring: the pull_request trigger explores as it always has
+    0
     """
     options = parse_arguments(sys.argv[1:] if arguments is None else arguments)
     verdict = _verdict(options)
