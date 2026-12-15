@@ -39,6 +39,19 @@ All notable changes to this crate are recorded here. The format follows
 See the [v0.9.0 migration guide](docs/v0-9-0-migration-guide.md) for the
 actions these changes require.
 
+### Documentation
+
+- The `rstest` fixtures and shared-cluster helpers now appear on docs.rs under
+  a documented `fixtures` module, with module-level documentation and a
+  first-test example. `test_cluster`, `shared_test_cluster`,
+  `shared_test_cluster_handle`, `shared_cluster`, `shared_cluster_handle` and
+  `shared_cluster_handle_with` moved there; the internal `test_support` module
+  stays hidden because it also holds test plumbing. The existing
+  `test_support::…` paths remain as re-exports, so the change is additive.
+  `BootstrapResult` is no longer `#[doc(hidden)]`, so the return type used by
+  most guide examples is discoverable. The README, users' guide, migration
+  guide and the two `rstest` companions teach the new path.
+
 ### Fixes
 
 - The unprivileged bootstrap now clears upstream's `temporary` flag for every

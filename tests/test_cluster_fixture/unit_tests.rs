@@ -118,3 +118,69 @@ fn failure_messages_match_the_fixtures_panic_messages() {
         "SKIP-TEST-CLUSTER: test_cluster fixture failed to start PostgreSQL: \"boom\"",
     );
 }
+
+/// The documented `fixtures` module names the same fixtures as `test_support`.
+///
+/// `#[rstest::fixture]` expands each fixture into a unit struct that owns a
+/// `default` function, and the macro resolves a `test_cluster: TestCluster`
+/// parameter by naming that struct — so two paths resolve a fixture to the
+/// same thing exactly when they name the same type. These coercions compile
+/// only when they do. That is the re-export question the issue asks to settle,
+/// at no cost: neither fixture is constructed, so no cluster starts.
+const _: () = {
+    fn same_test_cluster(_: pg_embedded_setup_unpriv::fixtures::test_cluster) {}
+    fn same_shared_test_cluster(_: pg_embedded_setup_unpriv::fixtures::shared_test_cluster) {}
+    fn same_handle(_: pg_embedded_setup_unpriv::fixtures::shared_test_cluster_handle) {}
+
+    let _: fn(pg_embedded_setup_unpriv::test_support::test_cluster) = same_test_cluster;
+    let _: fn(pg_embedded_setup_unpriv::test_support::shared_test_cluster) =
+        same_shared_test_cluster;
+    let _: fn(pg_embedded_setup_unpriv::test_support::shared_test_cluster_handle) = same_handle;
+};
+
+/// Every supported helper is re-exported from `fixtures` with one signature.
+///
+/// Each `let` names the documented path, so dropping one line from the
+/// `fixtures` re-export list stops this target from compiling. The two
+/// non-generic helpers are coerced to one function-pointer type on both paths,
+/// proving they resolve to the same signature; the generic
+/// `shared_cluster_handle_with` takes `impl Into<TestBootstrapConfig>`, so its
+/// `impl Trait` argument is fixed to `TestBootstrapConfig` to name a pointer
+/// type. No helper is called, so no cluster starts.
+const _: () = {
+    use pg_embedded_setup_unpriv::{
+        BootstrapResult,
+        ClusterHandle,
+        TestBootstrapConfig,
+        TestCluster,
+        fixtures,
+        test_support,
+    };
+
+    let _: fn() -> BootstrapResult<&'static TestCluster> = fixtures::shared_cluster;
+    let _: fn() -> BootstrapResult<&'static TestCluster> = test_support::shared_cluster;
+    let _: fn() -> BootstrapResult<&'static ClusterHandle> = fixtures::shared_cluster_handle;
+    let _: fn() -> BootstrapResult<&'static ClusterHandle> = test_support::shared_cluster_handle;
+    let _: fn(TestBootstrapConfig) -> BootstrapResult<&'static ClusterHandle> =
+        fixtures::shared_cluster_handle_with;
+    let _: fn(TestBootstrapConfig) -> BootstrapResult<&'static ClusterHandle> =
+        test_support::shared_cluster_handle_with;
+};
+
+/// Both fixture paths resolve when rstest injects them as parameters.
+///
+/// `#[rstest]` turns each `#[from(path)] test_cluster: TestCluster` parameter
+/// into a call on that path's fixture struct, so this compiles only when both
+/// the internal and the documented path name a fixture rstest can resolve. The
+/// case is `#[ignore]`d rather than run: the fixture starts a real cluster in
+/// the default directories, and the resolution itself is a compile-time
+/// question that building this target already answers.
+#[ignore = "compile-time proof; running it would start a cluster in the default directories"]
+#[rstest]
+fn both_fixture_paths_resolve_as_test_parameters(
+    #[from(pg_embedded_setup_unpriv::test_support::test_cluster)] old_path: TestCluster,
+    #[from(pg_embedded_setup_unpriv::fixtures::test_cluster)] new_path: TestCluster,
+) {
+    drop(old_path);
+    drop(new_path);
+}

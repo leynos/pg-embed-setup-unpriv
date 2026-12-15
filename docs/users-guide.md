@@ -394,8 +394,9 @@ The helper performs the same orchestration as the CLI entry point but returns a
 exercise the cluster.
 
 ```rust
-use pg_embedded_setup_unpriv::{bootstrap_for_tests, TestBootstrapSettings};
-use pg_embedded_setup_unpriv::error::BootstrapResult;
+use pg_embedded_setup_unpriv::{
+    BootstrapResult, TestBootstrapSettings, bootstrap_for_tests,
+};
 
 fn bootstrap() -> BootstrapResult<TestBootstrapSettings> {
     let prepared = bootstrap_for_tests()?;
@@ -463,7 +464,7 @@ drop(cluster);
 # }
 ```
 
-Shared clusters created with `test_support::shared_test_cluster()` are
+Shared clusters created with `fixtures::shared_test_cluster()` are
 intentionally leaked for the process lifetime and therefore do not perform
 cleanup on drop. On Unix and Windows, a best-effort process-exit hook attempts
 to stop the PostgreSQL postmaster and clean directories according to
@@ -487,7 +488,7 @@ Enable the feature in the consuming crate's `Cargo.toml`:
 
 ```toml
 [dev-dependencies]
-pg-embed-setup-unpriv = { version = "0.8.0", features = ["async-api"] }
+pg-embed-setup-unpriv = { version = "0.9.0", features = ["async-api"] }
 ```
 
 Then use `start_async()` and `stop_async()` in async tests:
@@ -677,7 +678,7 @@ different environments without serializing on a process-wide lock.
 
 ### Shared clusters with explicit configuration
 
-`test_support::shared_cluster_handle_with(config)` initializes the process-wide
+`fixtures::shared_cluster_handle_with(config)` initializes the process-wide
 shared cluster from an explicit configuration. The singleton is still shared:
 the first successful or failed initialization decides the result for the whole
 process.
@@ -694,7 +695,7 @@ configurations.
 use pg_embedded_setup_unpriv::{
     PgEnvCfg,
     TestBootstrapConfig,
-    test_support::shared_cluster_handle_with,
+    fixtures::shared_cluster_handle_with,
 };
 
 # fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
@@ -736,16 +737,16 @@ normal informational lifecycle noise.
 
 ### Using the `rstest` fixture
 
-`pg_embedded_setup_unpriv::test_support::test_cluster` exposes an `rstest`
-fixture that constructs the RAII guard on demand. Import the fixture so it is
-in scope and declare a `test_cluster: TestCluster` parameter inside an
-`#[rstest]` function; the macro injects the running cluster automatically. The
+`pg_embedded_setup_unpriv::fixtures::test_cluster` exposes an `rstest` fixture
+that constructs the RAII guard on demand. Import the fixture so it is in scope
+and declare a `test_cluster: TestCluster` parameter inside an `#[rstest]`
+function; the macro injects the running cluster automatically. The
 `test_cluster` and `shared_test_cluster` fixtures are synchronous and
 constructed via `TestCluster::new()`, so they must not be used in async tests;
 `TestCluster::start_async()` should be used for async tests.
 
 ```rust,no_run
-use pg_embedded_setup_unpriv::{test_support::test_cluster, TestCluster};
+use pg_embedded_setup_unpriv::{fixtures::test_cluster, TestCluster};
 use rstest::rstest;
 
 #[rstest]
@@ -759,7 +760,7 @@ The fixture integrates with `rstest-bdd`, a Behaviour-Driven Development (BDD)
 crate, so behaviour tests can remain declarative as well:
 
 ```rust,no_run
-use pg_embedded_setup_unpriv::{test_support::test_cluster, TestCluster};
+use pg_embedded_setup_unpriv::{fixtures::test_cluster, TestCluster};
 use rstest_bdd_macros::scenario;
 
 #[scenario(path = "tests/features/test_cluster_fixture.feature", index = 0)]
@@ -782,7 +783,9 @@ eliminating per-test bootstrap overhead.
 
 ```rust,no_run
 use pg_embedded_setup_unpriv::{
-    test_support::shared_test_cluster, BootstrapResult, TestCluster,
+    BootstrapResult,
+    TestCluster,
+    fixtures::shared_test_cluster,
 };
 use rstest::rstest;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -818,7 +821,7 @@ fn uses_shared_cluster(shared_test_cluster: &'static TestCluster) -> BootstrapRe
 For programmatic access without `rstest`, use `shared_cluster()` directly:
 
 ```rust,no_run
-use pg_embedded_setup_unpriv::test_support::shared_cluster;
+use pg_embedded_setup_unpriv::fixtures::shared_cluster;
 
 # fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
 let cluster = shared_cluster()?;
@@ -1067,7 +1070,7 @@ guard leaves scope.
 prevent name collisions:
 
 ```rust,no_run
-use pg_embedded_setup_unpriv::test_support::shared_cluster;
+use pg_embedded_setup_unpriv::fixtures::shared_cluster;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -1112,7 +1115,7 @@ test must use a unique name. Close clients and drain connection pools before
 cleanup; use `force_drop()` if sessions remain open.
 
 ```rust,no_run
-use pg_embedded_setup_unpriv::test_support::shared_cluster;
+use pg_embedded_setup_unpriv::fixtures::shared_cluster;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 

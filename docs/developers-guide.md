@@ -181,6 +181,24 @@ modules also gives Windows the same checks as every other platform. `make test`
 needs no warm-up step, and `.config/nextest.toml` keeps only the cluster tier
 above the default per-test budget.
 
+## The supported `fixtures` surface and the hidden `test_support` module
+
+`src/fixtures.rs` is the documented, supported home of the `rstest` fixtures
+(`test_cluster`, `shared_test_cluster`, `shared_test_cluster_handle`) and the
+shared-cluster helpers (`shared_cluster`, `shared_cluster_handle`,
+`shared_cluster_handle_with`). It re-exports each item from `test_support`, so
+the two paths name the same type. Add a new supported fixture here and in
+`test_support`, and pin it in the compile-time coercion block in
+`tests/test_cluster_fixture/unit_tests.rs`, so a dropped re-export fails the
+build.
+
+`test_support` stays `#[doc(hidden)]` because it also holds the crate's own
+test plumbing — the `install_run_root_operation_hook` machinery,
+`CapabilityTempDir`, `hash_directory`, the logging capture helpers,
+`worker_binary_for_tests`, and the `Postmaster*` re-exports — which is not a
+supported surface. Keep plumbing out of `fixtures`; the rendered documentation
+shows only the supported items, and the plumbing has no docs.rs page.
+
 ## Feature coverage in CI
 
 The default feature set keeps Diesel optional for consumers, while `make test`

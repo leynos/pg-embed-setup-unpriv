@@ -32,7 +32,7 @@ Add to your `Cargo.toml`:
 
 ```toml
 [dev-dependencies]
-pg-embed-setup-unpriv = "0.8.0"
+pg-embed-setup-unpriv = "0.9.0"
 rstest = "0.26"
 ```
 
@@ -61,7 +61,7 @@ Unix are skipped because Windows does not expose those modes. See
 ### Basic usage
 
 ```rust
-use pg_embedded_setup_unpriv::{test_support::test_cluster, TestCluster};
+use pg_embedded_setup_unpriv::{fixtures::test_cluster, TestCluster};
 use rstest::rstest;
 
 #[rstest]

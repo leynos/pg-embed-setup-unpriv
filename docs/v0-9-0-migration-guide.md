@@ -18,6 +18,7 @@ that pins `ortho_config` itself should move to 0.12.
 | Required if called | Environment keys   | Remove a key that is both a scalar and an object.               |
 | Review if enabled  | `extends` chains   | Keep each chain at 64 files or fewer.                           |
 | Required if called | `TestCluster`      | Pass an injected source where the process environment was used. |
+| Recommended        | Fixture imports    | Import from `fixtures`; the `test_support` paths still work.    |
 | Recommended        | `ortho_config` pin | Move a project's own `ortho_config` pin to 0.12.                |
 | Recommended        | Dependency version | Raise the requirement to `0.9.0`.                               |
 | Review if enabled  | Extension metrics  | Forward the five new variants if mapped by name.                |
@@ -135,7 +136,45 @@ drop(cluster);
 # }
 ```
 
-## 7. Raise the dependency requirement
+## 7. Import the test fixtures from `fixtures`
+
+The `rstest` fixtures and shared-cluster helpers now have a documented home:
+`pg_embedded_setup_unpriv::fixtures`. It holds `test_cluster`,
+`shared_test_cluster`, `shared_test_cluster_handle`, `shared_cluster`,
+`shared_cluster_handle` and `shared_cluster_handle_with`; `BootstrapResult` is
+now a documented root export. These items previously rendered nowhere on
+docs.rs because they were re-exported from the internal `test_support` module,
+which stays hidden.
+
+The change is additive. Every existing `test_support::…` path still compiles,
+so no import must change. Prefer the new path in new code, and move existing
+imports when convenient:
+
+### Before: the internal path
+
+```rust,no_run
+use pg_embedded_setup_unpriv::{test_support::test_cluster, TestCluster};
+use rstest::rstest;
+
+#[rstest]
+fn smoke(test_cluster: TestCluster) {
+    assert!(test_cluster.connection().metadata().port() > 0);
+}
+```
+
+### After: the documented path
+
+```rust,no_run
+use pg_embedded_setup_unpriv::{fixtures::test_cluster, TestCluster};
+use rstest::rstest;
+
+#[rstest]
+fn smoke(test_cluster: TestCluster) {
+    assert!(test_cluster.connection().metadata().port() > 0);
+}
+```
+
+## 8. Raise the dependency requirement
 
 ### Before: dependency requirement
 
@@ -193,6 +232,7 @@ rather than only an explicit override.
 - [ ] Remove scalar/object environment overlaps.
 - [ ] Keep each `extends` chain at 64 files or fewer.
 - [ ] Move any project-level `ortho_config` pin to 0.12.0.
+- [ ] Optionally move fixture imports from `test_support` to `fixtures`.
 - [ ] Raise the `pg-embed-setup-unpriv` requirement to `0.9.0`.
 - [ ] Review whether your recorder maps the five new extension metrics by name.
 

@@ -707,8 +707,9 @@ delegating to the worker helper when root privileges are detected so lifecycle
 commands run as `nobody`.
 
 - **rstest fixtures:** The crate now ships a built-in `rstest` fixture exposed
-  as `pg_embedded_setup_unpriv::test_support::test_cluster`. When imported into
-  a test module, any `#[rstest]` function that declares a
+  as `pg_embedded_setup_unpriv::fixtures::test_cluster` (the documented path;
+  `test_support::test_cluster` remains a compatibility alias). When imported
+  into a test module, any `#[rstest]` function that declares a
   `test_cluster: TestCluster` parameter receives a ready instance without
   invoking `TestCluster::start()` manually. The fixture is validated by the
   `tests/test_cluster_fixture.rs` suite, which combines direct `#[rstest]`
@@ -1179,3 +1180,27 @@ through `RegistrationEffects`.
 - The verified coordination properties, assumed external effects and
   unsupported exit windows are recorded in `docs/developers-guide.md` and
   `docs/execplans/3-2-2-loom-shutdown-registration-coordination.md`.
+
+## Implementation update (2026-12-15): the documented `fixtures` surface
+
+Issue [#487](https://github.com/leynos/pg-embed-setup-unpriv/issues/487)
+recorded that the user-facing guides taught `test_support::test_cluster`, but
+`test_support` is `#[doc(hidden)]`, so docs.rs showed neither the module nor
+the fixtures. The supported surface now lives in a documented module,
+`pg_embedded_setup_unpriv::fixtures`, which re-exports the three `rstest`
+fixtures (`test_cluster`, `shared_test_cluster`, `shared_test_cluster_handle`)
+and the shared-cluster helpers (`shared_cluster`, `shared_cluster_handle`,
+`shared_cluster_handle_with`).
+
+- `fixtures` is the supported, documented path.
+- `test_support` stays `#[doc(hidden)]` because it also holds crate plumbing
+  (the root-operation hook, `CapabilityTempDir`, `hash_directory`, the logging
+  capture helpers, `worker_binary_for_tests` and the `Postmaster*` re-exports).
+- The `test_support::…` fixture paths remain silent aliases, so the move is
+  additive and no downstream import breaks.
+- `dummy_environment`, `dummy_settings`, `ensure_worker_env` and `test_runtime`
+  are not part of the supported surface and stay in `test_support`.
+- `BootstrapResult` is a documented root export rather than a hidden one.
+
+The maintainer guidance lives in
+[`docs/developers-guide.md`](developers-guide.md#the-supported-fixtures-surface-and-the-hidden-test_support-module).
