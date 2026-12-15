@@ -72,6 +72,12 @@ jobs:
       - name: Decide whether the schedule has work to do
         id: gate
         continue-on-error: true
+        # The script's own thirty-second deadline covers the API reads, but a
+        # stalled DNS lookup or a slowly sent body escapes it. A hard step
+        # ceiling bounds the gate's cost on every scheduled run; a timed-out
+        # step has an `outcome` other than `success`, so the conditions below
+        # explore and the fail-open contract still holds.
+        timeout-minutes: 3
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: >-

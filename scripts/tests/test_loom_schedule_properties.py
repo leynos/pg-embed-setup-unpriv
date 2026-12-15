@@ -20,7 +20,7 @@ import typing as typ
 from dataclasses import dataclass
 from pathlib import Path
 
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -38,9 +38,15 @@ from loom_history import (  # noqa: E402
     parse_runs,
 )
 
-SHA = "8b98fd498004d565c487700d39141edfd6b7dfba"
-OTHER_SHA = "7a99c522f5270000000000000000000000000000"
-MODEL_STEP = "Run Loom models"
+from loom_history_fakes import (  # noqa: E402
+    MODEL_STEP,
+    OTHER_SHA,
+    SHA,
+    Canned,
+    fetch,
+    model_step,
+    run_entry,
+)
 
 #: Every event the workflow can carry, plus a few that name no trigger at all.
 EVENTS = st.sampled_from(["schedule", "push", "pull_request", "workflow_dispatch", "x"])
@@ -63,67 +69,7 @@ STEP_CONCLUSIONS = st.sampled_from(
 SHAS = st.sampled_from([SHA, OTHER_SHA, "", "deadbeef"])
 
 
-def _run_entry(
-    identifier: int,
-    event: str,
-    sha: str,
-    outcome: tuple[str, str | None],
-) -> dict[str, object]:
-    """Return one listing entry from a generated ``(status, conclusion)``.
-
-    The identifier comes first because it is the one field every call site
-    varies; the four generated fields travel together, and grouping the
-    run's status and conclusion keeps this within the argument count the
-    code-health gate allows.
-    """
-    status, conclusion = outcome
-    return {
-        "id": identifier,
-        "event": event,
-        "head_sha": sha,
-        "status": status,
-        "conclusion": conclusion,
-        "html_url": f"https://example.test/runs/{identifier}",
-    }
-
-
-def _job_listing(step_status: str, step_conclusion: str | None) -> dict[str, object]:
-    """Return a job listing whose model step has the generated outcome."""
-    return {
-        "jobs": [
-            {
-                "run_attempt": 1,
-                "steps": [
-                    {"name": "Set up job", "status": "completed", "conclusion": "success"},
-                    {
-                        "name": MODEL_STEP,
-                        "status": step_status,
-                        "conclusion": step_conclusion,
-                    },
-                ]
-            }
-        ]
-    }
-
-
-class _Canned:
-    """Answer a run listing and a job listing, and record the calls made."""
-
-    def __init__(self, runs: object, jobs: object) -> None:
-        """Build the seam from the two documents it will answer with."""
-        self._runs = runs
-        self._jobs = jobs
-        self.calls: list[str] = []
-
-    def __call__(self, url: str) -> Fetched:
-        """Return whichever listing `url` asks for."""
-        self.calls.append(url)
-        if "/jobs" in url:
-            return Fetched(200, self._jobs)
-        return Fetched(200, self._runs)
-
-
-def _history(seam: _Canned) -> History:
+def _history(seam: Canned) -> History:
     """Return a history over `seam` with a fresh, fixed clock."""
     return History(
         fetcher=seam,
@@ -136,7 +82,7 @@ def _history(seam: _Canned) -> History:
 
 @dataclass(frozen=True)
 class _Case:
-    """One generated combination of the six fields the proof rule weighs.
+    """One generated combination of the fields the proof rule weighs.
 
     Attributes
     ----------
@@ -176,8 +122,28 @@ CASES = st.builds(
 )
 
 
+#: The four-field combinations that separate the proof rule from the
+#: plausible wrong ones: a green run whose step failed, a failed run whose
+#: step succeeded, and their true-positive counterparts. Random examples hit
+#: these only rarely, so they are seeded explicitly beside the generated space.
+SEEDED_CASES = (
+    _Case(SCHEDULE_EVENT, SHA, ("completed", "success"), ("completed", "success")),
+    _Case(SCHEDULE_EVENT, SHA, ("completed", "success"), ("completed", "failure")),
+    _Case(SCHEDULE_EVENT, SHA, ("completed", "failure"), ("completed", "success")),
+    _Case(SCHEDULE_EVENT, SHA, ("in_progress", None), ("completed", "success")),
+    _Case(SCHEDULE_EVENT, OTHER_SHA, ("completed", "success"), ("completed", "success")),
+    _Case("push", SHA, ("completed", "success"), ("completed", "success")),
+)
+
+
 @settings(max_examples=200, deadline=None)
 @given(case=CASES)
+@example(case=SEEDED_CASES[0])
+@example(case=SEEDED_CASES[1])
+@example(case=SEEDED_CASES[2])
+@example(case=SEEDED_CASES[3])
+@example(case=SEEDED_CASES[4])
+@example(case=SEEDED_CASES[5])
 def test_the_gate_skips_exactly_when_the_proof_holds(case: _Case) -> None:
     """Skip iff schedule + same SHA + green run + green model step.
 
@@ -185,9 +151,19 @@ def test_the_gate_skips_exactly_when_the_proof_holds(case: _Case) -> None:
     widened any one condition would disagree with `proof_holds` on some
     case. The reason must be non-empty whichever way the verdict falls.
     """
-    seam = _Canned(
-        {"workflow_runs": [_run_entry(1, case.event, case.sha, case.run)]},
-        _job_listing(*case.step),
+    seam = Canned(
+        {
+            "/jobs": model_step(conclusion=case.step[1], status=case.step[0]),
+            "/runs?": fetch(
+                {
+                    "workflow_runs": [
+                        run_entry(
+                            1, event=case.event, sha=case.sha, outcome=case.run
+                        )
+                    ]
+                }
+            ),
+        }
     )
 
     verdict = loom_schedule_gate.decide(_history(seam), SHA)
@@ -198,21 +174,19 @@ def test_the_gate_skips_exactly_when_the_proof_holds(case: _Case) -> None:
     )
 
 
-#: One run entry with the generated fields. `st.fixed_dictionaries` builds a
-#: well-formed entry, so `parse_runs` really sees run objects rather than the
-#: scalars a free-form document strategy would produce.
-RUN_ENTRIES = st.fixed_dictionaries(
-    {
-        "id": st.integers(min_value=1, max_value=10_000),
-        "event": EVENTS,
-        "head_sha": SHAS,
-        "status": RUN_STATUSES,
-        "conclusion": CONCLUSIONS,
-        "html_url": st.just("https://example.test/runs/1"),
-    }
+#: Run entries built with the shared `run_entry`, so each carries the fields
+#: GitHub returns, including `run_attempt`. A generated event and SHA make the
+#: listing mix events and commits. The listing carries up to one page plus a
+#: few entries, so the read bound is exercised on overflow.
+RUN_ENTRIES = st.builds(
+    run_entry,
+    identifier=st.integers(min_value=1, max_value=10_000),
+    event=EVENTS,
+    sha=SHAS,
+    outcome=st.tuples(RUN_STATUSES, CONCLUSIONS),
 )
 
-#: A run listing carrying between zero and one page of generated entries.
+#: A run listing carrying up to one page plus a few generated entries.
 RUN_LISTINGS = st.lists(RUN_ENTRIES, max_size=MAX_RUNS + 3).map(
     lambda entries: {"workflow_runs": entries}
 )
@@ -231,9 +205,7 @@ def test_the_run_read_returns_only_runs_of_this_commit_and_event(
     """
     entries = listing["workflow_runs"]
     assert isinstance(entries, list), "the strategy must build a list"
-    matching = [
-        entry for entry in entries if entry["event"] == SCHEDULE_EVENT
-    ]
+    matching = [entry for entry in entries if entry["event"] == SCHEDULE_EVENT]
 
     try:
         runs = parse_runs(listing, sha)
@@ -248,18 +220,15 @@ def test_the_run_read_returns_only_runs_of_this_commit_and_event(
             "a returned run must be one of the scheduled entries"
         )
         assert run.link, "a returned run always carries its page"
-    expected = sum(
-        1
-        for entry in matching
-        if entry["head_sha"] == sha
-    )
+    expected = sum(1 for entry in matching if entry["head_sha"] == sha)
     assert len(runs) == expected, (
         "exactly the scheduled runs of the requested commit are returned"
     )
 
 
 #: A job listing with a real `jobs` list of step dictionaries, plus the
-#: malformed shapes a broken response can carry.
+#: malformed shapes a broken response can carry. A generated `run_attempt`
+#: exercises the attempt that the reader binds each step to.
 JOB_LISTINGS = st.one_of(
     st.just({}),
     st.just({"jobs": "not-a-list"}),
@@ -269,6 +238,7 @@ JOB_LISTINGS = st.one_of(
     st.lists(
         st.fixed_dictionaries(
             {
+                "run_attempt": st.integers(min_value=1, max_value=5),
                 "name": st.sampled_from([MODEL_STEP, "Set up job"]),
                 "status": STEP_STATUSES,
                 "conclusion": STEP_CONCLUSIONS,
@@ -320,12 +290,13 @@ def test_the_job_read_stops_at_one_page_of_runs(count: int) -> None:
     disagree on the arithmetic.
     """
     entries = [
-        _run_entry(index, SCHEDULE_EVENT, SHA, ("completed", "success"))
+        run_entry(
+            index, event=SCHEDULE_EVENT, sha=SHA, outcome=("completed", "success")
+        )
         for index in range(count)
     ]
-    seam = _Canned(
-        {"workflow_runs": entries},
-        _job_listing("completed", "failure"),
+    seam = Canned(
+        {"/jobs": model_step("failure"), "/runs?": fetch({"workflow_runs": entries})},
     )
 
     loom_schedule_gate.decide(_history(seam), SHA)
@@ -338,4 +309,3 @@ def test_the_job_read_stops_at_one_page_of_runs(count: int) -> None:
     assert sum(1 for url in seam.calls if "/runs?" in url) == 1, (
         "the run listing is read exactly once"
     )
-

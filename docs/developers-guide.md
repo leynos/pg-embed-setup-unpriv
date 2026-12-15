@@ -1109,9 +1109,10 @@ conditioned step runs unless the gate both succeeded *and* said `false`:
 absent output and a crashed gate therefore explore; only a gate that succeeded
 and published `false` turns the models off.
 
-The consequence is deliberate: a direct push that changes `main` counts as a
-merge, and several merges between two daily triggers coalesce into one
-exploration on the newest commit.
+A direct push that changes `main` counts as a merge, and several merges between
+two daily triggers coalesce into one exploration on the newest commit. That is
+deliberate: exploration is paid for once per distinct commit, however that
+commit reached `main`.
 
 `make test-loom` runs `uv run --script scripts/loom_runner.py`. The runner
 builds the library test binary once with
