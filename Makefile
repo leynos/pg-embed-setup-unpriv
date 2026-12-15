@@ -56,6 +56,12 @@ SCRIPT_PY_TESTS := scripts/tests/test_cluster_sources_loader_contract.py \
 	scripts/tests/test_loom_properties.py \
 	scripts/tests/test_loom_runner.py \
 	scripts/tests/test_loom_runner_report.py \
+	scripts/tests/test_loom_schedule_contract.py \
+	scripts/tests/test_loom_schedule_e2e.py \
+	scripts/tests/test_loom_schedule_gate.py \
+	scripts/tests/test_loom_schedule_properties.py \
+	scripts/tests/test_loom_schedule_publish.py \
+	scripts/tests/test_loom_schedule_reading.py \
 	scripts/tests/test_loom_workflow_contract.py \
 	scripts/tests/test_markdown_gate_contract.py \
 	scripts/tests/test_markdown_gate_e2e.py \
@@ -87,7 +93,12 @@ SCRIPT_PY_DOCTESTS := scripts/loom_discovery.py \
 	scripts/loom_process.py \
 	scripts/loom_report.py \
 	scripts/loom_runner.py \
+	scripts/loom_fetch.py \
+	scripts/loom_history.py \
+	scripts/loom_listing.py \
+	scripts/loom_schedule_gate.py \
 	scripts/msrv_check.py \
+	scripts/tests/loom_history_fakes.py \
 	scripts/tests/loom_runner_fakes.py \
 	scripts/tests/nextest_filters.py \
 	scripts/tests/nextest_serial_group.py \

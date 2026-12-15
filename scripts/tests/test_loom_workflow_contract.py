@@ -28,6 +28,10 @@ SETUP_RUST = "leynos/shared-actions/.github/actions/setup-rust@"
 SETUP_UV = "astral-sh/setup-uv@"
 UPLOAD = "actions/upload-artifact@"
 
+#: The step that decides whether the lane explores. Its ordering is held here;
+#: the conditions that hang from it are held in `test_loom_schedule_contract`.
+GATE_ID = "gate"
+
 
 def loom() -> Workflow:
     """Return the parsed Loom workflow."""
@@ -71,9 +75,19 @@ def test_the_workflow_answers_pull_requests_the_schedule_and_dispatch() -> None:
     )
 
 
-def test_the_workflow_reads_contents_only() -> None:
-    """The lane needs no write permission."""
-    assert loom().document["permissions"] == {"contents": "read"}, (
+def test_the_workflow_reads_contents_and_actions_only() -> None:
+    """The lane needs read access, and the gate needs Actions history.
+
+    `contents` is what checkout reads; `actions: read` is what the schedule
+    gate lists this workflow's own runs and jobs with. Nothing writes, so a
+    write scope is a failure here.
+    """
+    permissions = loom().document["permissions"]
+
+    assert permissions == {"contents": "read", "actions": "read"}, (
+        "the lane must request exactly the read scopes it uses"
+    )
+    assert "write" not in permissions.values(), (
         "the lane must not request write access"
     )
 
@@ -121,7 +135,12 @@ def test_each_run_budget_sits_below_the_run_step_ceiling(profile: str) -> None:
 
 
 def test_the_steps_run_in_the_documented_order() -> None:
-    """Checkout, caches, toolchains, then the run."""
+    """Checkout, the gate, caches, toolchains, then the run.
+
+    The gate must sit after checkout -- it reads the event commit the checkout
+    landed on -- and before every step it can skip. That ordering is the whole
+    point of the gate, so it is asserted here rather than left to review.
+    """
     steps = [step for _, step in loom().steps()]
 
     def position(predicate: typ.Callable[[dict[str, typ.Any]], bool]) -> int:
@@ -130,6 +149,7 @@ def test_the_steps_run_in_the_documented_order() -> None:
 
     positions = [
         position(lambda step: str(step.get("uses", "")).startswith(CHECKOUT)),
+        position(lambda step: step.get("id") == GATE_ID),
         position(lambda step: "target" in str(step.get("with", {}).get("path", ""))),
         position(lambda step: "rustup" in str(step.get("with", {}).get("path", ""))),
         position(lambda step: str(step.get("uses", "")).startswith(SETUP_RUST)),
@@ -137,7 +157,7 @@ def test_the_steps_run_in_the_documented_order() -> None:
         position(lambda step: step.get("name") == "Run Loom models"),
     ]
     assert positions == sorted(positions), (
-        "checkout, caches, toolchains and the run must keep their order"
+        "checkout, the gate, caches, toolchains and the run must keep their order"
     )
 
 

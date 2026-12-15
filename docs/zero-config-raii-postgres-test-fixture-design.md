@@ -1157,6 +1157,41 @@ larger `scheduled` profile on the daily `45 17 * * *` UTC schedule; the
 the 2026-01-13 update is superseded. `docs/developers-guide.md` holds the
 profile bounds, the report contract and the triage procedure.
 
+### Implementation update (2026-12-15): Loom schedule gate
+
+The daily `45 17 * * *` UTC run of `.github/workflows/loom.yml` now starts with
+`scripts/loom_schedule_gate.py`, after checkout and before any cache or
+toolchain step. The trigger stays cheap: the gate decides whether this commit
+has any exploration left to pay for, and the cache restorations, both toolchain
+setups and the model run are skipped when it does not.
+
+The gate skips model exploration only when an earlier `schedule` run of this
+workflow, and its model step, both completed with `success` on the same
+`github.sha`; a run that passed its model step and then failed later is still a
+failed attempt and is not proof. A green workflow whose model step was skipped
+is not proof, and neither a pull request nor a manual dispatch supplies proof,
+including one that chose the deeper profile. In every other case the gate
+explores, and it fails open: a refused, unreadable or timed-out history is
+reported and the lane runs. The event SHA is used throughout, never a fresh
+lookup of a moving branch, so a skip can only name the commit this run checked
+out. The proof rule, the request bounds and the fail-open behaviour are
+recorded in `docs/developers-guide.md`, section "The schedule gate".
+
+Because a skipped day is itself a scheduled run, and the current run also
+occupies a slot, four consecutive skips on an unchanged commit push the
+original proof off the five-run window, and the fifth day's run re-explores.
+This is a deliberate bounded safety net: an unchanged `main` is re-verified at
+most once every five days, which costs one run and confirms the models still
+pass on a commit nobody has touched.
+
+A pull request run and a manual dispatch are unchanged, and both still explore
+unconditionally. The decision recorded here is threefold: exploration is paid
+for only when it is new; any doubt is resolved in favour of running; and a
+direct push that changes `main` is treated as a merge, so several merges
+between two daily triggers coalesce into one exploration on the newest commit.
+This is a CI-lane policy rather than a library design choice, so it is recorded
+here and in the developer guide, not as an ADR.
+
 ## Implementation update: shared shutdown registration coordinator (2026-12-11)
 
 The shutdown-hook registration protocol no longer lives in
