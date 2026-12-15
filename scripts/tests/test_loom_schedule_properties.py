@@ -63,19 +63,25 @@ SHAS = st.sampled_from([SHA, OTHER_SHA, "", "deadbeef"])
 
 
 def _run_entry(
+    identifier: int,
     event: str,
     sha: str,
-    run_status: str,
-    run_conclusion: str | None,
-    identifier: int,
+    outcome: tuple[str, str | None],
 ) -> dict[str, object]:
-    """Return one listing entry with the generated fields."""
+    """Return one listing entry from a generated ``(status, conclusion)``.
+
+    The identifier comes first because it is the one field every call site
+    varies; the four generated fields travel together, and grouping the
+    run's status and conclusion keeps this within the argument count the
+    code-health gate allows.
+    """
+    status, conclusion = outcome
     return {
         "id": identifier,
         "event": event,
         "head_sha": sha,
-        "status": run_status,
-        "conclusion": run_conclusion,
+        "status": status,
+        "conclusion": conclusion,
         "html_url": f"https://example.test/runs/{identifier}",
     }
 
@@ -169,7 +175,7 @@ def test_the_gate_skips_exactly_when_the_proof_holds(
     case. The reason must be non-empty whichever way the verdict falls.
     """
     seam = _Canned(
-        {"workflow_runs": [_run_entry(event, sha, run_status, run_conclusion, 1)]},
+        {"workflow_runs": [_run_entry(1, event, sha, (run_status, run_conclusion))]},
         _job_listing(step_status, step_conclusion),
     )
 
@@ -303,7 +309,7 @@ def test_the_job_read_stops_at_one_page_of_runs(count: int) -> None:
     disagree on the arithmetic.
     """
     entries = [
-        _run_entry(SCHEDULE_EVENT, SHA, "completed", "success", index)
+        _run_entry(index, SCHEDULE_EVENT, SHA, ("completed", "success"))
         for index in range(count)
     ]
     seam = _Canned(

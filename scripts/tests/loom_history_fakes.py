@@ -80,12 +80,36 @@ class Canned:
 
 
 def fetch(document: object, status: int = 200) -> Fetched:
-    """Return a response carrying `document` under `status`."""
+    """Return a response carrying `document` under `status`.
+
+    Parameters
+    ----------
+    document : object
+        The body to return; `None` models an unreadable body.
+    status : int
+        The HTTP status to report.
+
+    Returns
+    -------
+    Fetched
+        The canned response.
+    """
     return Fetched(status, document)
 
 
 def listing(*entries: dict[str, object]) -> Fetched:
-    """Return a run listing carrying `entries`."""
+    """Return a run listing carrying `entries`.
+
+    Parameters
+    ----------
+    *entries : dict[str, object]
+        The run entries, in listing order.
+
+    Returns
+    -------
+    Fetched
+        A 200 response whose body is a `workflow_runs` list.
+    """
     return fetch({"workflow_runs": list(entries)})
 
 
@@ -98,9 +122,28 @@ def run_entry(
 ) -> dict[str, object]:
     """Return one listing entry, scheduled and on `sha` unless told otherwise.
 
-    ``outcome`` carries the run's ``(status, conclusion)`` pair. Grouping the
-    two keeps this builder within the argument count the repository's code
-    health gate allows, and the pair always travels together in the API.
+    Parameters
+    ----------
+    identifier : int
+        The run's numeric id.
+    event : str
+        The triggering event.
+    sha : str
+        The commit the run names.
+    outcome : tuple[str, str or None]
+        The run's `(status, conclusion)`. Grouping the pair keeps this within
+        the argument count the code-health gate allows, and the pair always
+        travels together in the API.
+
+    Returns
+    -------
+    dict[str, object]
+        One GitHub-shaped listing entry.
+
+    Examples
+    --------
+    >>> run_entry(7)["id"]
+    7
     """
     status, conclusion = outcome
     return {
@@ -114,7 +157,18 @@ def run_entry(
 
 
 def jobs(*steps: dict[str, object]) -> Fetched:
-    """Return a job listing carrying one job with `steps` after a setup step."""
+    """Return a job listing carrying one job with `steps` after a setup step.
+
+    Parameters
+    ----------
+    *steps : dict[str, object]
+        The step mappings to place after the setup step.
+
+    Returns
+    -------
+    Fetched
+        A 200 response whose body is a one-job `jobs` list.
+    """
     return fetch(
         {
             "jobs": [
@@ -128,12 +182,38 @@ def jobs(*steps: dict[str, object]) -> Fetched:
 
 
 def model_step(conclusion: str = "success", status: str = "completed") -> Fetched:
-    """Return a job listing whose model step has the given outcome."""
+    """Return a job listing whose model step has the given outcome.
+
+    Parameters
+    ----------
+    conclusion : str
+        The model step's conclusion once it completed.
+    status : str
+        The model step's status.
+
+    Returns
+    -------
+    Fetched
+        A 200 response whose model step carries the outcome.
+    """
     return jobs({"name": MODEL_STEP, "status": status, "conclusion": conclusion})
 
 
 def history(seam: Canned, deadline: float = CHECK_SECONDS + 1.0) -> History:
-    """Return a history reading through `seam` with a fixed clock."""
+    """Return a history reading through `seam` with a fixed clock.
+
+    Parameters
+    ----------
+    seam : Canned
+        The fetcher the history reads through.
+    deadline : float
+        The clock reading after which no request may start.
+
+    Returns
+    -------
+    History
+        A history over `seam` that never spends its time budget.
+    """
     return History(
         fetcher=seam,
         api="https://api.github.com",

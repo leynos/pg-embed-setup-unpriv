@@ -142,6 +142,9 @@ def decide(history: History, sha: str) -> Verdict:
     runs = history.scheduled_runs(sha)
     if not runs:
         return Verdict(True, f"no earlier schedule run is recorded for {sha}")
+    # `per_page` already bounds the listing, but the slice keeps the bound
+    # local: a fetcher that ignored the query could still return more, and
+    # the job reads must not grow past one page.
     for run in runs[:MAX_RUNS]:
         if not run.green:
             continue
@@ -156,9 +159,7 @@ def decide(history: History, sha: str) -> Verdict:
     )
 
 
-def guarded_decide(
-    history: History, sha: str, event: str
-) -> Verdict:
+def guarded_decide(history: History, sha: str, event: str) -> Verdict:
     """Return `decide`'s verdict, exploring whenever nothing proves a skip.
 
     Only a `schedule` event consults the history at all: a pull request and a

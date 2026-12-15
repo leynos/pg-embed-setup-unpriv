@@ -24,6 +24,7 @@ from __future__ import annotations
 import json
 import typing as typ
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 
@@ -142,10 +143,11 @@ class HttpFetcher:
         >>> Fetched(403, None).status
         403
         """
-        if not url.startswith(("https://", "http://")):
-            # Only an absolute http(s) URL is fetched; `urlopen` would also
-            # accept file:// and ftp://, which a caller must never reach.
-            raise FetchError(_endpoint(url), "not an http(s) URL")
+        if not _scheme_is_safe(url):
+            # A bearer token must not travel in cleartext beyond loopback.
+            # `urlopen` would also accept file:// and ftp://, which a caller
+            # must never reach, so the scheme is checked before the request.
+            raise FetchError(_endpoint(url), "a URL the token may not be sent to")
         request = self._request(url)
         try:
             # S310 is suppressed here because `url` is built by `History` from
@@ -190,6 +192,32 @@ def decode(body: bytes) -> object:
     except ValueError:
         # `json` reports bad UTF-8 and bad syntax with the same base class.
         return None
+
+
+def _scheme_is_safe(url: str) -> bool:
+    """Return whether the token may be sent to `url`.
+
+    HTTPS is the only scheme that protects the bearer token in transit; plain
+    HTTP is allowed only for a loopback host, which a local test server uses
+    and which never leaves the machine. Anything else -- a remote `http://`,
+    `file://`, `ftp://` -- is refused before the token is attached.
+
+    Examples
+    --------
+    >>> _scheme_is_safe("https://api.github.com/x")
+    True
+    >>> _scheme_is_safe("http://127.0.0.1:8000/x")
+    True
+    >>> _scheme_is_safe("http://api.github.com/x")
+    False
+    """
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme == "https":
+        return True
+    if parsed.scheme != "http":
+        return False
+    host = parsed.hostname or ""
+    return host in {"127.0.0.1", "::1", "localhost"}
 
 
 def _endpoint(url: str) -> str:

@@ -1079,8 +1079,8 @@ record the commit and link the qualifying run.
 Only one shape is proof: a run of this workflow, triggered by the schedule, on
 the event SHA, whose own conclusion is `success` *and* whose `Run Loom models`
 step finished `success`. Both are required: a run that passed its model step
-and then failed later -- while uploading the report, say -- is a failed attempt
-and is not proof. A pull request, a manual dispatch (including one that chose
+and then failed later (while uploading the report, say) is a failed attempt and
+is not proof. A pull request, a manual dispatch (including one that chose
 `scheduled`), a green run whose model step was skipped or cancelled, and a
 failed, cancelled or unfinished attempt are each reported as no proof, in
 writing. A newer failed attempt does not by itself force a rerun: the gate

@@ -55,12 +55,36 @@ COSTING_STEP_NAMES = (
 
 
 def loom() -> Workflow:
-    """Return the parsed Loom workflow."""
+    """Return the parsed Loom workflow.
+
+    Returns
+    -------
+    Workflow
+        The `.github/workflows/loom.yml` file, parsed as GitHub reads it.
+    """
     return Workflow.parse(LOOM_PATH.name, LOOM_PATH.read_text(encoding="utf-8"))
 
 
 def step_named(workflow: Workflow, name: str) -> dict[str, typ.Any]:
-    """Return the step with `name`."""
+    """Return the step with `name`.
+
+    Parameters
+    ----------
+    workflow : Workflow
+        The parsed workflow.
+    name : str
+        The step name to find.
+
+    Returns
+    -------
+    dict[str, Any]
+        The step mapping.
+
+    Raises
+    ------
+    AssertionError
+        If no step has that name.
+    """
     for _, step in workflow.steps():
         if step.get("name") == name:
             return step
@@ -68,7 +92,20 @@ def step_named(workflow: Workflow, name: str) -> dict[str, typ.Any]:
 
 
 def steps_using(workflow: Workflow, prefix: str) -> list[dict[str, typ.Any]]:
-    """Return the steps that use an action whose reference starts with `prefix`."""
+    """Return the steps that use an action whose reference starts with `prefix`.
+
+    Parameters
+    ----------
+    workflow : Workflow
+        The parsed workflow.
+    prefix : str
+        The `uses` prefix to match, such as `actions/cache@`.
+
+    Returns
+    -------
+    list[dict[str, Any]]
+        The matching steps, in file order.
+    """
     return [
         step
         for _, step in workflow.steps()

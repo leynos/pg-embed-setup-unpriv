@@ -44,6 +44,9 @@ STEP_INCOMPLETE: typ.Final = "incomplete"
 #: The outcome reported when no job of a run carries the model step.
 STEP_MISSING: typ.Final = "missing"
 
+#: The name each listing gives the list it carries, for a readable refusal.
+_ENTRY_NAME: typ.Final = {"workflow_runs": "run list", "jobs": "job list"}
+
 #: The step conclusions GitHub reports. Anything else is read as unfinished.
 KNOWN_CONCLUSIONS: typ.Final = frozenset(
     {"success", "failure", "cancelled", "skipped"}
@@ -139,13 +142,32 @@ def _entries(document: object) -> list[typ.Mapping[str, object]]:
     HistoryError
         If the document is not an object carrying a list of run objects.
     """
+    return _objects(document, "workflow_runs", "run listing")
+
+
+def _objects(
+    document: object, key: str, label: str
+) -> list[typ.Mapping[str, object]]:
+    """Return the list of object entries under `key`, or refuse the listing.
+
+    Both listings are an object carrying a list of objects under one key; the
+    run listing uses `workflow_runs` and the job listing uses `jobs`. Sharing
+    the checks keeps their refusals identical, so neither listing can grow a
+    looser reader than the other.
+
+    Raises
+    ------
+    HistoryError
+        If the document is not an object, `key` is not a list, or an entry is
+        not an object. `label` names the listing in the message.
+    """
     if not isinstance(document, dict):
-        raise HistoryError("the run listing was not an object")
-    listed = document.get("workflow_runs")
+        raise HistoryError(f"the {label} was not an object")
+    listed = document.get(key)
     if not isinstance(listed, list):
-        raise HistoryError("the run listing carried no run list")
+        raise HistoryError(f"the {label} carried no {_ENTRY_NAME[key]}")
     if not all(isinstance(entry, dict) for entry in listed):
-        raise HistoryError("the run listing carried an entry that is not an object")
+        raise HistoryError(f"the {label} carried an entry that is not an object")
     return listed
 
 
@@ -238,14 +260,7 @@ def _jobs(document: object) -> list[typ.Mapping[str, object]]:
         If the document is not an object, its `jobs` value is not a list, or
         a job entry is not an object.
     """
-    if not isinstance(document, dict):
-        raise HistoryError("the job listing was not an object")
-    listed = document.get("jobs")
-    if not isinstance(listed, list):
-        raise HistoryError("the job listing carried no job list")
-    if not all(isinstance(job, dict) for job in listed):
-        raise HistoryError("the job listing carried an entry that is not an object")
-    return listed
+    return _objects(document, "jobs", "job listing")
 
 
 def _job_steps(document: object) -> typ.Iterator[list[typ.Mapping[str, object]]]:

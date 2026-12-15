@@ -341,3 +341,31 @@ def test_a_failed_request_raises_fetch_error(
     assert "https://api.github.com/repos/o/r/runs" in str(caught.value), (
         "the error names the endpoint, without the query"
     )
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        pytest.param("http://api.github.com/repos/o/r/runs", id="remote-http"),
+        pytest.param("file:///etc/passwd", id="file-scheme"),
+        pytest.param("ftp://example.test/x", id="ftp-scheme"),
+    ],
+)
+def test_a_url_the_token_may_not_reach_is_refused_before_any_request(
+    monkeypatch: pytest.MonkeyPatch, url: str
+) -> None:
+    """The bearer token must not travel to an unsafe scheme or a remote host.
+
+    Plain HTTP would send the token in cleartext, and `urlopen` would happily
+    follow `file://` or `ftp://`. The scheme and host are checked before the
+    request is built, so no such call reaches the network.
+    """
+
+    def forbidden(request: object, timeout: float) -> object:
+        """Fail if any request is built, so an unsafe URL never is."""
+        raise AssertionError("no request may be built for an unsafe URL")
+
+    monkeypatch.setattr("urllib.request.urlopen", forbidden)
+
+    with pytest.raises(FetchError):
+        HttpFetcher("secret-token")(url)
