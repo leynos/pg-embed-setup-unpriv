@@ -138,6 +138,35 @@ const _: () = {
     let _: fn(pg_embedded_setup_unpriv::test_support::shared_test_cluster_handle) = same_handle;
 };
 
+/// Every supported helper is re-exported from `fixtures` with one signature.
+///
+/// Each `let` names the documented path, so dropping one line from the
+/// `fixtures` re-export list stops this target from compiling. The two
+/// non-generic helpers are coerced to one function-pointer type on both paths,
+/// proving they resolve to the same signature; the generic
+/// `shared_cluster_handle_with` takes `impl Into<TestBootstrapConfig>`, so its
+/// `impl Trait` argument is fixed to `TestBootstrapConfig` to name a pointer
+/// type. No helper is called, so no cluster starts.
+const _: () = {
+    use pg_embedded_setup_unpriv::{
+        BootstrapResult,
+        ClusterHandle,
+        TestBootstrapConfig,
+        TestCluster,
+        fixtures,
+        test_support,
+    };
+
+    let _: fn() -> BootstrapResult<&'static TestCluster> = fixtures::shared_cluster;
+    let _: fn() -> BootstrapResult<&'static TestCluster> = test_support::shared_cluster;
+    let _: fn() -> BootstrapResult<&'static ClusterHandle> = fixtures::shared_cluster_handle;
+    let _: fn() -> BootstrapResult<&'static ClusterHandle> = test_support::shared_cluster_handle;
+    let _: fn(TestBootstrapConfig) -> BootstrapResult<&'static ClusterHandle> =
+        fixtures::shared_cluster_handle_with;
+    let _: fn(TestBootstrapConfig) -> BootstrapResult<&'static ClusterHandle> =
+        test_support::shared_cluster_handle_with;
+};
+
 /// Both fixture paths resolve when rstest injects them as parameters.
 ///
 /// `#[rstest]` turns each `#[from(path)] test_cluster: TestCluster` parameter
