@@ -80,12 +80,16 @@ class Run:
         The run's conclusion once it completed, or `None` while it has not.
     link : str
         The run's page, so a skip can name the run that proved the work.
+    attempt : int
+        The attempt the listing described. A re-run is a new attempt, so a
+        job read must confirm it is looking at the same one.
     """
 
     identifier: int
     status: str
     conclusion: str | None
     link: str
+    attempt: int = 1
 
     @property
     def green(self) -> bool:
@@ -187,11 +191,13 @@ def _run(entry: typ.Mapping[str, object]) -> Run:
     if not isinstance(link, str):
         raise HistoryError("a run entry carried no page")
     conclusion = entry.get("conclusion")
+    attempt = entry.get("run_attempt", 1)
     return Run(
         identifier=identifier,
         status=status,
         conclusion=conclusion if isinstance(conclusion, str) else None,
         link=link,
+        attempt=attempt if isinstance(attempt, int) else 1,
     )
 
 
@@ -284,6 +290,25 @@ def _job_steps(document: object) -> typ.Iterator[list[typ.Mapping[str, object]]]
                 "the job listing carried a step that is not an object"
             )
         yield steps
+
+
+def job_attempt(document: object) -> int:
+    """Return the attempt a job listing describes, or refuse the listing.
+
+    The listing carries the attempt on each job. All jobs share one attempt,
+    so the first usable value stands for the listing; a listing that names no
+    attempt is refused rather than assumed to match.
+
+    Raises
+    ------
+    HistoryError
+        If the listing is unreadable, or no job carries a usable attempt.
+    """
+    for job in _jobs(document):
+        attempt = job.get("run_attempt")
+        if isinstance(attempt, int):
+            return attempt
+    raise HistoryError("the job listing carried no run attempt")
 
 
 def _step_outcome(step: typ.Mapping[str, object]) -> str:

@@ -27,6 +27,7 @@ sys.path.insert(0, str(SCRIPTS))
 # The scripts are not a package: they are importable only after the path
 # insertion above, so these imports cannot precede it.
 import loom_schedule_gate  # noqa: E402
+import loom_fetch  # noqa: E402
 from loom_fetch import FetchError, Fetched, HistoryError, HttpFetcher  # noqa: E402
 from loom_history import parse_runs  # noqa: E402
 
@@ -191,29 +192,13 @@ def test_the_http_fetcher_sends_the_token_in_a_header(monkeypatch: pytest.Monkey
     """The token is a header on the request, and the body is decoded, not kept."""
     captured: dict[str, object] = {}
 
-    class Response:
-        """Stand in for the object `urlopen` returns."""
-
-        status = 200
-
-        def read(self) -> bytes:
-            """Return a body the fetcher can decode as JSON."""
-            return b'{"workflow_runs": []}'
-
-        def __enter__(self) -> Response:
-            """Enter the context as `urlopen`'s own response does."""
-            return self
-
-        def __exit__(self, *exc: object) -> None:
-            """Leave the context without suppressing anything."""
-
-    def fake_urlopen(request: object, timeout: float) -> Response:
+    def fake_send(request: object, timeout: float) -> Fetched:
         """Record the request and timeout, and answer with a canned body."""
         captured["request"] = request
         captured["timeout"] = timeout
-        return Response()
+        return Fetched(200, {"workflow_runs": []})
 
-    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    monkeypatch.setattr(loom_fetch, "send", fake_send)
 
     fetched = HttpFetcher("secret-token", limit_seconds=3.0)(
         "https://api.github.com/repos/loey/pg/actions/workflows/loom.yml/runs"

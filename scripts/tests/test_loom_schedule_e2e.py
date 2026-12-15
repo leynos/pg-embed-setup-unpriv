@@ -18,6 +18,7 @@ import sys
 import threading
 import typing as typ
 import urllib.error
+import urllib.request
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -29,6 +30,7 @@ SCRIPTS = REPO_ROOT / "scripts"
 GATE = SCRIPTS / "loom_schedule_gate.py"
 sys.path.insert(0, str(SCRIPTS))
 
+import loom_fetch  # noqa: E402
 from loom_fetch import FetchError, HttpFetcher  # noqa: E402
 
 SHA = "8b98fd498004d565c487700d39141edfd6b7dfba"
@@ -50,6 +52,7 @@ def _run_entry(identifier: int = 49142636086, sha: str = SHA) -> dict[str, objec
         "head_sha": sha,
         "status": "completed",
         "conclusion": "success",
+        "run_attempt": 1,
         "html_url": f"https://example.test/actions/runs/{identifier}",
     }
 
@@ -59,13 +62,14 @@ def _job_listing(conclusion: str = "success") -> dict[str, object]:
     return {
         "jobs": [
             {
+                "run_attempt": 1,
                 "steps": [
                     {
                         "name": MODEL_STEP,
                         "status": "completed",
                         "conclusion": conclusion,
                     }
-                ]
+                ],
             }
         ]
     }
@@ -309,7 +313,7 @@ def test_http_error_becomes_a_refusal_answer(monkeypatch: pytest.MonkeyPatch) ->
             "https://api.github.com/x", 403, "Forbidden", {}, None
         )
 
-    monkeypatch.setattr("urllib.request.urlopen", refuse)
+    monkeypatch.setattr(loom_fetch, "send", refuse)
 
     fetched = HttpFetcher("token")(("https://api.github.com/x"))
 
@@ -333,7 +337,7 @@ def test_a_failed_request_raises_fetch_error(
         """Fail without producing a status, as a transport fault does."""
         raise failure
 
-    monkeypatch.setattr("urllib.request.urlopen", fail)
+    monkeypatch.setattr(loom_fetch, "send", fail)
 
     with pytest.raises(FetchError) as caught:
         HttpFetcher("token")("https://api.github.com/repos/o/r/runs?event=schedule")
@@ -365,7 +369,21 @@ def test_a_url_the_token_may_not_reach_is_refused_before_any_request(
         """Fail if any request is built, so an unsafe URL never is."""
         raise AssertionError("no request may be built for an unsafe URL")
 
-    monkeypatch.setattr("urllib.request.urlopen", forbidden)
+    monkeypatch.setattr(loom_fetch, "send", forbidden)
 
     with pytest.raises(FetchError):
         HttpFetcher("secret-token")(url)
+
+
+def test_the_opener_refuses_redirects() -> None:
+    """The module's opener carries a handler that returns no redirect request."""
+    handler = loom_fetch._RefuseRedirects()
+    request = urllib.request.Request("https://api.github.com/x")
+
+    redirect = handler.redirect_request(
+        request, None, 302, "Found", {}, "http://evil.test/x"
+    )
+
+    assert redirect is None, (
+        "refusing the redirect is what keeps the token off the other host"
+    )

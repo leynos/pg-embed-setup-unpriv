@@ -154,13 +154,14 @@ def test_five_skips_push_proof_off_the_page_and_re_explore() -> None:
                 {
                     "jobs": [
                         {
+                            "run_attempt": 1,
                             "steps": [
                                 {
                                     "name": MODEL_STEP,
                                     "status": "completed",
                                     "conclusion": "skipped",
                                 }
-                            ]
+                            ],
                         }
                     ]
                 }
@@ -176,4 +177,31 @@ def test_five_skips_push_proof_off_the_page_and_re_explore() -> None:
     )
     assert len([url for url in seam.calls if "/jobs" in url]) == MAX_RUNS, (
         "the re-exploration still reads only one page"
+    )
+
+
+def test_a_job_listing_from_another_attempt_is_refused() -> None:
+    """Two attempts of one run are two executions and must not be combined.
+
+    A re-run is a new attempt. If the run listing described attempt 1 as a
+    success but the job read returned attempt 2's jobs, weighing them
+    together would skip on evidence from two different executions. The
+    reader refuses the mismatch, so the gate explores.
+    """
+    seam = Canned(
+        {
+            "/jobs": fetch(
+                {"jobs": [{"run_attempt": 2, "steps": []}]}
+            ),
+            "/runs?": listing(run_entry(1)),
+        }
+    )
+
+    verdict = decide(seam)
+
+    assert verdict.explore is True, (
+        "a job read from another attempt is not this run's evidence"
+    )
+    assert "different attempt" in verdict.reason, (
+        "the reason must say the attempt did not match"
     )

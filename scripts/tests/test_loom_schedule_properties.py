@@ -92,6 +92,7 @@ def _job_listing(step_status: str, step_conclusion: str | None) -> dict[str, obj
     return {
         "jobs": [
             {
+                "run_attempt": 1,
                 "steps": [
                     {"name": "Set up job", "status": "completed", "conclusion": "success"},
                     {

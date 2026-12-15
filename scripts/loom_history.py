@@ -42,6 +42,7 @@ from loom_listing import (
     STEP_SUCCESS,
     Run,
     is_proof,
+    job_attempt,
     model_step_outcome,
     parse_runs,
 )
@@ -152,18 +153,21 @@ class History:
         Returns
         -------
         str
-            The model step's outcome for the run's latest attempt.
+            The model step's outcome for the run's own attempt.
 
         Raises
         ------
         HistoryError
-            If the job listing cannot be read or trusted.
+            If the job listing cannot be read or trusted, or it describes a
+            different attempt from the one the run listing reported. Combining
+            a run's conclusion with another attempt's step would weigh two
+            observations of different executions.
 
         Examples
         --------
         The job listing is translated into the one outcome the gate weighs:
 
-        >>> jobs = {"jobs": [{"steps": [
+        >>> jobs = {"jobs": [{"run_attempt": 1, "steps": [
         ...     {"name": MODEL_STEP, "status": "completed", "conclusion": "failure"}
         ... ]}]}
         >>> canned = lambda url: Fetched(200, jobs)
@@ -173,8 +177,12 @@ class History:
         """
         document = self._read(
             f"{self.api}/repos/{self.repository}/actions/runs"
-            f"/{run.identifier}/jobs?filter=latest"
+            f"/{run.identifier}/attempts/{run.attempt}/jobs"
         )
+        if job_attempt(document) != run.attempt:
+            raise HistoryError(
+                "the job listing described a different attempt from the run"
+            )
         return model_step_outcome(document)
 
     def _read(self, url: str) -> object:
@@ -199,6 +207,10 @@ class History:
         if self.deadline - self.clock() <= 0:
             raise HistoryError("the history check ran out of time")
         fetched: Fetched = self.fetcher(url)
+        # The socket timeout bounds one call, not the whole check: recheck
+        # after the fetch so a slow answer cannot extend past the deadline.
+        if self.deadline - self.clock() <= 0:
+            raise HistoryError("the history check ran out of time")
         if fetched.status != OK:
             raise HistoryError(f"the API answered {fetched.status}")
         if fetched.document is None:

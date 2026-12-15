@@ -41,6 +41,60 @@ API_VERSION: typ.Final = "2022-11-28"
 USER_AGENT: typ.Final = "pg-embed-setup-unpriv-loom-schedule-gate"
 
 
+class _RefuseRedirects(urllib.request.HTTPRedirectHandler):
+    """Refuse every redirect, so the token never follows a 3xx elsewhere.
+
+    urllib follows redirects by default and re-sends the request headers,
+    including `Authorization`. A 3xx from an https host to a plain-http one
+    would carry the bearer token in cleartext, past the scheme check that only
+    sees the first URL. The GitHub API needs no redirect for these reads, so
+    refusing them closes the hole; a refused redirect surfaces as an
+    `HTTPError`, which the caller reports and explores.
+    """
+
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: typ.Any,
+        code: int,
+        msg: str,
+        headers: typ.Any,
+        newurl: str,
+    ) -> None:
+        """Return None, so no redirect is followed."""
+        return None
+
+
+#: An opener that refuses redirects, so the token travels only to the URL
+#: whose scheme and host were checked.
+_OPENER: typ.Final = urllib.request.build_opener(_RefuseRedirects)
+
+
+def send(request: urllib.request.Request, timeout: float) -> Fetched:
+    """Send one request through the non-redirecting opener.
+
+    A separate function is the seam the tests replace: they provide a canned
+    response or a fault without touching the private opener, and the real
+    opener still refuses redirects.
+
+    Parameters
+    ----------
+    request : urllib.request.Request
+        The authenticated request to send.
+    timeout : float
+        The socket timeout, in seconds.
+
+    Returns
+    -------
+    Fetched
+        The status and, when it decoded, the JSON body.
+    """
+    # S310 is suppressed because the caller checks the scheme and host, and
+    # the opener refuses redirects, so the token cannot follow a 3xx.
+    with _OPENER.open(request, timeout=timeout) as response:  # noqa: S310
+        return Fetched(int(response.status), decode(response.read()))
+
+
 class HistoryError(Exception):
     """Raised when the scheduled history cannot be read or trusted."""
 
@@ -150,14 +204,7 @@ class HttpFetcher:
             raise FetchError(_endpoint(url), "a URL the token may not be sent to")
         request = self._request(url)
         try:
-            # S310 is suppressed here because `url` is built by `History` from
-            # the configured API base and a fixed path, never from input, and
-            # the scheme is checked above. No redirect is followed to another
-            # scheme by urllib for http(s).
-            with urllib.request.urlopen(  # noqa: S310
-                request, timeout=self.limit_seconds
-            ) as response:
-                return Fetched(int(response.status), decode(response.read()))
+            return send(request, self.limit_seconds)
         except urllib.error.HTTPError as err:
             # A refusal is an answer: the gate reports the status and runs.
             return Fetched(int(err.code), None)

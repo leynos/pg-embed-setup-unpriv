@@ -330,9 +330,9 @@ def test_the_job_read_names_the_qualifying_run_and_its_latest_attempt() -> None:
 
     job_calls = [url for url in seam.calls if "/jobs" in url]
     assert len(job_calls) == 1, "only the green run is worth a job read"
-    assert "/actions/runs/19/jobs" in job_calls[0], (
+    assert "/actions/runs/19/attempts/" in job_calls[0], (
         "the job read must follow the qualifying run, not the newest"
     )
-    assert "filter=latest" in job_calls[0], (
-        "the latest attempt is the one whose evidence counts"
+    assert "/attempts/1/jobs" in job_calls[0], (
+        "the job read must name the run's own attempt, not merely the latest"
     )

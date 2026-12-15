@@ -152,6 +152,7 @@ def run_entry(
         "head_sha": sha,
         "status": status,
         "conclusion": conclusion,
+        "run_attempt": 1,
         "html_url": f"https://github.com/loey/pg/actions/runs/{identifier}",
     }
 
@@ -174,6 +175,7 @@ def jobs(*steps: dict[str, object]) -> Fetched:
             "jobs": [
                 {
                     "name": "Loom model checking (schedule)",
+                    "run_attempt": 1,
                     "steps": [{"name": "Set up job", "conclusion": "success"}, *steps],
                 }
             ]
