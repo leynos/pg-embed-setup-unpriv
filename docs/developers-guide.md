@@ -639,7 +639,9 @@ stable identifier, and the tests read the published text, not a copied fixture.
 `tests/documentation_examples/mod.rs` is the shared loader. It fails on an
 unmarked fence, an unterminated fence, a fence with no language, an empty
 identifier, a malformed marker, or a duplicate identifier. Inside a numbered
-step the loader removes the fence indentation from the example body.
+step the loader removes the fence indentation from the example body. A closing
+fence can be indented by up to three spaces relative to the list item’s content
+column, or to the left margin outside a list.
 
 Table: How each kind of example is tested.
 

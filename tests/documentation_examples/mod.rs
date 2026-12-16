@@ -118,7 +118,9 @@ pub fn parse_document(document: Document<'_>) -> Result<Vec<DocumentedExample>> 
     let mut examples = Vec::new();
     let mut ids = HashSet::new();
 
+    let mut list = ListColumns::default();
     while let Some((index, line)) = lines.next() {
+        let content_column = list.observe(IndentedLine::from(line));
         let Some(id) = parse_marker(line)
             .with_context(|| format!("{source}:{} malformed tested-example marker", index + 1))?
         else {
@@ -138,10 +140,70 @@ pub fn parse_document(document: Document<'_>) -> Result<Vec<DocumentedExample>> 
             ids.insert(id.to_owned()),
             "duplicate tested-example identifier '{id}'"
         );
-        let marker = Marker { source, index, id };
+        let marker = Marker {
+            source,
+            index,
+            id,
+            content_column,
+        };
         examples.push(read_marked_example(marker, &mut lines)?);
     }
     Ok(examples)
+}
+
+/// Content columns of the list items surrounding a marked example.
+/// Blank lines separate blocks without ending the list. Only prose is
+/// observed so list-like text inside a code block never changes the stack.
+#[derive(Default)]
+struct ListColumns(Vec<usize>);
+
+impl ListColumns {
+    fn observe(&mut self, line: IndentedLine<'_>) -> usize {
+        if !line.text.is_empty() {
+            self.0.retain(|column| *column <= line.indent);
+            if let Some(width) = line.list_marker_width() {
+                self.0.push(line.indent + width);
+            }
+        }
+        self.0.last().copied().unwrap_or_default()
+    }
+}
+
+/// Retain the space indentation separately from the Markdown content.
+#[derive(Clone, Copy)]
+struct IndentedLine<'a> {
+    indent: usize,
+    text: &'a str,
+}
+
+impl<'a> From<&'a str> for IndentedLine<'a> {
+    fn from(raw: &'a str) -> Self {
+        let text = raw.trim_start_matches(' ');
+        Self {
+            indent: raw.len() - text.len(),
+            text,
+        }
+    }
+}
+
+impl IndentedLine<'_> {
+    /// Width of a space-padded bullet or ordered marker in the guides.
+    fn list_marker_width(self) -> Option<usize> {
+        let text = self.text;
+        let digits = text.trim_start_matches(|c: char| c.is_ascii_digit());
+        let suffix = match text.len() - digits.len() {
+            0 => text.strip_prefix(['-', '*', '+'])?,
+            1..=9 => digits.strip_prefix(['.', ')'])?,
+            _ => return None,
+        };
+        let padding = suffix.len() - suffix.trim_start_matches(' ').len();
+        let width = match padding {
+            0 => return None,
+            1..=4 => padding,
+            _ => 1,
+        };
+        Some(text.len() - suffix.len() + width)
+    }
 }
 
 /// A marker line: where it was found and the identifier it carries.
@@ -150,6 +212,7 @@ struct Marker<'a> {
     source: &'a str,
     index: usize,
     id: &'a str,
+    content_column: usize,
 }
 
 fn read_marked_example<'a>(
@@ -160,6 +223,7 @@ fn read_marked_example<'a>(
         source,
         index: marker_index,
         id,
+        content_column,
     } = marker;
     let (fence_index, fence) = lines
         .find(|(_, line)| !line.trim().is_empty())
@@ -177,7 +241,7 @@ fn read_marked_example<'a>(
     );
     let mut body = String::new();
     for (_, line) in lines {
-        if opening.is_closed_by(line) {
+        if opening.is_closed_by(IndentedLine::from(line), content_column) {
             return Ok(DocumentedExample {
                 id: id.to_owned(),
                 source: source.to_owned(),
@@ -238,14 +302,13 @@ impl<'a> FenceOpening<'a> {
         })
     }
 
-    fn is_closed_by(self, line: &str) -> bool {
+    fn is_closed_by(self, line: IndentedLine<'_>, content_column: usize) -> bool {
         // Up to three spaces may precede the delimiter. A fourth belongs
         // to the example, even when the line consists only of backticks.
-        let unindented = line.trim_start_matches(' ');
-        if line.len() - unindented.len() > 3 {
+        if !(content_column..=content_column + 3).contains(&line.indent) {
             return false;
         }
-        let candidate = unindented.trim_end_matches([' ', '\t']);
+        let candidate = line.text.trim_end_matches([' ', '\t']);
         candidate.len() >= self.run_length && candidate.chars().all(|ch| ch == self.delimiter)
     }
 

@@ -1105,13 +1105,13 @@ changing the test process's own. From the 2024 edition, `std::env::set_var` is
 `unsafe`, because changing the environment while other threads read it is
 undefined behaviour; a child command sidesteps the problem.
 
-`bootstrap_for_tests()` ensures that `PGPASSFILE`, `HOME`, `XDG_CACHE_HOME`,
-`XDG_RUNTIME_DIR`, and `TZ` are populated with deterministic defaults. When a
-timezone database can be discovered (currently on Unix-like hosts) the helper
-also sets `TZDIR`; otherwise it leaves any caller-provided value untouched so
-platform-specific defaults remain available. If the system timezone database is
-missing, the helper returns an error advising the caller to install `tzdata` or
-set `TZDIR` explicitly, making the dependency visible during test startup
+The environment returned by `bootstrap_for_tests()` includes deterministic
+defaults for `PGPASSFILE`, `HOME`, `XDG_CACHE_HOME`, `XDG_RUNTIME_DIR`, and
+`TZ`. When the helper discovers a timezone database (currently on Unix-like
+hosts), it includes `TZDIR`. Otherwise it preserves any caller-provided value
+so platform-specific defaults remain available. If the system timezone database
+is missing, the helper returns an error advising the caller to install `tzdata`
+or set `TZDIR` explicitly, making the dependency visible during test startup
 rather than when PostgreSQL launches.
 
 `bootstrap_for_tests()` also inserts a small set of PostgreSQL server
@@ -1478,15 +1478,16 @@ macOS and Windows, when neither `PG_EMBED_ROOT` nor the configuration file's
   install tree.
 
 `bootstrap_for_tests()` returns the selected path in `environment.pgpass_file`.
-The environment from that same result includes the path as `PGPASSFILE`; direct
-callers retain the result and apply its environment themselves, while
-`TestCluster` applies it for the cluster's lifetime.
+The prepared environment includes this path as `PGPASSFILE`. `TestCluster`
+passes that environment to `pg_worker` for lifecycle operations. Direct callers
+pass the values to their own child processes as needed. Neither API changes the
+calling process's environment.
 
 The password file contains raw superuser password text for `initdb --pwfile`;
 it is not in libpq's `hostname:port:database:username:password` passfile
-format. Although a test bootstrap exports its path as `PGPASSFILE`, libpq
-cannot use that file to supply a password. Use a separate libpq-format passfile
-and select it with the `passfile` connection parameter, which overrides
+format. Although the prepared environment includes `PGPASSFILE`, libpq cannot
+use that file to supply a password. Use a separate libpq-format passfile and
+select it with the `passfile` connection parameter, which overrides
 `PGPASSFILE`. For example,
 `postgresql://user@localhost:5432/database?passfile=/path/to/libpq.pgpass`
 selects that file. See [libpq docs][libpq-connect]. For a `TestCluster`,
@@ -1609,7 +1610,7 @@ still running as `root`, follow these steps:
   setup-only `run()`/CLI bootstrap with a derived root, is `<install>/.pgpass`.
   For a derived-root test bootstrap it is `<root>/data/<name>.pgpass`. See
   [Password-file locations](#password-file-locations) for the full list. A test
-  bootstrap exports its selected path as `PGPASSFILE`, but the file contains
+  bootstrap returns its selected path as `PGPASSFILE`, but the file contains
   raw password text for `initdb --pwfile`, not a libpq-format passfile. Libpq
   callers need a separate formatted passfile or a connection URL that contains
   credentials.

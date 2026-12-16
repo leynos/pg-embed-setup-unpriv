@@ -97,6 +97,30 @@ fn indented_examples_lose_their_indentation() -> Result<()> {
     Ok(())
 }
 
+/// The opening and closing fence need not have identical indentation.
+#[rstest]
+#[case("1. ", 1)]
+#[case("10. ", 0)]
+#[case("- ", 3)]
+fn list_closers_use_the_content_column(#[case] marker: &str, #[case] extra: usize) -> Result<()> {
+    let indent = " ".repeat(marker.len());
+    let padding = " ".repeat(extra);
+    let doc = format!(
+        "{marker}Step\n\n{indent}<!-- tested-example: list \
+         -->\n\n{indent}~~~sh\n{indent}true\n{indent}{padding}~~~\n"
+    );
+    let examples = parse_document(fixture(&doc))?;
+    let example = examples
+        .first()
+        .ok_or_else(|| eyre!("missing list example"))?;
+    ensure!(
+        example.body == "true\n",
+        "unexpected body: {:?}",
+        example.body
+    );
+    Ok(())
+}
+
 /// A longer fence may quote a shorter one without closing early.
 #[test]
 fn a_four_backtick_fence_keeps_its_inner_fence() -> Result<()> {
