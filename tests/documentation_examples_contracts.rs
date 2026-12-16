@@ -9,12 +9,18 @@
 
 pub mod documentation_examples;
 
+#[path = "documentation_examples/contract_tests.rs"]
+mod contract_tests;
+#[path = "documentation_examples/recipe_contracts.rs"]
+mod recipe_contracts;
+
 use std::collections::BTreeSet;
 
 use cap_std::{ambient_authority, fs::Dir};
 use color_eyre::eyre::{Context, ContextCompat, Result, bail, ensure};
 use documentation_examples::{DocumentedExample, documented_example, load_documented_examples};
 use pgtestkit::PgEnvCfg;
+use recipe_contracts::{assert_ci_example, assert_extension_environment};
 
 /// The package name the previous release was published under.
 ///
@@ -27,10 +33,7 @@ const PREDECESSOR_ORTHO_CONFIG: &str = "0.11.0";
 
 /// Shell examples whose behaviour another test binary exercises.
 const SHELL_EXAMPLES_TESTED_ELSEWHERE: &[(&str, &str)] = &[
-    (
-        "guide-cli-read-password",
-        "quick_start_password_handoff_e2e",
-    ),
+    ("guide-cli-read-password", "quick_start_password_guard"),
     (
         "guide-cli-export-configuration",
         "quick_start_password_guard",
@@ -98,10 +101,10 @@ fn assert_known_variables(example: &DocumentedExample) -> Result<()> {
     Ok(())
 }
 
-fn has_test_attribute(body: &str) -> bool {
+fn has_test_attribute(example: &DocumentedExample) -> bool {
     ["#[rstest]", "#[tokio::test]", "#[scenario(", "#[test]"]
         .iter()
-        .any(|attribute| body.contains(attribute))
+        .any(|attribute| example.body.contains(attribute))
 }
 
 /// A Rust example is compiled only if its document is a doctest source and
@@ -114,7 +117,12 @@ fn assert_rust_example_is_compiled(example: &DocumentedExample, library: &str) -
         example.id
     );
     ensure!(
-        !example.has_attribute("ignore") && !example.has_attribute("compile_fail"),
+        !example.has_attribute("ignore")
+            && !example
+                .info
+                .split(',')
+                .any(|attr| attr.trim().starts_with("ignore-"))
+            && !example.has_attribute("compile_fail"),
         "{} must compile: '{}'",
         example.id,
         example.info
@@ -122,7 +130,7 @@ fn assert_rust_example_is_compiled(example: &DocumentedExample, library: &str) -
     // Without `test_harness`, rustc drops a `#[test]` item before checking
     // its body, so the example would pass without being compiled.
     ensure!(
-        example.has_attribute("test_harness") == has_test_attribute(&example.body),
+        example.has_attribute("test_harness") == has_test_attribute(example),
         "{} must use `test_harness` exactly when it declares a test: '{}'",
         example.id,
         example.info
@@ -164,8 +172,11 @@ fn assert_features_exist(example: &DocumentedExample, entry: &toml::Value) -> Re
         .get("features")
         .and_then(toml::Value::as_table)
         .context("Cargo.toml should declare [features]")?;
-    let requested = entry.get("features").and_then(toml::Value::as_array);
-    for value in requested.into_iter().flatten() {
+    let Some(features) = entry.get("features") else {
+        return Ok(());
+    };
+    let requested = features.as_array().context("features must be an array")?;
+    for value in requested {
         let feature = value.as_str().context("a feature is a string")?;
         ensure!(
             declared.contains_key(feature),
@@ -192,6 +203,18 @@ fn expected_version(example: &DocumentedExample, name: &str) -> Result<String> {
 fn assert_dependency_snippet(example: &DocumentedExample) -> Result<()> {
     let dependencies = snippet_dependencies(example)?;
     ensure!(!dependencies.is_empty(), "{} is empty", example.id);
+    if matches!(
+        example.id.as_str(),
+        "readme-dependencies" | "guide-first-test-dependencies"
+    ) {
+        for name in [env!("CARGO_PKG_NAME"), "rstest"] {
+            ensure!(
+                dependencies.contains_key(name),
+                "{} requires {name}",
+                example.id
+            );
+        }
+    }
     for (name, entry) in &dependencies {
         let stated = dependency_version(entry)
             .with_context(|| format!("{}: {name} should carry a version", example.id))?;
@@ -214,7 +237,7 @@ fn assert_shell_example(example: &DocumentedExample) -> Result<()> {
         "guide-binstall" => format!("cargo binstall {package}\n"),
         "guide-platform-linker-build" => "RUSTFLAGS=\"\" cargo build --release\n".to_owned(),
         "guide-extensions-environment" => return assert_extension_environment(example),
-        id => return assert_tested_elsewhere(id),
+        _ => return assert_tested_elsewhere(example),
     };
     ensure!(
         example.body == expected,
@@ -225,64 +248,17 @@ fn assert_shell_example(example: &DocumentedExample) -> Result<()> {
     Ok(())
 }
 
-fn assert_tested_elsewhere(id: &str) -> Result<()> {
+fn assert_tested_elsewhere(example: &DocumentedExample) -> Result<()> {
+    let id = example.id.as_str();
     let (_, binary) = SHELL_EXAMPLES_TESTED_ELSEWHERE
         .iter()
         .find(|(known, _)| *known == id)
         .with_context(|| format!("shell example '{id}' has no contract"))?;
     let source = repository_file(&format!("tests/{binary}.rs"))?;
     ensure!(
-        source.contains("users-guide.md") || source.contains(id),
+        source.contains(&format!("\"{id}\"")),
         "tests/{binary}.rs should exercise the example '{id}'"
     );
-    Ok(())
-}
-
-/// The extension example sets exactly the variables the hook requires.
-fn assert_extension_environment(example: &DocumentedExample) -> Result<()> {
-    let expected: BTreeSet<String> = [
-        "PG_EXTENSIONS",
-        "PG_EXTENSIONS_MANIFEST",
-        "PG_EXTENSIONS_MANIFEST_SHA256",
-        "PG_VERSION_REQ",
-    ]
-    .iter()
-    .map(|name| (*name).to_owned())
-    .collect();
-    let stated = pg_variables(&example.body);
-    ensure!(
-        stated == expected,
-        "{} should set {expected:?}, got {stated:?}",
-        example.id
-    );
-    Ok(())
-}
-
-/// The CI example runs the real setup binary with variables the crate reads,
-/// and gives both steps the same version and cache.
-fn assert_ci_example(example: &DocumentedExample) -> Result<()> {
-    assert_known_variables(example)?;
-    let binary = std::path::Path::new(env!("CARGO_BIN_EXE_pgtestkit"))
-        .file_stem()
-        .and_then(|stem| stem.to_str())
-        .context("the setup binary has a UTF-8 name")?;
-    ensure!(
-        example.body.contains(&format!("run: {binary}\n")),
-        "{} should run the setup binary `{binary}`",
-        example.id
-    );
-    for shared in ["PG_VERSION_REQ:", "PG_BINARY_CACHE_DIR:"] {
-        let values: BTreeSet<&str> = example
-            .body
-            .lines()
-            .filter_map(|line| line.trim().strip_prefix(shared))
-            .collect();
-        ensure!(
-            values.len() == 1 && example.body.matches(shared).count() == 2,
-            "{}: both steps should give {shared} the same value",
-            example.id
-        );
-    }
     Ok(())
 }
 

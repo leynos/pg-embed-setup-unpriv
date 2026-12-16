@@ -18,7 +18,7 @@ Most readers need only the library. This guide begins with a first passing test
 and works outwards: faster suites, configuration, and then the reference
 material on how clusters are laid out, secured, and observed.
 
-## Find your way
+## Guide contents
 
 Each row names a goal and the section that serves it. Newcomers can read the
 first three sections in order; everything after that stands alone.
@@ -206,10 +206,12 @@ known transient condition into a soft skip.
 `pgtestkit::TestCluster` wraps `bootstrap_for_tests()` with a Resource
 Acquisition Is Initialization (RAII) lifecycle. Constructing the guard starts
 PostgreSQL using the discovered settings and passes the prepared environment to
-`pg_worker` for lifecycle operations. The environment is available to callers
-through the cluster API. The library does not change the test process's
-environment. Dropping the guard stops the instance and cleans up the cluster,
-so subsequent tests start from a clean slate.
+`pg_worker` for lifecycle operations. The environment is available through
+`cluster.environment().to_env()`, and the library does not change the test
+process's environment. Callers must pass the prepared values to client
+processes that rely on `PGPASSFILE`, `TZ`, `TZDIR`, or the XDG directories.
+Dropping the guard stops the instance and cleans up the cluster, so subsequent
+tests start from a clean slate.
 
 <!-- tested-example: guide-raii-cluster -->
 
@@ -224,10 +226,6 @@ fn exercise_cluster() -> BootstrapResult<()> {
     Ok(())
 }
 ```
-
-The guard keeps `PGPASSFILE`, `TZ`, `TZDIR`, and the XDG directories populated
-for the duration of its lifetime, making synchronous tests usable without extra
-setup.
 
 By default the guard removes the PostgreSQL data directory when it drops. Use
 `CleanupMode` to control whether the installation directory is removed or to
@@ -1693,8 +1691,11 @@ install it, or opt out explicitly:
 ```rust
 use pgtestkit::{PgEnvCfg, RuntimePreflight, TestBootstrapConfig};
 
-let config = TestBootstrapConfig::new(PgEnvCfg::default())
-    .with_runtime_preflight(RuntimePreflight::Skip);
+fn main() {
+    let config = TestBootstrapConfig::new(PgEnvCfg::default())
+        .with_runtime_preflight(RuntimePreflight::Skip);
+    let _ = config;
+}
 ```
 
 The opt-out is a builder option and not an environment variable.
@@ -1935,7 +1936,9 @@ impl MetricsRecorder for Forwarding {
     }
 }
 
-let _guard = install_metrics_recorder(Arc::new(Forwarding));
+fn main() {
+    let _guard = install_metrics_recorder(Arc::new(Forwarding));
+}
 ```
 
 The outcome is an enum rather than a string, so the label set is bounded by

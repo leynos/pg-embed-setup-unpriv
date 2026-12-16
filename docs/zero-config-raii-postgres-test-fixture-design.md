@@ -211,11 +211,11 @@ one-call setup for tests (see docs/next-steps.md). This function will:
   `ExecutionPrivileges`, and a `TestBootstrapEnvironment` describing the
   process variables needed by downstream clients.
 - `TestBootstrapEnvironment::to_env()` exposes the prepared environment map, so
-  callers can export `HOME`, `XDG_CACHE_HOME`, `XDG_RUNTIME_DIR`, `PGPASSFILE`,
-  and `TZ` without reimplementing path logic. When a time zone database is
-  discovered, the helper also emits `TZDIR`, honouring user-provided overrides
-  and falling back to common Linux locations whilst surfacing a clear error when
-  `tzdata` is missing.
+  callers can pass `HOME`, `XDG_CACHE_HOME`, `XDG_RUNTIME_DIR`, `PGPASSFILE`,
+  and `TZ` to child processes without reimplementing path logic. When a time
+  zone database is discovered, the helper also emits `TZDIR`, honouring
+  user-provided overrides and falling back to common Linux locations whilst
+  surfacing a clear error when `tzdata` is missing.
 - Behavioural tests implemented with `rstest-bdd` verify the happy path and the
   time zone error case. The scenarios assert that the returned settings target
   the sandboxed directories supplied via the environment and that the exported
@@ -224,18 +224,24 @@ one-call setup for tests (see docs/next-steps.md). This function will:
 Example usage:
 
 ```rust
-use pgtestkit::{bootstrap_for_tests, TestBootstrapSettings};
-use pgtestkit::error::BootstrapResult;
+use std::process::Command;
 
-fn bootstrap() -> BootstrapResult<TestBootstrapSettings> {
+use pgtestkit::{BootstrapResult, bootstrap_for_tests};
+
+fn command_for_client(program: &str) -> BootstrapResult<Command> {
     let prepared = bootstrap_for_tests()?;
+    let mut command = Command::new(program);
     for (key, value) in prepared.environment.to_env() {
         match value {
-            Some(value) => std::env::set_var(&key, value),
-            None => std::env::remove_var(&key),
+            Some(value) => {
+                command.env(key, value);
+            }
+            None => {
+                command.env_remove(key);
+            }
         }
     }
-    Ok(prepared)
+    Ok(command)
 }
 ```
 

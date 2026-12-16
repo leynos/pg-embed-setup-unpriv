@@ -40,15 +40,14 @@ mod tests;
 pub mod worker;
 pub(crate) mod worker_process;
 
-/// Compiles the Rust examples in the user-facing documents as doctests.
-///
-/// `make test-doc` builds every `rust` fence in these documents, so a
-/// published example that stops compiling fails the gate. The examples use
-/// the async and Diesel APIs, hence the feature gate; the
-/// `documentation_examples` integration test holds the list of documents to
-/// the loader's and covers the fences in other languages.
 #[cfg(all(doctest, feature = "async-api", feature = "diesel-support"))]
 mod documentation_doctests {
+    //! Compile the published examples against the public API during doctests.
+    //!
+    //! `make test-doc` enables both the async and Diesel APIs used in the
+    //! guides. The documentation contract tests check this list against the
+    //! loader and validate the fences written in other languages.
+
     #[doc = include_str!("../README.md")]
     struct Readme;
 

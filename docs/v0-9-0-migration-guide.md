@@ -21,17 +21,19 @@ every name that changes, and the ones that do not.
 
 Find the rows that describe the project, and skip the rest.
 
-| Applies when                                   | What to do                                            | Task                                                                      |
-| ---------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------- |
-| Moving to the new name                         | Depend on `pgtestkit` `0.9.0` and rename crate paths. | [8](#8-move-the-dependency-to-pgtestkit)                                  |
-| Staying on the old name                        | Upgrade to its final `0.9.0` release.                 | [Moving from `pg-embed-setup-unpriv`](#moving-from-pg-embed-setup-unpriv) |
-| A lifecycle starts, stops, or cleans a cluster | Install or configure `pg_worker`.                     | [5](#5-provide-pg_worker-for-every-lifecycle)                             |
-| Tests change process environment               | Use an injected environment source.                   | [6](#6-inject-environment-changes)                                        |
-| `PG_CONFIG_PATH` is set                        | Point it at a readable file, or unset it.             | [1](#1-make-an-explicit-pg_config_path-readable)                          |
-| A `PG_` name is both a scalar and an object    | Remove or rename one of the two variables.            | [2](#2-remove-scalarobject-environment-overlaps)                          |
-| A configuration file uses `extends`            | Keep each chain at 64 files or fewer.                 | [3](#3-keep-extends-chains-within-64-files)                               |
-| The project uses `ortho_config` itself         | Move its requirement to 0.12.                         | [4](#4-move-a-pinned-ortho_config-to-012)                                 |
-| A metrics recorder matches variants by name    | Add arms for the five new variants, if wanted.        | [New extension metrics](#new-extension-metrics)                           |
+| Obligation         | Applies when                                             | What to do                                               | Task                                                                      |
+| ------------------ | -------------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Required           | Moving to the new name                                   | Depend on `pgtestkit` `0.9.0` and rename crate paths.    | [8](#8-move-the-dependency-to-pgtestkit)                                  |
+| Required           | Staying on the old name                                  | Upgrade to its final `0.9.0` release.                    | [Moving from `pg-embed-setup-unpriv`](#moving-from-pg-embed-setup-unpriv) |
+| Required           | A lifecycle starts, stops, or cleans a cluster           | Install or configure `pg_worker`.                        | [5](#5-provide-pg_worker-for-every-lifecycle)                             |
+| Required if called | Tests change process environment                         | Use an injected environment source.                      | [6](#6-inject-environment-changes)                                        |
+| Required           | `PG_CONFIG_PATH` is non-empty                            | Point it at a readable file, or unset it.                | [1](#1-make-an-explicit-pg_config_path-readable)                          |
+| Required if called | A `PG_` path is both a scalar and an object              | Remove or rename one of the two variables.               | [2](#2-remove-scalarobject-environment-overlaps)                          |
+| Review if enabled  | A configuration file uses `extends`                      | Keep each chain at 64 files or fewer.                    | [3](#3-keep-extends-chains-within-64-files)                               |
+| Required if called | `PgEnvCfg` uses an external `EnvSource` or trait methods | Use `ortho_config` 0.12.                                 | [4](#4-move-a-pinned-ortho_config-to-012)                                 |
+| Recommended        | The project pins `ortho_config` for separate use         | Move its requirement to 0.12 so one copy resolves.       | [4](#4-move-a-pinned-ortho_config-to-012)                                 |
+| Optional           | A metrics recorder maps variants by name                 | Add arms for the five new variants if they are useful.   | [New extension metrics](#new-extension-metrics)                           |
+| Optional           | Fixture imports use `test_support`                       | Prefer the documented `fixtures` module for new imports. | [7](#7-use-the-documented-fixture-module)                                 |
 
 _Table 1: What to do when moving from v0.8.0 to v0.9.0, by circumstance._
 
@@ -149,14 +151,14 @@ use std::sync::Arc;
 use pgtestkit::ortho_config::MapEnv;
 use pgtestkit::{BootstrapResult, TestCluster};
 
-# fn example() -> BootstrapResult<()> {
-let env = MapEnv::new()
-    .with_var("PG_PORT", "5544")
-    .with_var("PG_EMBEDDED_WORKER", "/usr/local/bin/pg_worker");
-let cluster = TestCluster::new_with_env(Arc::new(env))?;
-drop(cluster);
-# Ok(())
-# }
+fn example() -> BootstrapResult<()> {
+    let env = MapEnv::new()
+        .with_var("PG_PORT", "5544")
+        .with_var("PG_EMBEDDED_WORKER", "/usr/local/bin/pg_worker");
+    let cluster = TestCluster::new_with_env(Arc::new(env))?;
+    drop(cluster);
+    Ok(())
+}
 ```
 
 `TestBootstrapSettings` also gains `orphan_watcher_enabled`, and its
@@ -173,7 +175,10 @@ additive. New imports can use `fixtures::test_cluster`,
 the documented shared-cluster helpers.
 
 The earlier import used the hidden `test_support` module. This path remains
-available for compatibility, but new code should use `fixtures`.
+available for compatibility, but new code should use `fixtures`. The examples
+below assume task 8 is complete. If the old package name is retained, replace
+`pgtestkit` with `pg_embedded_setup_unpriv` in each import; the old-name
+package has the same v0.9.0 fixture paths.
 
 <!-- tested-example: migration-fixtures-before -->
 

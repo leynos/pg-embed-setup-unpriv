@@ -20,6 +20,8 @@ fn fixture(contents: &str) -> Document<'_> {
 }
 
 #[rstest]
+#[case::unclosed_marker("<!-- tested-example: broken", "malformed tested-example marker")]
+#[case::missing_colon("<!-- tested-example broken -->", "malformed tested-example marker")]
 #[case::empty_identifier(
     "<!-- tested-example: -->\n```toml\nkey = 1\n```\n",
     "tested-example identifier must not be empty"
@@ -131,13 +133,28 @@ fn published_documents_load_with_examples_in_each() -> Result<()> {
     Ok(())
 }
 
+#[rstest]
+#[case("    ")]
+#[case("\t")]
+fn indented_delimiter_is_body_text(#[case] indent: &str) -> Result<()> {
+    let doc = format!("<!-- tested-example: body -->\n~~~sh\n{indent}~~~\n   ~~~\n");
+    let examples = parse_document(fixture(&doc))?;
+    let example = examples.first().ok_or_else(|| eyre!("missing example"))?;
+    ensure!(
+        example.body == format!("{indent}~~~\n"),
+        "lost indentation: {:?}",
+        example.body
+    );
+    Ok(())
+}
+
 proptest! {
     /// Only a long enough closing fence consumes the delimiter line.
     #[test]
     fn shorter_runs_survive_dedenting(
         delimiter in prop::sample::select(vec!["`", "~"]),
         (width, inner) in (3usize..=32).prop_flat_map(|n| (Just(n), 1..n)),
-        indent in "[ \\t]{0,12}",
+        indent in " {0,3}",
         body in "[a-zA-Z0-9 ._]{0,80}",
     ) {
         let fence = delimiter.repeat(width);
@@ -170,7 +187,7 @@ proptest! {
     fn bare_fences_are_rejected(
         delimiter in prop::sample::select(vec!["`", "~"]),
         width in 3usize..=32,
-        indent in "[ \\t]{0,12}",
+        indent in " {0,3}",
     ) {
         let fence = delimiter.repeat(width);
         let doc = format!("{indent}{fence}sh\ntrue\n{indent}{fence}\n");

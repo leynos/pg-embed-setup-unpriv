@@ -638,8 +638,8 @@ stable identifier, and the tests read the published text, not a copied fixture.
 
 `tests/documentation_examples/mod.rs` is the shared loader. It fails on an
 unmarked fence, an unterminated fence, a fence with no language, an empty
-identifier, or a duplicate identifier. A marker and its fence may be indented
-inside a numbered step; the indentation is removed from the loaded body.
+identifier, a malformed marker, or a duplicate identifier. Inside a numbered
+step the loader removes the fence indentation from the example body.
 
 Table: How each kind of example is tested.
 
@@ -653,8 +653,13 @@ Table: How each kind of example is tested.
 | `mermaid`    | Must carry `accTitle` and `accDescr`; rendered by `make nixie`.                                 | `make nixie`, CI |
 
 `tests/documentation_examples_contracts.rs` holds the table above to account:
-an example in a language with no contract fails the suite. When adding an
-example:
+an example in a language with no contract fails the suite. Both first-test
+snippets must declare the package and `rstest`. The password guard test loads
+both shell fences by identifier. The recipe checks validate literal exports and
+parse the two CI steps with the `serde_saphyr` re-export from `ortho_config`.
+Each step must supply the same cache and version settings.
+
+When adding an example, follow these rules.
 
 - Give it a marker with a new identifier, prefixed `readme-`, `guide-` or
   `migration-`.

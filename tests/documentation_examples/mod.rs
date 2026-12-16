@@ -119,7 +119,9 @@ pub fn parse_document(document: Document<'_>) -> Result<Vec<DocumentedExample>> 
     let mut ids = HashSet::new();
 
     while let Some((index, line)) = lines.next() {
-        let Some(id) = parse_marker(line) else {
+        let Some(id) = parse_marker(line)
+            .with_context(|| format!("{source}:{} malformed tested-example marker", index + 1))?
+        else {
             ensure!(
                 FenceOpening::parse(line).is_none(),
                 "{source}:{} fence is missing a tested-example marker",
@@ -190,11 +192,18 @@ fn read_marked_example<'a>(
 }
 
 /// Read the identifier from a marker line, which may be indented.
-fn parse_marker(line: &str) -> Option<&str> {
-    line.trim()
+fn parse_marker(raw: &str) -> Result<Option<&str>> {
+    let line = raw.trim();
+    if !line.starts_with("<!-- tested-example") {
+        return Ok(None);
+    }
+    let id = line
         .strip_prefix(MARKER_PREFIX)
         .and_then(|value| value.strip_suffix(MARKER_SUFFIX))
-        .map(str::trim)
+        .context("expected a colon and closing comment delimiter")?
+        .trim();
+    ensure!(!id.contains("-->"), "unexpected text after marker");
+    Ok(Some(id))
 }
 
 /// The opening line of a fenced code block.
@@ -230,7 +239,13 @@ impl<'a> FenceOpening<'a> {
     }
 
     fn is_closed_by(self, line: &str) -> bool {
-        let candidate = line.trim();
+        // Up to three spaces may precede the delimiter. A fourth belongs
+        // to the example, even when the line consists only of backticks.
+        let unindented = line.trim_start_matches(' ');
+        if line.len() - unindented.len() > 3 {
+            return false;
+        }
+        let candidate = unindented.trim_end_matches([' ', '\t']);
         candidate.len() >= self.run_length && candidate.chars().all(|ch| ch == self.delimiter)
     }
 
