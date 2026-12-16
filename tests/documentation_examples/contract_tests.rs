@@ -112,3 +112,19 @@ fn each_ci_step_needs_one_setting(#[case] key: &str) -> Result<()> {
     );
     Ok(())
 }
+
+#[rstest]
+#[case::unix("\n")]
+#[case::windows("\r\n")]
+fn feature_contract_ignores_line_endings_but_checks_steps(#[case] ending: &str) -> Result<()> {
+    let mut example = documented_example("guide-bdd-feature")?;
+    let lines = example.body.lines().collect::<Vec<_>>();
+    example.body = format!("{}{ending}", lines.join(ending));
+    super::assert_contract(&example, "")?;
+    example.body.push_str("    Then an unexpected step runs\n");
+    ensure!(
+        super::assert_contract(&example, "").is_err(),
+        "accepted a changed scenario"
+    );
+    Ok(())
+}

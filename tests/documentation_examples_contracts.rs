@@ -297,7 +297,7 @@ fn assert_contract(example: &DocumentedExample, library: &str) -> Result<()> {
         "gherkin" if example.id == "guide-bdd-feature" => {
             let feature = repository_file("tests/features/guide_cluster.feature")?;
             ensure!(
-                example.body == feature,
+                example.body.lines().eq(feature.lines()),
                 "the feature used by the scenario has drifted"
             );
             Ok(())

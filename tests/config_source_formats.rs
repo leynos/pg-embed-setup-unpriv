@@ -17,7 +17,7 @@
 use std::sync::Arc;
 
 use color_eyre::eyre::{Result, ensure, eyre};
-use pg_embedded_setup_unpriv::PgEnvCfg;
+use pgtestkit::PgEnvCfg;
 use rstest::rstest;
 use tempfile::TempDir;
 
