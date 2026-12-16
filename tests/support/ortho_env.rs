@@ -36,12 +36,22 @@ pub fn isolated_environment(empty: &Path) -> MapEnv {
 
 /// Write a configuration file named `name` with `contents` into `dir`.
 ///
+/// `name` may carry directories, such as `pg/config.json5`: automatic
+/// discovery looks for format variants beneath the application directory, so
+/// the parents are created before the file is written.
+///
 /// # Errors
 ///
-/// Returns an error when the directory cannot be opened or the file cannot be
-/// written.
+/// Returns an error when the directory cannot be opened, a parent directory
+/// cannot be created, or the file cannot be written.
 pub fn write_config(dir: &TempDir, name: &str, contents: &str) -> Result<()> {
     let root = Dir::open_ambient_dir(dir.path(), ambient_authority())?;
+    if let Some(parent) = Path::new(name)
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
+        root.create_dir_all(parent)?;
+    }
     root.write(name, contents)?;
     Ok(())
 }
