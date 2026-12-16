@@ -295,6 +295,7 @@ makefile-lossless = "0.4.8"
 color-eyre = "0.6"
 diesel = { version = "2", default-features = false, features = ["postgres"] }
 proptest = "1.12.0"
+pulldown-cmark = { version = "0.13.6", default-features = false }
 rstest-bdd = "0.6.0"
 rstest-bdd-macros = "0.6.0"
 once_cell = "1"

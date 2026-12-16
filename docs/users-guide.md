@@ -171,16 +171,44 @@ construct the cluster with `TestCluster::new()`, so they must not be used in
 async tests; use `TestCluster::start_async()` there (see [Async API for
 `#[tokio::test]` contexts](#async-api-for-tokiotest-contexts)).
 
-The fixture also works with `rstest-bdd`, a Behaviour-Driven Development (BDD)
-crate, so behaviour tests can stay declarative:
+### Use the fixture with rstest-bdd
+
+For Behaviour-Driven Development (BDD), add both packages below to the first
+test's `[dev-dependencies]` section. The `rstest-bdd-macros` package provides
+the `rstest_bdd_macros` import.
+
+<!-- tested-example: guide-bdd-dependencies -->
+
+```toml
+rstest-bdd = "0.6.0"
+rstest-bdd-macros = "0.6.0"
+```
+
+Create `tests/features/guide_cluster.feature` with this scenario.
+
+<!-- tested-example: guide-bdd-feature -->
+
+```gherkin
+Feature: PostgreSQL fixture
+  Scenario: Starting a cluster
+    Then the cluster has a port
+```
+
+Create `tests/cluster_scenario.rs` with a step matching the feature text. Run
+`cargo test --test cluster_scenario` with the matching worker on `PATH`.
 
 <!-- tested-example: guide-rstest-bdd-scenario -->
 
 ```rust,test_harness,no_run
 use pgtestkit::{fixtures::test_cluster, TestCluster};
-use rstest_bdd_macros::scenario;
+use rstest_bdd_macros::{scenario, then};
 
-#[scenario(path = "tests/features/test_cluster_fixture.feature", index = 0)]
+#[then("the cluster has a port")]
+fn check_port(test_cluster: &TestCluster) {
+    assert!(test_cluster.connection().metadata().port() > 0);
+}
+
+#[scenario(path = "tests/features/guide_cluster.feature", index = 0)]
 fn coverage(test_cluster: TestCluster) {
     let _ = test_cluster.environment();
 }
@@ -208,10 +236,12 @@ Acquisition Is Initialization (RAII) lifecycle. Constructing the guard starts
 PostgreSQL using the discovered settings and passes the prepared environment to
 `pg_worker` for lifecycle operations. The environment is available through
 `cluster.environment().to_env()`, and the library does not change the test
-process's environment. Callers must pass the prepared values to client
-processes that rely on `PGPASSFILE`, `TZ`, `TZDIR`, or the XDG directories.
-Dropping the guard stops the instance and cleans up the cluster, so subsequent
-tests start from a clean slate.
+process's environment. Pass the prepared `TZ`, `TZDIR` and XDG values to
+clients that need them. For libpq, omit the prepared `PGPASSFILE`. It holds raw
+password text for `initdb`. Supply a separate
+[libpq passfile](#password-file-locations) if needed. Dropping the guard stops
+the instance and cleans up the cluster, so subsequent tests start from a clean
+slate.
 
 <!-- tested-example: guide-raii-cluster -->
 
@@ -1086,11 +1116,15 @@ use std::process::Command;
 
 use pgtestkit::{BootstrapResult, bootstrap_for_tests};
 
-/// Build a command that sees the environment the bootstrap prepared.
+/// Preserve the client’s own libpq settings when applying worker defaults.
 fn command_for_cluster(program: &str) -> BootstrapResult<Command> {
     let prepared = bootstrap_for_tests()?;
     let mut command = Command::new(program);
     for (key, value) in prepared.environment.to_env() {
+        // The worker's raw initdb password file is unsuitable for libpq.
+        if key == "PGPASSFILE" {
+            continue;
+        }
         match value {
             Some(value) => command.env(&key, value),
             None => command.env_remove(&key),

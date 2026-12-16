@@ -141,7 +141,8 @@ and `*_with_config_and_env` constructors. The async API provides matching
 available.
 
 A test that previously changed process variables can provide a `MapEnv` to an
-injected constructor instead:
+injected constructor instead. For `pg-embed-setup-unpriv` 0.9.0, replace
+`pgtestkit` with `pg_embedded_setup_unpriv` in both imports below.
 
 <!-- tested-example: migration-environment-injection -->
 

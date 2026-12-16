@@ -641,7 +641,10 @@ unmarked fence, an unterminated fence, a fence with no language, an empty
 identifier, a malformed marker, or a duplicate identifier. Inside a numbered
 step the loader removes the fence indentation from the example body. A closing
 fence can be indented by up to three spaces relative to the list item’s content
-column, or to the left margin outside a list.
+column, or to the left margin outside a list. The test-only dependency
+`pulldown-cmark` handles CommonMark containers, including unindented paragraph
+continuations. The loader requires an explicit closing delimiter even where
+CommonMark would implicitly close a block.
 
 Table: How each kind of example is tested.
 
@@ -652,6 +655,7 @@ Table: How each kind of example is tested.
 | `sh`, `bash` | Compared with the expected command, or exercised by a named test; `PG_*` names must be read.    | `make test`      |
 | `yaml`       | Runs the real setup binary name, with variables the crate reads and matching cache settings.    | `make test`      |
 | `text`       | Reproduced by running the setup binary (`tests/documentation_migration_errors.rs`).             | `make test`      |
+| `gherkin`    | Must match the feature file used by the guide’s scenario macro.                                 | `make test`      |
 | `mermaid`    | Must carry `accTitle` and `accDescr`; rendered by `make nixie`.                                 | `make nixie`, CI |
 
 `tests/documentation_examples_contracts.rs` holds the table above to account:

@@ -195,6 +195,7 @@ fn expected_version(example: &DocumentedExample, name: &str) -> Result<String> {
         _ if name == PREDECESSOR_PACKAGE && is_before => Ok(PREDECESSOR_VERSION.to_owned()),
         _ if name == env!("CARGO_PKG_NAME") => Ok(env!("CARGO_PKG_VERSION").to_owned()),
         "ortho_config" if is_before => Ok(PREDECESSOR_ORTHO_CONFIG.to_owned()),
+        "rstest-bdd" | "rstest-bdd-macros" => requirement(&manifest, "dev-dependencies", name),
         "ortho_config" | "rstest" => requirement(&manifest, "dependencies", name),
         _ => bail!("{} names the unexpected dependency {name}", example.id),
     }
@@ -203,17 +204,19 @@ fn expected_version(example: &DocumentedExample, name: &str) -> Result<String> {
 fn assert_dependency_snippet(example: &DocumentedExample) -> Result<()> {
     let dependencies = snippet_dependencies(example)?;
     ensure!(!dependencies.is_empty(), "{} is empty", example.id);
-    if matches!(
-        example.id.as_str(),
-        "readme-dependencies" | "guide-first-test-dependencies"
-    ) {
-        for name in [env!("CARGO_PKG_NAME"), "rstest"] {
-            ensure!(
-                dependencies.contains_key(name),
-                "{} requires {name}",
-                example.id
-            );
+    let required: &[&str] = match example.id.as_str() {
+        "readme-dependencies" | "guide-first-test-dependencies" => {
+            &[env!("CARGO_PKG_NAME"), "rstest"]
         }
+        "guide-bdd-dependencies" => &["rstest-bdd", "rstest-bdd-macros"],
+        _ => &[],
+    };
+    for &name in required {
+        ensure!(
+            dependencies.contains_key(name),
+            "{} requires {name}",
+            example.id
+        );
     }
     for (name, entry) in &dependencies {
         let stated = dependency_version(entry)
@@ -291,6 +294,14 @@ fn assert_contract(example: &DocumentedExample, library: &str) -> Result<()> {
         "rust" => assert_rust_example_is_compiled(example, library),
         "toml" => assert_dependency_snippet(example),
         "sh" | "bash" => assert_shell_example(example),
+        "gherkin" if example.id == "guide-bdd-feature" => {
+            let feature = repository_file("tests/features/guide_cluster.feature")?;
+            ensure!(
+                example.body == feature,
+                "the feature used by the scenario has drifted"
+            );
+            Ok(())
+        }
         "yaml" => assert_ci_example(example),
         "mermaid" => assert_diagram(example),
         "text" => assert_error_text(example),

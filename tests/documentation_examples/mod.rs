@@ -10,10 +10,11 @@
 //! marker and its fence may be indented, because this guide keeps some
 //! examples inside numbered steps. The indentation is removed from the body.
 
-use std::collections::HashSet;
+use std::{collections::HashSet, ops::Range};
 
 use cap_std::{ambient_authority, fs::Dir};
 use color_eyre::eyre::{Context, ContextCompat, Result, bail, ensure};
+use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag, TagEnd};
 
 /// The documents whose every fence must carry a marker.
 pub const DOCUMENTS: &[&str] = &[
@@ -113,208 +114,165 @@ pub struct Document<'a> {
 /// Returns an error when a marker is malformed or has no fence, a fence is
 /// unmarked, unterminated or declares no language, or an identifier repeats.
 pub fn parse_document(document: Document<'_>) -> Result<Vec<DocumentedExample>> {
-    let source = document.source;
-    let mut lines = document.contents.lines().enumerate();
     let mut examples = Vec::new();
     let mut ids = HashSet::new();
-
-    let mut list = ListColumns::default();
-    while let Some((index, line)) = lines.next() {
-        let content_column = list.observe(IndentedLine::from(line));
-        let Some(id) = parse_marker(line)
-            .with_context(|| format!("{source}:{} malformed tested-example marker", index + 1))?
-        else {
-            ensure!(
-                FenceOpening::parse(line).is_none(),
-                "{source}:{} fence is missing a tested-example marker",
-                index + 1
-            );
-            continue;
-        };
-        ensure!(
-            !id.is_empty(),
-            "{source}:{} tested-example identifier must not be empty",
-            index + 1
-        );
-        ensure!(
-            ids.insert(id.to_owned()),
-            "duplicate tested-example identifier '{id}'"
-        );
-        let marker = Marker {
-            source,
-            index,
-            id,
-            content_column,
-        };
-        examples.push(read_marked_example(marker, &mut lines)?);
+    let mut marker = None;
+    let mut events = Parser::new(document.contents).into_offset_iter();
+    while let Some((event, span)) = events.next() {
+        match event {
+            Event::Html(html) if html.trim_start().starts_with("<!-- tested-example") => {
+                document.reject_orphan(marker)?;
+                let next = document.marker(span)?;
+                ensure!(
+                    ids.insert(next.id),
+                    "duplicate tested-example identifier '{}'",
+                    next.id
+                );
+                marker = Some(next);
+            }
+            Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info))) => {
+                let opening = document.opening(marker.take(), span, &info)?;
+                let body = opening.read_body(&mut events)?;
+                examples.push(DocumentedExample {
+                    id: opening.id.to_owned(),
+                    source: document.source.to_owned(),
+                    info: info.into_string(),
+                    body,
+                });
+            }
+            _ => {}
+        }
     }
+    document.reject_orphan(marker)?;
     Ok(examples)
 }
 
-/// Content columns of the list items surrounding a marked example.
-/// Blank lines separate blocks without ending the list. Only prose is
-/// observed so list-like text inside a code block never changes the stack.
-#[derive(Default)]
-struct ListColumns(Vec<usize>);
-
-impl ListColumns {
-    fn observe(&mut self, line: IndentedLine<'_>) -> usize {
-        if !line.text.is_empty() {
-            self.0.retain(|column| *column <= line.indent);
-            if let Some(width) = line.list_marker_width() {
-                self.0.push(line.indent + width);
-            }
-        }
-        self.0.last().copied().unwrap_or_default()
-    }
-}
-
-/// Retain the space indentation separately from the Markdown content.
-#[derive(Clone, Copy)]
-struct IndentedLine<'a> {
-    indent: usize,
-    text: &'a str,
-}
-
-impl<'a> From<&'a str> for IndentedLine<'a> {
-    fn from(raw: &'a str) -> Self {
-        let text = raw.trim_start_matches(' ');
-        Self {
-            indent: raw.len() - text.len(),
-            text,
-        }
-    }
-}
-
-impl IndentedLine<'_> {
-    /// Width of a space-padded bullet or ordered marker in the guides.
-    fn list_marker_width(self) -> Option<usize> {
-        let text = self.text;
-        let digits = text.trim_start_matches(|c: char| c.is_ascii_digit());
-        let suffix = match text.len() - digits.len() {
-            0 => text.strip_prefix(['-', '*', '+'])?,
-            1..=9 => digits.strip_prefix(['.', ')'])?,
-            _ => return None,
-        };
-        let padding = suffix.len() - suffix.trim_start_matches(' ').len();
-        let width = match padding {
-            0 => return None,
-            1..=4 => padding,
-            _ => 1,
-        };
-        Some(text.len() - suffix.len() + width)
-    }
-}
-
-/// A marker line: where it was found and the identifier it carries.
 #[derive(Clone, Copy)]
 struct Marker<'a> {
-    source: &'a str,
-    index: usize,
     id: &'a str,
-    content_column: usize,
+    end: usize,
 }
 
-fn read_marked_example<'a>(
-    marker: Marker<'_>,
-    lines: &mut impl Iterator<Item = (usize, &'a str)>,
-) -> Result<DocumentedExample> {
-    let Marker {
-        source,
-        index: marker_index,
-        id,
-        content_column,
-    } = marker;
-    let (fence_index, fence) = lines
-        .find(|(_, line)| !line.trim().is_empty())
-        .with_context(|| format!("{source}:{} marker has no fence", marker_index + 1))?;
-    let opening = FenceOpening::parse(fence).with_context(|| {
-        format!(
-            "{source}:{} expected an opening fence after marker",
-            fence_index + 1
+impl<'a> Document<'a> {
+    fn marker(self, span: Range<usize>) -> Result<Marker<'a>> {
+        let end = span.end;
+        let id = self
+            .contents
+            .get(span)
+            .map(str::trim)
+            .and_then(|line| line.strip_prefix(MARKER_PREFIX))
+            .and_then(|value| value.strip_suffix(MARKER_SUFFIX))
+            .filter(|value| !value.contains(MARKER_SUFFIX))
+            .with_context(|| {
+                format!(
+                    "{}: malformed tested-example marker at byte {end}",
+                    self.source
+                )
+            })?
+            .trim();
+        ensure!(
+            !id.is_empty(),
+            "{}: tested-example identifier must not be empty",
+            self.source
+        );
+        Ok(Marker { id, end })
+    }
+
+    fn reject_orphan(self, pending: Option<Marker<'_>>) -> Result<()> {
+        let Some(marker) = pending else {
+            return Ok(());
+        };
+        let tail = self
+            .contents
+            .get(marker.end..)
+            .context("invalid marker span")?;
+        ensure!(
+            !tail.trim().is_empty(),
+            "{}: marker has no fence",
+            self.source
+        );
+        bail!(
+            "{}: expected an opening fence after marker '{}'",
+            self.source,
+            marker.id
         )
-    })?;
-    ensure!(
-        !opening.info.is_empty(),
-        "{source}:{} fence should declare a language",
-        fence_index + 1
-    );
-    let mut body = String::new();
-    for (_, line) in lines {
-        if opening.is_closed_by(IndentedLine::from(line), content_column) {
-            return Ok(DocumentedExample {
-                id: id.to_owned(),
-                source: source.to_owned(),
-                info: opening.info.to_owned(),
-                body,
-            });
-        }
-        body.push_str(opening.strip_indent(line));
-        body.push('\n');
     }
-    bail!("{source}:{} fence is not terminated", fence_index + 1)
-}
 
-/// Read the identifier from a marker line, which may be indented.
-fn parse_marker(raw: &str) -> Result<Option<&str>> {
-    let line = raw.trim();
-    if !line.starts_with("<!-- tested-example") {
-        return Ok(None);
-    }
-    let id = line
-        .strip_prefix(MARKER_PREFIX)
-        .and_then(|value| value.strip_suffix(MARKER_SUFFIX))
-        .context("expected a colon and closing comment delimiter")?
-        .trim();
-    ensure!(!id.contains("-->"), "unexpected text after marker");
-    Ok(Some(id))
-}
-
-/// The opening line of a fenced code block.
-///
-/// A fence is a run of at least three backticks or tildes after optional
-/// indentation. It closes only on a line of the same character at least as
-/// long, so a longer fence can quote a shorter one.
-#[derive(Clone, Copy)]
-struct FenceOpening<'a> {
-    indent: &'a str,
-    delimiter: char,
-    run_length: usize,
-    info: &'a str,
-}
-
-impl<'a> FenceOpening<'a> {
-    fn parse(line: &'a str) -> Option<Self> {
-        let unindented = line.trim_start();
-        let indent = line.strip_suffix(unindented)?;
-        let delimiter = unindented
-            .chars()
-            .next()
-            .filter(|ch| matches!(ch, '`' | '~'))?;
-        let info = unindented.trim_start_matches(delimiter);
-        // Both delimiters are one byte, so the byte difference is the run.
-        let run_length = unindented.len() - info.len();
-        (run_length >= 3).then_some(Self {
-            indent,
-            delimiter,
-            run_length,
-            info: info.trim(),
+    fn opening(
+        self,
+        pending: Option<Marker<'a>>,
+        span: Range<usize>,
+        info: &str,
+    ) -> Result<Opening<'a>> {
+        let source = self.source;
+        let marker = pending.with_context(|| {
+            format!(
+                "{source}:{} fence is missing a tested-example marker",
+                span.start
+            )
+        })?;
+        let gap = self
+            .contents
+            .get(marker.end..span.start)
+            .context("invalid marker position")?;
+        ensure!(
+            gap.trim().is_empty(),
+            "{source}: expected an opening fence after marker '{}'",
+            marker.id
+        );
+        ensure!(
+            !info.is_empty(),
+            "{source}: fence should declare a language"
+        );
+        let raw = self
+            .contents
+            .get(span.clone())
+            .context("invalid fenced block span")?;
+        Ok(Opening {
+            id: marker.id,
+            source,
+            span,
+            raw,
         })
     }
+}
 
-    fn is_closed_by(self, line: IndentedLine<'_>, content_column: usize) -> bool {
-        // Up to three spaces may precede the delimiter. A fourth belongs
-        // to the example, even when the line consists only of backticks.
-        if !(content_column..=content_column + 3).contains(&line.indent) {
-            return false;
+/// CommonMark implicitly closes a block at end of input or list item. The
+/// guides require an explicit closing delimiter outside the last text event.
+struct Opening<'a> {
+    id: &'a str,
+    source: &'a str,
+    span: Range<usize>,
+    raw: &'a str,
+}
+
+impl Opening<'_> {
+    fn read_body<'a>(
+        &self,
+        events: &mut impl Iterator<Item = (Event<'a>, Range<usize>)>,
+    ) -> Result<String> {
+        let mut body = String::new();
+        let mut last_text_end = self.span.start;
+        for (event, range) in events {
+            match event {
+                Event::Text(text) => {
+                    body.push_str(&text);
+                    last_text_end = range.end;
+                }
+                Event::End(TagEnd::CodeBlock) => break,
+                _ => bail!("unexpected event in code example '{}'", self.id),
+            }
         }
-        let candidate = line.text.trim_end_matches([' ', '\t']);
-        candidate.len() >= self.run_length && candidate.chars().all(|ch| ch == self.delimiter)
-    }
-
-    /// Remove the fence's indentation from a body line.
-    fn strip_indent(self, line: &str) -> &str {
-        line.strip_prefix(self.indent)
-            .unwrap_or_else(|| line.trim_start())
+        let has_closer = self
+            .raw
+            .rsplit_once('\n')
+            .is_some_and(|(_, last)| last.trim_end().ends_with(['~', '`']));
+        ensure!(
+            last_text_end < self.span.end && has_closer,
+            "{}: fence is not terminated for '{}'",
+            self.source,
+            self.id
+        );
+        Ok(body)
     }
 }

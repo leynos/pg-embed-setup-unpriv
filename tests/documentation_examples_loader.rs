@@ -36,6 +36,10 @@ fn fixture(contents: &str) -> Document<'_> {
     "<!-- tested-example: sample -->\n```toml\nkey = 1\n",
     "fence is not terminated"
 )]
+#[case::implicit_list_end(
+    "<!-- tested-example: sample -->\n~~~sh\ntrue\n    ~~~\n",
+    "fence is not terminated"
+)]
 #[case::marker_without_fence("<!-- tested-example: sample -->\n", "marker has no fence")]
 #[case::marker_before_prose(
     "<!-- tested-example: sample -->\nprose\n",
@@ -121,6 +125,44 @@ fn list_closers_use_the_content_column(#[case] marker: &str, #[case] extra: usiz
     Ok(())
 }
 
+/// Retain the list content column across lazy continuations and blank lines.
+fn list_document(marker: &str, continuation: &str, closing_column: usize) -> String {
+    let indent = " ".repeat(marker.len());
+    let closer = " ".repeat(closing_column);
+    format!(
+        "{marker}Step\n{continuation}\n{indent}<!-- tested-example: list \
+         -->\n\n{indent}~~~sh\n{indent}true\n{closer}~~~\n"
+    )
+}
+
+#[rstest]
+#[case("1. ")]
+#[case("10. ")]
+#[case("- ")]
+fn lazy_continuation_keeps_the_list_content_column(#[case] marker: &str) -> Result<()> {
+    let doc = list_document(marker, "continued without indentation\n", marker.len() + 3);
+    let examples = parse_document(fixture(&doc))?;
+    ensure!(
+        matches!(examples.as_slice(), [item] if item.body == "true\n"),
+        "unexpected examples: {examples:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn four_extra_spaces_cannot_close_a_list_fence() {
+    let doc = list_document("10. ", "", 8);
+    assert!(parse_document(fixture(&doc)).is_err());
+}
+
+fn list_marker() -> impl Strategy<Value = String> {
+    prop_oneof![
+        prop::sample::select(vec!["- ", "* ", "+ "]).prop_map(str::to_owned),
+        (1_u32..=999_999_999, "[.)]", " {1,4}")
+            .prop_map(|(n, end, spaces)| format!("{n}{end}{spaces}")),
+    ]
+}
+
 /// A longer fence may quote a shorter one without closing early.
 #[test]
 fn a_four_backtick_fence_keeps_its_inner_fence() -> Result<()> {
@@ -173,6 +215,33 @@ fn indented_delimiter_is_body_text(#[case] indent: &str) -> Result<()> {
 }
 
 proptest! {
+    #[test]
+    fn closing_window_is_relative_to_the_marker(
+        (marker, column) in list_marker().prop_flat_map(|m| {
+            let end = m.len() + 4;
+            (Just(m), 0..=end)
+        }),
+    ) {
+        let doc = list_document(&marker, "", column);
+        let parsed = parse_document(fixture(&doc));
+        prop_assert_eq!(parsed.is_ok(), (marker.len()..=marker.len() + 3).contains(&column));
+    }
+
+    #[test]
+    fn lazy_lines_keep_the_list_open(
+        marker in list_marker(),
+        lines in prop::collection::vec("[a-z]{1,16}", 0..8),
+        blanks in 1usize..4,
+        extra in 0usize..=3,
+    ) {
+        let mut prose = lines.join("\n");
+        prose.push_str(&"\n".repeat(blanks));
+        let doc = list_document(&marker, &prose, marker.len() + extra);
+        let parsed = parse_document(fixture(&doc)).expect("valid list example");
+        prop_assert_eq!(parsed.len(), 1);
+        prop_assert_eq!(parsed.first().map(|item| item.body.as_str()), Some("true\n"));
+    }
+
     /// Only a long enough closing fence consumes the delimiter line.
     #[test]
     fn shorter_runs_survive_dedenting(
