@@ -90,7 +90,10 @@ def test_one_job_holds_each_write_authority() -> None:
 
 def test_the_rehearsal_reaches_only_the_packaging_workflow() -> None:
     """PR and manual rehearsals use the same job with no secrets, inputs or tag."""
-    assert workflow(DRY_RUN).triggers == {"pull_request": None, "workflow_dispatch": None}
+    assert workflow(DRY_RUN).triggers == {
+        "pull_request": None,
+        "workflow_dispatch": None,
+    }, "the rehearsal must expose exactly pull_request and workflow_dispatch"
     (body,) = jobs(DRY_RUN).values()
     assert body == {
         "permissions": {"contents": "read"},
