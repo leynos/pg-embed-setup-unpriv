@@ -39,9 +39,9 @@ pub(crate) fn admin_connect_error(err: postgres::Error) -> crate::error::Bootstr
 ///
 /// # Examples
 /// ```no_run
-/// use pg_embedded_setup_unpriv::TestCluster;
+/// use pgtestkit::TestCluster;
 ///
-/// # fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+/// # fn main() -> pgtestkit::BootstrapResult<()> {
 /// let cluster = TestCluster::new()?;
 /// let metadata = cluster.connection().metadata();
 /// assert_eq!(metadata.host(), "localhost");
@@ -95,9 +95,9 @@ impl ConnectionMetadata {
 ///
 /// # Examples
 /// ```no_run
-/// use pg_embedded_setup_unpriv::TestCluster;
+/// use pgtestkit::TestCluster;
 ///
-/// # fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+/// # fn main() -> pgtestkit::BootstrapResult<()> {
 /// let cluster = TestCluster::new()?;
 /// let url = cluster.connection().database_url("postgres");
 /// assert!(url.contains("postgresql://"));

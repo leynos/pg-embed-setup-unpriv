@@ -34,7 +34,7 @@ const LOG_TARGET: &str = "pg_embed::cache";
 ///
 /// ```no_run
 /// use camino::Utf8Path;
-/// use pg_embedded_setup_unpriv::cache::copy_from_cache;
+/// use pgtestkit::cache::copy_from_cache;
 ///
 /// let source = Utf8Path::new("/home/user/.cache/pg-embedded/binaries/17.4.0");
 /// let target = Utf8Path::new("/tmp/sandbox/install");

@@ -3,87 +3,101 @@
 All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased
+## 0.9.0
+
+The v0.9.0 release targets both `pg-embed-setup-unpriv` and `pgtestkit`, with
+the same release code. The old package name will not be used again. Later
+releases use only `pgtestkit`.
+
+### Renamed
+
+- The Cargo package, Rust crate path, and setup binary are `pgtestkit` in the
+  new-name package. The old-name package retains its historical names.
+- The GitHub repository remains
+  <https://github.com/leynos/pg-embed-setup-unpriv>.
+- The `pg_worker` binary, `PG_*` environment variables, `.pg.toml`,
+  `pg_embed::observability` log target, and cache and data directory layouts
+  keep their names. See the
+  [v0.9.0 migration guide](docs/v0-9-0-migration-guide.md) for the name mapping
+  and migration steps.
 
 ### Breaking changes
 
 - Every cluster lifecycle now runs in `pg_worker`, including unprivileged
   execution and Windows. Bootstrap preparation can still succeed without a
-  worker so settings can be inspected, but starting, stopping or cleaning up a
+  worker so settings can be inspected, but starting, stopping, or cleaning up a
   cluster reports `BootstrapErrorKind::WorkerBinaryMissing` when no worker is
   available. Install `pg_worker` on `PATH`, set `PG_EMBEDDED_WORKER`, or pass
-  `TestBootstrapConfig::with_worker_binary`.
+  its path with `TestBootstrapConfig::with_worker_binary`.
 - The library no longer changes the caller's process environment. The prepared
-  `HOME`, XDG, `PGPASSFILE`, `TZ` and `TZDIR` values travel to the worker in
-  the request payload. `ScopedEnv`, `test_support::scoped_env` and
+  `HOME`, XDG, `PGPASSFILE`, `TZ`, and `TZDIR` values travel to the worker in
+  the request payload. `ScopedEnv`, `test_support::scoped_env`, and
   `TestCluster::with_worker_guard` are removed.
 - Environment-aware entry points are added: `run_with_env`,
   `bootstrap_for_tests_with_env`, `bootstrap_for_tests_with_config_and_env`, the
   `TestCluster` `*_with_env` and `*_with_config_and_env` constructors, and
   their async counterparts. They accept an `ortho_config::EnvSource` instead of
   reading the process environment.
-- `TestBootstrapSettings` gains `orphan_watcher_enabled`, and its
-  `binary_cache_dir` is now always the directory materialized during bootstrap.
+- `TestBootstrapSettings` gains `orphan_watcher_enabled`, and
+  `binary_cache_dir` always names the directory materialized during bootstrap.
 - A non-empty `PG_CONFIG_PATH` now names a required configuration file. A
   missing, unreadable, or malformed selection fails the load even when a valid
   `.pg.toml` is available. An unset or empty `PG_CONFIG_PATH` still selects
   nothing, and automatic `.pg.toml` discovery is unchanged.
-- Deeply nested environment keys under one path are merged as siblings, and a
-  path set as both a scalar and an object is now a configuration error. `PG_`
-  names split on `__`, so `PG_PORT` beside `PG_PORT__NESTED` is rejected rather
-  than silently resolved.
+- Nested environment keys merge as siblings. A path set as both a scalar and
+  an object is now a configuration error. `PG_` names split on `__`, so
+  `PG_PORT` beside `PG_PORT__NESTED` is rejected instead of silently resolved.
 - An `extends` chain in a user `.pg.toml` may name at most 64 files, counting
   the file that starts the chain. A deeper chain fails with
-  `OrthoError::ExtendsDepthExceeded` instead of loading without a bound.
+  `OrthoError::ExtendsDepthExceeded`.
 
-See the [v0.9.0 migration guide](docs/v0-9-0-migration-guide.md) for the
-actions these changes require.
+### Extension metrics
 
-### Documentation
+- `observability::Metric` gains five variants for prebuilt extension
+  installation: `ExtensionHook`, `ExtensionCache`, `ExtensionDownload`,
+  `ExtensionArchive`, and `ExtensionFile`, with seven new public value types
+  beside them. Their labels are closed enums, so no name, URL, path, or digest
+  can reach a metric. `Metric` is `#[non_exhaustive]`, so a recorder with a
+  wildcard arm keeps compiling.
+
+### Documentation and public fixtures
 
 - The `rstest` fixtures and shared-cluster helpers now appear on docs.rs under
-  a documented `fixtures` module, with module-level documentation and a
-  first-test example. `test_cluster`, `shared_test_cluster`,
-  `shared_test_cluster_handle`, `shared_cluster`, `shared_cluster_handle` and
-  `shared_cluster_handle_with` moved there; the internal `test_support` module
-  stays hidden because it also holds test plumbing. The existing
-  `test_support::…` paths remain as re-exports, so the change is additive.
-  `BootstrapResult` is no longer `#[doc(hidden)]`, so the return type used by
-  most guide examples is discoverable. The README, users' guide, migration
-  guide and the two `rstest` companions teach the new path.
+  the documented `fixtures` module. Existing `test_support::…` fixture paths
+  remain available as re-exports. `BootstrapResult` is a documented root export.
+- The users' guide opens with a first passing test and a goal-to-section table.
+  The README follows the same first-test structure.
+- Every fenced example in the README, users' guide, and v0.9.0 migration guide
+  is tested. Rust examples compile under `make test-doc`, and other examples
+  are checked against the manifest, binary, and real error messages. This
+  corrects three examples that imported the private `error` module and one that
+  called the now-`unsafe` `std::env::set_var`.
 
 ### Fixes
 
-- The unprivileged bootstrap now clears upstream's `temporary` flag for every
-  layout, so `CleanupMode::None` keeps the data directory as documented. Before
-  this, dropping an unprivileged test cluster removed the directory even when
-  cleanup was disabled, which defeated the playbook example's promise that a
-  later run reuses the cluster.
+- The unprivileged bootstrap clears upstream's `temporary` flag for every
+  layout, so `CleanupMode::None` preserves the data directory as documented.
 
 ### Dependency updates
 
-- The crate requires `ortho_config` 0.12.0 (it was 0.11.0), so a project that
-  pins `ortho_config` itself must move to 0.12 to share one copy. The `json5`,
-  `yaml`, and `toml` features remain enabled.
+- The crate requires `ortho_config` 0.12.0 (it was 0.11.0). A project that
+  passes its own environment source to `PgEnvCfg::load_with_env` or calls
+  `OrthoConfig` trait methods on `PgEnvCfg` must use the matching 0.12 traits.
+  The `json5`, `yaml`, and `toml` features remain enabled.
 
 ### Release process
 
-- The `Release` workflow now publishes the crate to crates.io through Trusted
-  Publishing, in place of a manual `cargo publish` with a stored token. A tag
-  push packages a release candidate, publishes it with lading under a
-  short-lived credential that one job holds, and compares what crates.io serves
-  with the candidate before the GitHub release becomes public. The release also
-  carries the crate archive and its `.sha256` sidecar beside the
-  `cargo binstall` archives. See [Releasing the crate](docs/releasing.md) and
+- After the initial manual upload of `pgtestkit`, the release workflow uses
+  crates.io Trusted Publishing. It verifies registry bytes before making the
+  GitHub release public. The final old-name package has a separate manual
+  route. See [Releasing the crate](docs/releasing.md) and
   [ADR 007](docs/adrs/adr-0007-publish-through-trusted-publishing.md).
-- The `Release` workflow no longer accepts a manual dispatch. A tag push is its
-  only trigger, and an interrupted release is completed by re-running the
-  failed jobs of the same run.
-- Every pull request now runs a `Release dry run` workflow, which packages the
-  crate as a release would without holding any credential.
-- `make all` gains `test-release-scripts`, which tests the release scripts on
-  Python 3.14 through `uv`. `make package-crates` and `make publish-check`
-  package the crate and rehearse its publication locally.
+- A tag push is the `Release` workflow's only trigger. An interrupted release
+  is completed by re-running the failed jobs of the same run.
+- Every pull request runs a `Release dry run` workflow, which packages the
+  crate as a release would without holding a publication credential.
+- `make all` includes `test-release-scripts`. `make package-crates` and
+  `make publish-check` package the crate and rehearse publication locally.
 
 ### Testing
 

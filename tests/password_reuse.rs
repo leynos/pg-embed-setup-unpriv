@@ -9,7 +9,7 @@ use std::ffi::OsString;
 
 use camino::Utf8PathBuf;
 use color_eyre::eyre::{Result, bail, ensure, eyre};
-use pg_embedded_setup_unpriv::{
+use pgtestkit::{
     BootstrapErrorKind,
     BootstrapResult,
     TestBootstrapSettings,

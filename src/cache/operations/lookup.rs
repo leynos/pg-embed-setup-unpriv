@@ -55,7 +55,7 @@ fn is_cache_entry_complete(version_dir: &Utf8Path) -> bool {
 ///
 /// ```no_run
 /// use camino::Utf8Path;
-/// use pg_embedded_setup_unpriv::cache::{CacheLookupResult, check_cache};
+/// use pgtestkit::cache::{CacheLookupResult, check_cache};
 ///
 /// let cache_dir = Utf8Path::new("/home/user/.cache/pg-embedded/binaries");
 /// match check_cache(cache_dir, "17.4.0") {
@@ -119,7 +119,7 @@ fn log_cache_miss(version_dir: &Utf8Path, version: &str) {
 ///
 /// ```no_run
 /// use camino::Utf8Path;
-/// use pg_embedded_setup_unpriv::cache::find_matching_cached_version;
+/// use pgtestkit::cache::find_matching_cached_version;
 /// use postgresql_embedded::VersionReq;
 ///
 /// let cache_dir = Utf8Path::new("/home/user/.cache/pg-embedded/binaries");

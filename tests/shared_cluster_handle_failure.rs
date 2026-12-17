@@ -10,7 +10,7 @@
 #![cfg(unix)]
 
 use ortho_config::MapEnv;
-use pg_embedded_setup_unpriv::{
+use pgtestkit::{
     BootstrapError,
     BootstrapErrorKind,
     ClusterHandle,

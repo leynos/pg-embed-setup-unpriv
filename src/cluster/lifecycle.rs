@@ -26,7 +26,7 @@ use crate::error::BootstrapResult;
 /// # Examples
 ///
 /// ```
-/// use pg_embedded_setup_unpriv::DatabaseName;
+/// use pgtestkit::DatabaseName;
 ///
 /// // From string literal
 /// let name: DatabaseName = "my_database".into();
@@ -93,9 +93,9 @@ impl TestClusterConnection {
     /// # Examples
     ///
     /// ```no_run
-    /// use pg_embedded_setup_unpriv::TestCluster;
+    /// use pgtestkit::TestCluster;
     ///
-    /// # fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+    /// # fn main() -> pgtestkit::BootstrapResult<()> {
     /// let cluster = TestCluster::new()?;
     /// cluster.connection().create_database("my_test_db")?;
     /// # Ok(())
@@ -125,9 +125,9 @@ impl TestClusterConnection {
     /// # Examples
     ///
     /// ```no_run
-    /// use pg_embedded_setup_unpriv::TestCluster;
+    /// use pgtestkit::TestCluster;
     ///
-    /// # fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+    /// # fn main() -> pgtestkit::BootstrapResult<()> {
     /// let cluster = TestCluster::new()?;
     ///
     /// // Create and set up a template database
@@ -177,9 +177,9 @@ impl TestClusterConnection {
     /// # Examples
     ///
     /// ```no_run
-    /// use pg_embedded_setup_unpriv::TestCluster;
+    /// use pgtestkit::TestCluster;
     ///
-    /// # fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+    /// # fn main() -> pgtestkit::BootstrapResult<()> {
     /// let cluster = TestCluster::new()?;
     /// cluster.connection().create_database("temp_db")?;
     /// cluster.connection().drop_database("temp_db")?;
@@ -201,9 +201,9 @@ impl TestClusterConnection {
     /// # Examples
     ///
     /// ```no_run
-    /// use pg_embedded_setup_unpriv::TestCluster;
+    /// use pgtestkit::TestCluster;
     ///
-    /// # fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+    /// # fn main() -> pgtestkit::BootstrapResult<()> {
     /// let cluster = TestCluster::new()?;
     /// assert!(cluster.connection().database_exists("postgres")?);
     /// assert!(!cluster.connection().database_exists("nonexistent")?);
@@ -246,9 +246,9 @@ impl TestClusterConnection {
     /// # Examples
     ///
     /// ```no_run
-    /// use pg_embedded_setup_unpriv::TestCluster;
+    /// use pgtestkit::TestCluster;
     ///
-    /// # fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+    /// # fn main() -> pgtestkit::BootstrapResult<()> {
     /// let cluster = TestCluster::new()?;
     ///
     /// // Ensure template exists, running migrations if needed
@@ -303,9 +303,9 @@ impl TestClusterConnection {
     /// # Examples
     ///
     /// ```no_run
-    /// use pg_embedded_setup_unpriv::TestCluster;
+    /// use pgtestkit::TestCluster;
     ///
-    /// # fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+    /// # fn main() -> pgtestkit::BootstrapResult<()> {
     /// let cluster = TestCluster::new()?;
     /// let temp_db = cluster.connection().temporary_database("my_temp_db")?;
     ///
@@ -343,9 +343,9 @@ impl TestClusterConnection {
     /// # Examples
     ///
     /// ```no_run
-    /// use pg_embedded_setup_unpriv::TestCluster;
+    /// use pgtestkit::TestCluster;
     ///
-    /// # fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+    /// # fn main() -> pgtestkit::BootstrapResult<()> {
     /// let cluster = TestCluster::new()?;
     ///
     /// // Create and migrate a template once

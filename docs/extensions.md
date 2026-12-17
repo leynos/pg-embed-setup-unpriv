@@ -1,13 +1,13 @@
 # Prebuilt extensions
 
-The Theseus `postgresql-binaries` archives that `pg_embedded_setup_unpriv`
-downloads carry only the in-tree contrib extensions. Out-of-tree extensions
-such as `pgvector` are installed by the extension hook: before the server
-starts, the hook fetches a digest-pinned manifest, selects the archive built
-for the running PostgreSQL major and for this crate's compile target, verifies
-the archive against the digest in the manifest, and copies its files into the
-embedded tree. The hook never compiles anything; when no matching, verified
-archive exists it fails closed and the server is not started.
+The Theseus `postgresql-binaries` archives that `pgtestkit` downloads carry
+only the in-tree contrib extensions. Out-of-tree extensions such as `pgvector`
+are installed by the extension hook: before the server starts, the hook fetches
+a digest-pinned manifest, selects the archive built for the running PostgreSQL
+major and for this crate's compile target, verifies the archive against the
+digest in the manifest, and copies its files into the embedded tree. The hook
+never compiles anything; when no matching, verified archive exists it fails
+closed and the server is not started.
 
 The archives and manifest are published by
 [`df12-pg-extensions`](https://github.com/leynos/df12-pg-extensions), whose
@@ -24,10 +24,9 @@ Table: Environment variables read by the extension hook.
 | `PG_EXTENSIONS_MANIFEST_SHA256` | Lower-case hex SHA-256 of the manifest bytes. Required for a URL manifest, loopback included; optional for a path. Pinning the manifest digest pins every archive it describes. |
 | `PG_EXTENSIONS_CACHE_DIR`       | Where verified archives are kept between runs. Defaults to `$XDG_CACHE_HOME/pg-embedded/extensions`, then `~/.cache/pg-embedded/extensions`, then a temporary directory.        |
 
-`TestCluster`, `bootstrap_for_tests`, `run()` and the
-`pg_embedded_setup_unpriv` CLI all honour these variables. A consumer that
-manages its own `Settings` can call `extensions::install_extensions` directly
-with an `ExtensionRequest`.
+`TestCluster`, `bootstrap_for_tests`, `run()` and the `pgtestkit` CLI all
+honour these variables. A consumer that manages its own `Settings` can call
+`extensions::install_extensions` directly with an `ExtensionRequest`.
 
 ```bash
 export PG_VERSION_REQ="=17.11.0"

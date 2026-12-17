@@ -7,7 +7,7 @@
 use std::ffi::{OsStr, OsString};
 
 use ortho_config::MapEnv;
-use pg_embedded_setup_unpriv::test_support;
+use pgtestkit::test_support;
 
 /// Collection type for environment overrides.
 pub type ScopedEnvVars = Vec<(OsString, Option<OsString>)>;

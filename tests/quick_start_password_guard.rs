@@ -23,15 +23,8 @@ use std::{
     process::{Command, Output, Stdio},
 };
 
-const USER_GUIDE: &str = include_str!("../docs/users-guide.md");
-const GUARD_MARKER: &str = "[ -z \"${PG_PASSWORD:+set}\" ]";
-/// The documented password-entry line, which the guide must keep verbatim.
-///
-/// `IFS= read -rs` is what preserves surrounding whitespace and backslashes
-/// while suppressing terminal echo. The fence is located by this exact line, so
-/// a weakened form such as `read PG_PASSWORD` fails the lookup rather than
-/// passing a weaker contract.
-const READ_MARKER: &str = "IFS= read -rs PG_PASSWORD";
+pub mod documentation_examples;
+
 /// The diagnostic Bash emits for the documented `:?` expansion.
 ///
 /// Bash prefixes a `${PG_PASSWORD:?word}` failure with the variable name and a
@@ -81,32 +74,16 @@ impl Script {
     fn text(&self) -> &str { &self.0 }
 }
 
-/// Finds the first Bash fence in the guide that contains `marker`.
-///
-/// Locating fences by marker rather than by line number keeps the tests
-/// working when prose around the examples changes, while a removed marker
-/// fails the search and therefore the test. `missing` names what was looked
-/// for in the failure message.
-fn bash_fence(marker: &str, missing: Context) -> Script {
-    USER_GUIDE
-        .split("```bash\n")
-        .skip(1)
-        .filter_map(|chunk| chunk.split("```").next())
-        .find(|block| block.contains(marker))
-        .map_or_else(
-            || panic!("the guide contains {} in a bash fence", missing.0),
-            |block| Script(block.to_owned()),
-        )
+/// Load the marked example so moving an unrelated fence cannot satisfy this test.
+fn bash_fence(id: &str) -> Script {
+    let example = documentation_examples::documented_example(id).expect("load password example");
+    assert_eq!(example.language(), "bash");
+    Script(example.body)
 }
 
-/// Extracts the configuration fence that contains the password guard.
-fn configuration_block() -> Script { bash_fence(GUARD_MARKER, Context("the password guard")) }
+fn configuration_block() -> Script { bash_fence("guide-cli-export-configuration") }
 
-/// Extracts the documented password-entry fence.
-///
-/// The guide keeps that fence separate from the configuration fence so an
-/// existing cluster can skip it.
-fn read_block() -> Script { bash_fence(READ_MARKER, Context("the password read")) }
+fn read_block() -> Script { bash_fence("guide-cli-read-password") }
 
 /// The documented export followed by the child check.
 fn export_script() -> Script {

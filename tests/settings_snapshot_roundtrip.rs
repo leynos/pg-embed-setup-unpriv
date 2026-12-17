@@ -2,7 +2,7 @@
 use std::{collections::HashMap, time::Duration};
 
 use color_eyre::eyre::{Result, WrapErr, ensure};
-use pg_embedded_setup_unpriv::worker::{SettingsSnapshot, WorkerPayload};
+use pgtestkit::worker::{SettingsSnapshot, WorkerPayload};
 use postgresql_embedded::{Settings, VersionReq};
 
 fn sample_settings() -> Result<Settings> {

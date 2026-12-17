@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 
 use color_eyre::eyre::{Result, ensure, eyre};
-use pg_embedded_setup_unpriv::{
+use pgtestkit::{
     BootstrapErrorKind,
     extensions::{Sha256Hex, install_extensions},
     observability::{

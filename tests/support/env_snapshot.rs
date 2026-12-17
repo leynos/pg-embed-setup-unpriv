@@ -2,7 +2,7 @@
 
 use std::ffi::OsString;
 
-use pg_embedded_setup_unpriv::TestBootstrapEnvironment;
+use pgtestkit::TestBootstrapEnvironment;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct EnvSnapshot {

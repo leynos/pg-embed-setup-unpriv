@@ -40,6 +40,24 @@ mod tests;
 pub mod worker;
 pub(crate) mod worker_process;
 
+#[cfg(all(doctest, feature = "async-api", feature = "diesel-support"))]
+mod documentation_doctests {
+    //! Compile the published examples against the public API during doctests.
+    //!
+    //! `make test-doc` enables both the async and Diesel APIs used in the
+    //! guides. The documentation contract tests check this list against the
+    //! loader and validate the fences written in other languages.
+
+    #[doc = include_str!("../README.md")]
+    struct Readme;
+
+    #[doc = include_str!("../docs/users-guide.md")]
+    struct UsersGuide;
+
+    #[doc = include_str!("../docs/v0-9-0-migration-guide.md")]
+    struct MigrationGuide;
+}
+
 #[doc(hidden)]
 pub mod worker_process_test_api {
     //! Integration test shims for worker process orchestration.
@@ -74,7 +92,7 @@ pub mod worker_process_test_api {
         /// # use std::time::Duration;
         /// # use camino::Utf8Path;
         /// # use postgresql_embedded::Settings;
-        /// # use pg_embedded_setup_unpriv::{
+        /// # use pgtestkit::{
         /// #     WorkerOperation,
         /// #     worker_process_test_api::{WorkerRequest, WorkerRequestArgs},
         /// # };
@@ -278,7 +296,7 @@ use crate::error::{ConfigError, ConfigResult};
 ///
 /// ```no_run
 /// use camino::Utf8Path;
-/// use pg_embedded_setup_unpriv::ambient_dir_and_path;
+/// use pgtestkit::ambient_dir_and_path;
 ///
 /// # fn main() -> color_eyre::Result<()> {
 /// let (dir, relative) = ambient_dir_and_path(Utf8Path::new("./data"))?;
@@ -344,7 +362,7 @@ fn non_empty_home(env: &dyn EnvSource, key: &str) -> Option<PathBuf> {
 ///
 /// # Examples
 /// ```
-/// use pg_embedded_setup_unpriv::PgEnvCfg;
+/// use pgtestkit::PgEnvCfg;
 ///
 /// let cfg = PgEnvCfg::default();
 /// assert!(cfg.port.is_none());
@@ -439,7 +457,7 @@ impl PgEnvCfg {
     /// use std::sync::Arc;
     ///
     /// use ortho_config::MapEnv;
-    /// use pg_embedded_setup_unpriv::PgEnvCfg;
+    /// use pgtestkit::PgEnvCfg;
     ///
     /// // A fresh directory is the working directory and every discovery
     /// // location, so no file on the host takes part.
@@ -461,7 +479,7 @@ impl PgEnvCfg {
     where
         E: EnvSource + ScanEnvSource + 'static,
     {
-        let args = [OsString::from("pg-embedded-setup-unpriv")];
+        let args = [OsString::from("pgtestkit")];
         if composed_no_source(Self::compose_layers_from_iter_with_env(
             args.clone(),
             Arc::clone(&env),
@@ -485,11 +503,11 @@ impl PgEnvCfg {
     ///
     /// # Examples
     /// ```no_run
-    /// use pg_embedded_setup_unpriv::PgEnvCfg;
+    /// use pgtestkit::PgEnvCfg;
     ///
     /// let cfg = PgEnvCfg::default();
     /// let settings = cfg.to_settings()?;
-    /// # Ok::<(), pg_embedded_setup_unpriv::Error>(())
+    /// # Ok::<(), pgtestkit::Error>(())
     /// ```
     ///
     /// # Returns
@@ -509,12 +527,12 @@ impl PgEnvCfg {
     /// # Examples
     /// ```no_run
     /// use ortho_config::MapEnv;
-    /// use pg_embedded_setup_unpriv::PgEnvCfg;
+    /// use pgtestkit::PgEnvCfg;
     ///
     /// let cfg = PgEnvCfg::default();
     /// let env = MapEnv::new().with_var("PG_EMBED_DURABLE", "1");
     /// let settings = cfg.to_settings_with_env(&env)?;
-    /// # Ok::<(), pg_embedded_setup_unpriv::Error>(())
+    /// # Ok::<(), pgtestkit::Error>(())
     /// ```
     ///
     /// # Errors
@@ -530,11 +548,11 @@ impl PgEnvCfg {
     ///
     /// # Examples
     /// ```no_run
-    /// use pg_embedded_setup_unpriv::PgEnvCfg;
+    /// use pgtestkit::PgEnvCfg;
     ///
     /// let cfg = PgEnvCfg::default();
     /// let settings = cfg.to_settings_for_tests()?;
-    /// # Ok::<(), pg_embedded_setup_unpriv::Error>(())
+    /// # Ok::<(), pgtestkit::Error>(())
     /// ```
     ///
     /// # Errors
@@ -553,12 +571,12 @@ impl PgEnvCfg {
     /// # Examples
     /// ```no_run
     /// use ortho_config::MapEnv;
-    /// use pg_embedded_setup_unpriv::PgEnvCfg;
+    /// use pgtestkit::PgEnvCfg;
     ///
     /// let cfg = PgEnvCfg::default();
     /// let env = MapEnv::new().with_var("PG_EMBED_DURABLE", "1");
     /// let settings = cfg.to_settings_for_tests_with_env(&env)?;
-    /// # Ok::<(), pg_embedded_setup_unpriv::Error>(())
+    /// # Ok::<(), pgtestkit::Error>(())
     /// ```
     ///
     /// # Errors
@@ -575,11 +593,11 @@ impl PgEnvCfg {
     ///
     /// # Examples
     /// ```no_run
-    /// use pg_embedded_setup_unpriv::PgEnvCfg;
+    /// use pgtestkit::PgEnvCfg;
     ///
     /// let cfg = PgEnvCfg::default();
     /// let settings = cfg.to_settings_with_context(true)?;
-    /// # Ok::<(), pg_embedded_setup_unpriv::Error>(())
+    /// # Ok::<(), pgtestkit::Error>(())
     /// ```
     ///
     /// # Errors

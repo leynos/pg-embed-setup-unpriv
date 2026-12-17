@@ -555,3 +555,9 @@ This proposal aligns with the project's core design principles:
 - Backend abstraction proposal: `docs/adrs/adr-0001-pglite-oxide-backend.md`.
 - PostgreSQL `CREATE DATABASE` documentation:
   <https://www.postgresql.org/docs/current/sql-createdatabase.html>.
+
+## Addendum (2026-12-15)
+
+Version 0.9.0 introduces the `pgtestkit` name and is the last release of
+`pg-embed-setup-unpriv`. Both packages implement the same template database
+decision. The original crate path above records the name used at the time.

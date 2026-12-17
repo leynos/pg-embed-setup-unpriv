@@ -21,7 +21,7 @@ use std::{fs, path::Path};
 /// ```
 /// use std::path::Path;
 ///
-/// use pg_embedded_setup_unpriv::test_support::create_partial_data_dir;
+/// use pgtestkit::test_support::create_partial_data_dir;
 ///
 /// let temp = tempfile::tempdir().unwrap();
 /// let data_dir = temp.path().join("data");

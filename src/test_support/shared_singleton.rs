@@ -81,9 +81,9 @@ impl SharedHandleState {
 /// # Examples
 ///
 /// ```no_run
-/// use pg_embedded_setup_unpriv::test_support::shared_cluster_handle;
+/// use pgtestkit::test_support::shared_cluster_handle;
 ///
-/// # fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+/// # fn main() -> pgtestkit::BootstrapResult<()> {
 /// let handle = shared_cluster_handle()?;
 /// assert!(handle.database_exists("postgres")?);
 ///
@@ -129,13 +129,9 @@ pub fn shared_cluster_handle_in(env: MapEnv) -> BootstrapResult<&'static Cluster
 /// # Examples
 ///
 /// ```no_run
-/// use pg_embedded_setup_unpriv::{
-///     PgEnvCfg,
-///     TestBootstrapConfig,
-///     test_support::shared_cluster_handle_with,
-/// };
+/// use pgtestkit::{PgEnvCfg, TestBootstrapConfig, test_support::shared_cluster_handle_with};
 ///
-/// # fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+/// # fn main() -> pgtestkit::BootstrapResult<()> {
 /// let config = TestBootstrapConfig::new(PgEnvCfg::default());
 /// let handle = shared_cluster_handle_with(config)?;
 /// assert!(handle.database_exists("postgres")?);

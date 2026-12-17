@@ -3,9 +3,9 @@
 ## Ergonomic Improvements
 
 - Provide a high-level `bootstrap_for_tests()` helper that wraps
-  `PgEnvCfg::load()`, runs `pg_embedded_setup_unpriv::run()`, and returns the
-  derived `PgSettings` plus useful paths. Encapsulate timezone (`TZDIR`, `TZ`)
-  and password-file scaffolding so agent tests do not repeat boilerplate.
+  `PgEnvCfg::load()`, runs `pgtestkit::run()`, and returns the derived
+  `PgSettings` plus useful paths. Encapsulate timezone (`TZDIR`, `TZ`) and
+  password-file scaffolding so agent tests do not repeat boilerplate.
 - Expose a `TestCluster` RAII struct that drops to `nobody`, starts
   `postgresql_embedded`, and stops the cluster via `Drop`. Include convenience
   methods for creating Diesel connections and applying SQL fixtures.

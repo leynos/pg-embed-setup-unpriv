@@ -1,4 +1,4 @@
-# pg_embedded_setup_unpriv developer guide
+# pgtestkit developer guide
 
 This guide captures contributor-focused notes for maintaining the library. It
 complements the user guide and omits consumer-facing usage details.
@@ -625,6 +625,71 @@ extra Rust toolchain is installed for it. Local Make does not provision Nixie
 or Merman, so `make all` omits `nixie`; run it by hand after changing a Mermaid
 diagram.
 
+## Tested documentation examples
+
+Every fenced example in `README.md`, `docs/users-guide.md` and the current
+migration guide (`docs/v0-9-0-migration-guide.md`) is a contract. The approach
+follows `leynos/netsuke`: each fence is preceded by a marker comment carrying a
+stable identifier, and the tests read the published text, not a copied fixture.
+
+```markdown
+<!-- tested-example: guide-first-test -->
+```
+
+`tests/documentation_examples/mod.rs` is the shared loader. It fails on an
+unmarked fence, an unterminated fence, a fence with no language, an empty
+identifier, a malformed marker, or a duplicate identifier. Inside a numbered
+step the loader removes the fence indentation from the example body. A closing
+fence can be indented by up to three spaces relative to the list item’s content
+column, or to the left margin outside a list. The test-only dependency
+`pulldown-cmark` handles CommonMark containers, including unindented paragraph
+continuations. The loader requires an explicit closing delimiter even where
+CommonMark would implicitly close a block.
+
+Table: How each kind of example is tested.
+
+| Language     | Contract                                                                                        | Run by           |
+| ------------ | ----------------------------------------------------------------------------------------------- | ---------------- |
+| `rust`       | Compiled as a doctest through `documentation_doctests` in `src/lib.rs`; pure examples also run. | `make test-doc`  |
+| `toml`       | Each dependency and version is compared with `Cargo.toml`, and each feature must exist.         | `make test`      |
+| `sh`, `bash` | Compared with the expected command, or exercised by a named test; `PG_*` names must be read.    | `make test`      |
+| `yaml`       | Runs the real setup binary name, with variables the crate reads and matching cache settings.    | `make test`      |
+| `text`       | Reproduced by running the setup binary (`tests/documentation_migration_errors.rs`).             | `make test`      |
+| `gherkin`    | Must match the feature file used by the guide’s scenario macro.                                 | `make test`      |
+| `mermaid`    | Must carry `accTitle` and `accDescr`; rendered by `make nixie`.                                 | `make nixie`, CI |
+
+`tests/documentation_examples_contracts.rs` holds the table above to account:
+an example in a language with no contract fails the suite. Both first-test
+snippets must declare the package and `rstest`. The password guard test loads
+both shell fences by identifier. The recipe checks validate literal exports and
+parse the two CI steps with the `serde_saphyr` re-export from `ortho_config`.
+Each step must supply the same cache and version settings.
+
+When adding an example, follow these rules.
+
+- Give it a marker with a new identifier, prefixed `readme-`, `guide-` or
+  `migration-`.
+- Write Rust examples as complete programs or items that a reader can paste.
+  Use `rust,no_run` when the example starts a cluster, and
+  `rust,test_harness,no_run` when it declares a test (`#[rstest]`,
+  `#[tokio::test]`, `#[scenario]`). Without `test_harness`, the compiler drops
+  the test function before checking its body. The contract parses Rust items
+  with `syn` to recognize test attributes, including configured ones. Use only
+  the three fence forms `rust`, `rust,no_run` and `rust,test_harness,no_run`.
+  The contract rejects other forms so that rustdoc cannot silently skip an
+  example. Keep the examples unconditional. The contract rejects `cfg` and
+  `cfg_attr` because they can hide an item or change whether it needs a test
+  harness.
+- The doctest module is gated on the `async-api` and `diesel-support`
+  features, because the guide documents both. `make test-doc` enables every
+  feature; a plain `cargo test --doc` skips these documents.
+- For a shell example that is not a fixed command, add a test that runs the
+  published text and name it in `SHELL_EXAMPLES_TESTED_ELSEWHERE`.
+
+When a release adds a migration guide, add it to `DOCUMENTS` in the loader and
+to `documentation_doctests`; the contract test fails until both name the same
+documents.
+
 ## Vendored OrthoConfig documentation
 
 `docs/ortho-config-users-guide.md` and
@@ -666,10 +731,10 @@ the upload to crates.io, which cannot:
 4. `create-release` creates a draft GitHub release.
 5. `build-assets` builds native archives for Linux `x86_64`/`aarch64`, macOS
    Apple Silicon/Intel, and Windows x86-64, then uploads
-   `pg-embed-setup-unpriv-{target}-v{version}.tgz` assets containing both
-   `pg_embedded_setup_unpriv` and `pg_worker`. Each archive is published
-   alongside a `sha256sum`-compatible `.tgz.sha256` sidecar, so consumers can
-   pin and verify a download without a second network round trip.
+   `pgtestkit-{target}-v{version}.tgz` assets containing both `pgtestkit` and
+   `pg_worker`. Each archive is published alongside a `sha256sum`-compatible
+   `.tgz.sha256` sidecar, so consumers can pin and verify a download without a
+   second network round trip.
 6. `audit-draft-assets` verifies every sidecar and installs from the draft's
    archives with `cargo binstall`.
 7. `publish-crates-io` reproduces the candidate, exchanges the run's GitHub
@@ -723,9 +788,8 @@ runner. The script builds the selected production binaries, applies the Windows
 `.exe` suffix when staging the archive, rejects path-like `target` and
 `--binary` values before joining filesystem paths, and writes the shared
 `cargo-binstall` `.tgz` layout plus its checksum sidecar. `Cargo.toml` exposes
-matching `[package.metadata.binstall]` entries so
-`cargo binstall pg-embed-setup-unpriv` can install those published assets on
-the supported host triples.
+matching `[package.metadata.binstall]` entries so `cargo binstall pgtestkit`
+can install those published assets on the supported host triples.
 
 Pull-request CI also performs a local `cargo-binstall` install-and-run check on
 Linux, macOS, and Windows using cargo-binstall 1.19.1, verifying the generated
@@ -739,11 +803,14 @@ and `binstall-packaging`) install `unzip` through Chocolatey before the pinned
 cargo-binstall. The step is skipped on non-Windows runners.
 
 Every pull request also runs `release-dry-run.yml`, which calls
-`release-package.yml` with no tag. The packaging steps of a release are
-therefore exercised on every change, by a workflow that holds only
-`contents: read`. Publication is deliberately not in the reusable workflow:
-crates.io identifies a trusted publisher by the file that declares the job, and
-anything a reusable workflow does, any caller can reach.
+`release-package.yml` with no tag. A manual dispatch runs that same read-only
+job to
+[compare the landing archive](releasing.md#compare-the-upload-with-the-workflow-archive)
+before publication. The packaging steps of a release are therefore exercised
+on every change, by a workflow that holds only `contents: read`. Publication is
+deliberately not in the reusable workflow: crates.io identifies a trusted
+publisher by the file that declares the job, and anything a reusable workflow
+does, any caller can reach.
 
 ### Release targets
 
@@ -1311,7 +1378,7 @@ the profile it ran under:
 
 ```sh
 cargo test --locked --features loom-tests --lib --no-run
-PG_EMBED_LOOM_PROFILE=pr target/debug/deps/pg_embedded_setup_unpriv-<hash> \
+PG_EMBED_LOOM_PROFILE=pr target/debug/deps/pgtestkit-<hash> \
   cluster::shutdown_hook::loom_tests::shutdown_hook_registers_once_under_concurrent_calls \
   --exact --ignored --nocapture --test-threads=1
 ```

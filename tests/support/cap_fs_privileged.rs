@@ -3,8 +3,8 @@
 use camino::Utf8Path;
 use cap_std::{ambient_authority, fs::Dir};
 use color_eyre::eyre::{Context, Result};
-pub use pg_embedded_setup_unpriv::test_support::ambient_dir_and_path;
-use pg_embedded_setup_unpriv::test_support::{
+pub use pgtestkit::test_support::ambient_dir_and_path;
+use pgtestkit::test_support::{
     ensure_dir_exists as shared_ensure_dir_exists,
     set_permissions as shared_set_permissions,
 };

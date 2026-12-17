@@ -5,7 +5,7 @@
 //! value, and exports the value for the documented helper. The shell-level
 //! tests in `tests/quick_start_password_guard.rs` prove the guard and the
 //! export with a stub child; this suite proves the whole documented workflow
-//! against `pg_embedded_setup_unpriv` and a live cluster.
+//! against `pgtestkit` and a live cluster.
 //!
 //! Three cases run under sandboxed directories. An unset or empty password
 //! aborts before the helper can initialise a cluster. A supplied password
@@ -24,7 +24,7 @@ use std::{ffi::OsString, process::Command};
 use camino::Utf8Path;
 use color_eyre::eyre::{Report, Result, ensure, eyre};
 use diesel::{Connection, PgConnection, RunQueryDsl, sql_query};
-use pg_embedded_setup_unpriv::{BootstrapError, TestCluster};
+use pgtestkit::{BootstrapError, TestCluster};
 use rstest::rstest;
 use tracing::warn;
 
@@ -306,10 +306,10 @@ fn run_handoff(
         .env("SANDBOX_RUNTIME_DIR", sandbox.install_dir().as_str())
         .env("SANDBOX_DATA_DIR", sandbox.data_dir().as_str())
         .env("SANDBOX_SUPERUSER", "postgres")
-        .env("HELPER_BIN", env!("CARGO_BIN_EXE_pg_embedded_setup_unpriv"))
+        .env("HELPER_BIN", env!("CARGO_BIN_EXE_pgtestkit"))
         .env(
             "PG_EMBEDDED_WORKER",
-            pg_embedded_setup_unpriv::test_support::worker_binary_for_tests()
+            pgtestkit::test_support::worker_binary_for_tests()
                 .expect("the handoff suite needs the worker built for this binary"),
         )
         .env_remove("PG_PASSWORD")

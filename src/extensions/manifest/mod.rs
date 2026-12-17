@@ -118,9 +118,9 @@ impl Manifest {
     /// # Examples
     ///
     /// ```
-    /// use pg_embedded_setup_unpriv::extensions::Manifest;
+    /// use pgtestkit::extensions::Manifest;
     ///
-    /// # fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
+    /// # fn main() -> pgtestkit::BootstrapResult<()> {
     /// let manifest = Manifest::parse(MANIFEST.as_bytes())?;
     /// assert_eq!(manifest.extensions.len(), 1);
     /// assert_eq!(manifest.extensions[0].name, "vector");

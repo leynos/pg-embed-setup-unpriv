@@ -1,11 +1,11 @@
 [package]
-name = "pg-embed-setup-unpriv"
-version = "0.8.0"
+name = "pgtestkit"
+version = "0.9.0"
 edition = "2024"
 rust-version = "1.94"
 description = "Initializes postgresql_embedded clusters with platform-appropriate setup"
 license = "ISC"
-documentation = "https://docs.rs/pg-embed-setup-unpriv/latest/pg_embedded_setup_unpriv"
+documentation = "https://docs.rs/pgtestkit/latest/pgtestkit"
 homepage = "https://df12.studio/docs.html"
 repository = "https://github.com/leynos/pg-embed-setup-unpriv"
 
@@ -15,11 +15,11 @@ bin-dir = "{ name }-{ target }-v{ version }/{ bin }{ binary-ext }"
 pkg-fmt = "tgz"
 
 [lib]
-name = "pg_embedded_setup_unpriv"
+name = "pgtestkit"
 path = "src/lib.rs"
 
 [[bin]]
-name = "pg_embedded_setup_unpriv"
+name = "pgtestkit"
 path = "src/main.rs"
 
 [[bin]]
@@ -295,6 +295,8 @@ makefile-lossless = "0.4.8"
 color-eyre = "0.6"
 diesel = { version = "2", default-features = false, features = ["postgres"] }
 proptest = "1.12.0"
+syn = { version = "2.0.119", features = ["full", "visit"] }
+pulldown-cmark = { version = "0.13.6", default-features = false }
 rstest-bdd = "0.6.0"
 rstest-bdd-macros = "0.6.0"
 once_cell = "1"
@@ -303,6 +305,7 @@ serial_test = { version = "3.4.0", features = ["file_locks"] }
 tracing-subscriber = { version = "0.3", features = ["fmt"] }
 mockall = "0.15"
 insta = "1"
+toml = "1.1.8"
 
 # The development footprint (concordat rule `rust-dev-build-footprint`): no
 # incremental state and no debug information in default development builds.

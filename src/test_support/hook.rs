@@ -21,7 +21,7 @@ use crate::{
 ///
 /// # Examples
 /// ```
-/// use pg_embedded_setup_unpriv::test_support::RunRootOperationHook;
+/// use pgtestkit::test_support::RunRootOperationHook;
 ///
 /// fn installs_hook(hook: RunRootOperationHook) { let _ = hook; }
 /// ```
@@ -60,10 +60,7 @@ pub fn drain_hook_install_logs() -> Vec<String> {
 ///
 /// # Examples
 /// ```
-/// use pg_embedded_setup_unpriv::test_support::{
-///     install_run_root_operation_hook,
-///     run_root_operation_hook,
-/// };
+/// use pgtestkit::test_support::{install_run_root_operation_hook, run_root_operation_hook};
 ///
 /// let guard = install_run_root_operation_hook(|_, _, _| Ok(())).expect("hook should install");
 /// assert!(
@@ -82,7 +79,7 @@ pub fn run_root_operation_hook() -> &'static Mutex<Option<RunRootOperationHook>>
 ///
 /// # Examples
 /// ```
-/// use pg_embedded_setup_unpriv::test_support::install_run_root_operation_hook;
+/// use pgtestkit::test_support::install_run_root_operation_hook;
 ///
 /// let guard = install_run_root_operation_hook(|_, _, _| Ok(())).expect("hook should install");
 /// drop(guard); // hook removed automatically
@@ -164,7 +161,7 @@ where
 ///
 /// # Examples
 /// ```
-/// use pg_embedded_setup_unpriv::test_support::install_run_root_operation_hook;
+/// use pgtestkit::test_support::install_run_root_operation_hook;
 ///
 /// let guard = install_run_root_operation_hook(|_, _, _| Ok(())).expect("hook should install");
 /// drop(guard);

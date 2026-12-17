@@ -63,7 +63,7 @@ def required_headers() -> dict[str, str]:
     """
     return {
         "User-Agent": (
-            "pg-embed-setup-unpriv-release-verifier "
+            "pgtestkit-release-verifier "
             "(https://github.com/leynos/pg-embed-setup-unpriv)"
         )
     }

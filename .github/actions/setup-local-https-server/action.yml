@@ -48,7 +48,7 @@ runs:
         string_mask = utf8only
 
         [ ca_dn ]
-        O = pg-embed-setup-unpriv
+        O = pgtestkit
         CN = pg local test CA
 
         [ v3_ca ]
@@ -73,7 +73,7 @@ runs:
         string_mask = utf8only
 
         [ server_dn ]
-        O = pg-embed-setup-unpriv
+        O = pgtestkit
         CN = 127.0.0.1
         EOF
         env MSYS_NO_PATHCONV=1 openssl req -newkey rsa:2048 -nodes \

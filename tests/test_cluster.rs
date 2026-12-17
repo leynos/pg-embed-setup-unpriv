@@ -37,7 +37,7 @@ use color_eyre::eyre::{Result, ensure, eyre};
 #[cfg(feature = "privileged-tests")]
 use nix::unistd::geteuid;
 #[cfg(feature = "cluster-unit-tests")]
-use pg_embedded_setup_unpriv as cluster_crate;
+use pgtestkit as cluster_crate;
 use serial_test::serial;
 #[cfg(feature = "privileged-tests")]
 use tempfile::tempdir;

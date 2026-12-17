@@ -5,7 +5,7 @@ use std::ffi::OsString;
 use camino::{Utf8Path, Utf8PathBuf};
 use color_eyre::eyre::{Context, Result, eyre};
 use ortho_config::MapEnv;
-use pg_embedded_setup_unpriv::{
+use pgtestkit::{
     ExecutionPrivileges,
     detect_execution_privileges,
     test_support::CapabilityTempDir,

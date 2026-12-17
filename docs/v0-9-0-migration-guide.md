@@ -2,28 +2,40 @@
 
 ## Who should read this
 
-Read this guide if you depend on `pg-embed-setup-unpriv` 0.8.0 and move to
-0.9.0. The release changes configuration-file handling. A non-empty
-`PG_CONFIG_PATH` becomes a required choice, scalar/object environment overlaps
-become configuration errors, and `extends` chains become bounded. A project
-that pins `ortho_config` itself should move to 0.12.
+Read this guide if a project depends on `pg-embed-setup-unpriv` 0.8.0 and is
+moving to v0.9.0. This release is available under both the existing package
+name and the new name, `pgtestkit`, with the same release code. The old package
+name will not be used for later releases.
+
+Projects that continue with the old package name can take its final 0.9.0
+release without renaming imports. Projects moving to `pgtestkit` change the
+package requirement, Rust crate path, and setup command as described in
+[task 8](#8-move-the-dependency-to-pgtestkit). The other tasks apply when a
+project uses the affected configuration, environment, worker, fixture,
+`ortho_config`, or extension-metrics behaviour.
+
+[Moving from `pg-embed-setup-unpriv`](#moving-from-pg-embed-setup-unpriv) lists
+every name that changes, and the ones that do not.
 
 ## Impact at a glance
 
-| Priority           | Area               | What to do                                                      |
-| ------------------ | ------------------ | --------------------------------------------------------------- |
-| Required           | `pg_worker`        | Install it or supply its path; every lifecycle uses it.         |
-| Required if called | `ScopedEnv`        | Replace with `MapEnv` and an environment-aware constructor.     |
-| Required if called | `PG_CONFIG_PATH`   | Point it at a readable file, or unset it.                       |
-| Required if called | Environment keys   | Remove a key that is both a scalar and an object.               |
-| Review if enabled  | `extends` chains   | Keep each chain at 64 files or fewer.                           |
-| Required if called | `TestCluster`      | Pass an injected source where the process environment was used. |
-| Recommended        | Fixture imports    | Import from `fixtures`; the `test_support` paths still work.    |
-| Recommended        | `ortho_config` pin | Move a project's own `ortho_config` pin to 0.12.                |
-| Recommended        | Dependency version | Raise the requirement to `0.9.0`.                               |
-| Review if enabled  | Extension metrics  | Forward the five new variants if mapped by name.                |
+Find the rows that describe the project, and skip the rest.
 
-_Table 1: Obligations when moving from v0.8.0 to v0.9.0._
+| Obligation         | Applies when                                             | What to do                                               | Task                                                                      |
+| ------------------ | -------------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Required           | Moving to the new name                                   | Depend on `pgtestkit` `0.9.0` and rename crate paths.    | [8](#8-move-the-dependency-to-pgtestkit)                                  |
+| Required           | Staying on the old name                                  | Upgrade to its final `0.9.0` release.                    | [Moving from `pg-embed-setup-unpriv`](#moving-from-pg-embed-setup-unpriv) |
+| Required           | A lifecycle starts, stops, or cleans a cluster           | Install or configure `pg_worker`.                        | [5](#5-provide-pg_worker-for-every-lifecycle)                             |
+| Required if called | Tests change process environment                         | Use an injected environment source.                      | [6](#6-inject-environment-changes)                                        |
+| Required           | `PG_CONFIG_PATH` is non-empty                            | Point it at a readable file, or unset it.                | [1](#1-make-an-explicit-pg_config_path-readable)                          |
+| Required if called | A `PG_` path is both a scalar and an object              | Remove or rename one of the two variables.               | [2](#2-remove-scalarobject-environment-overlaps)                          |
+| Review if enabled  | A configuration file uses `extends`                      | Keep each chain at 64 files or fewer.                    | [3](#3-keep-extends-chains-within-64-files)                               |
+| Required if called | `PgEnvCfg` uses an external `EnvSource` or trait methods | Use `ortho_config` 0.12.                                 | [4](#4-move-a-pinned-ortho_config-to-012)                                 |
+| Recommended        | The project pins `ortho_config` for separate use         | Move its requirement to 0.12 so one copy resolves.       | [4](#4-move-a-pinned-ortho_config-to-012)                                 |
+| Optional           | A metrics recorder maps variants by name                 | Add arms for the five new variants if they are useful.   | [New extension metrics](#new-extension-metrics)                           |
+| Optional           | Fixture imports use `test_support`                       | Prefer the documented `fixtures` module for new imports. | [7](#7-use-the-documented-fixture-module)                                 |
+
+_Table 1: What to do when moving from v0.8.0 to v0.9.0, by circumstance._
 
 ## 1. Make an explicit `PG_CONFIG_PATH` readable
 
@@ -43,11 +55,15 @@ readable file in an enabled format.
 
 ### Before: a broken selector fell back to `.pg.toml`
 
+<!-- tested-example: migration-broken-selector -->
+
 ```sh
 PG_CONFIG_PATH=/missing/app.toml
 ```
 
 ### After: unset the selector to use automatic discovery
+
+<!-- tested-example: migration-unset-selector -->
 
 ```sh
 unset PG_CONFIG_PATH
@@ -68,15 +84,24 @@ downstream configuration type.
 
 A configuration file may name a parent with `extends`. One chain may now
 contain at most 64 files, counting the file that starts the chain. A deeper
-chain fails with `OrthoError::ExtendsDepthExceeded` instead of loading without
-a bound. Flatten the chain, or split it into shallower files.
+chain fails instead of loading without a bound. The underlying cause is
+`OrthoError::ExtendsDepthExceeded`; a caller of this crate sees it wrapped in
+the crate's configuration error, so match on the message shown under
+[Common errors and fixes](#common-errors-and-fixes). Consolidate adjacent files
+in parent-to-child order so the selected file inherits the same settings. Keep
+child overrides and resolve any relative paths from their new location.
 
 ## 4. Move a pinned `ortho_config` to 0.12
 
-The crate requires `ortho_config` 0.12.0 (it was 0.11.0). A project that pins
-`ortho_config` itself should move to 0.12 so that one copy resolves.
+The crate requires `ortho_config` 0.12.0 (it was 0.11.0). That is a
+compile-time requirement for callers that pass their own `EnvSource` to
+`PgEnvCfg::load_with_env` or call `OrthoConfig` trait methods on `PgEnvCfg`.
+Projects that pin `ortho_config` themselves should move that pin to 0.12 so
+that one copy resolves.
 
 ### Before: `ortho_config` pin
+
+<!-- tested-example: migration-ortho-config-before -->
 
 ```toml
 ortho_config = "0.11.0"
@@ -84,76 +109,83 @@ ortho_config = "0.11.0"
 
 ### After: `ortho_config` pin
 
+<!-- tested-example: migration-ortho-config-after -->
+
 ```toml
 ortho_config = "0.12.0"
 ```
 
 ## 5. Provide `pg_worker` for every lifecycle
 
-Bootstrap preparation can still succeed without a worker for an unprivileged
-caller, so settings can be inspected. Starting, stopping or cleaning up a
-cluster now always launches `pg_worker`; without one it fails with
-`BootstrapErrorKind::WorkerBinaryMissing`. As root on Linux the worker still
-demotes itself to `nobody`; unprivileged runs execute it as the current user.
+Bootstrap preparation can still succeed without a worker, so settings can be
+inspected. Starting, stopping, or cleaning up a cluster always launches
+`pg_worker`; without it, the operation fails with
+`BootstrapErrorKind::WorkerBinaryMissing`. On root Linux runs, the worker still
+demotes itself to `nobody`. Unprivileged runs execute it as the current user.
 
 Install `pg_worker` on `PATH`, set `PG_EMBEDDED_WORKER`, or pass its path with
-`TestBootstrapConfig::with_worker_binary`. A prebuilt release archive ships
-both binaries.
+`TestBootstrapConfig::with_worker_binary`. Both release archives include the
+matching setup binary and `pg_worker`.
 
-## 6. Replace `ScopedEnv` with an injected source
+## 6. Inject environment changes
 
-The library no longer changes the caller's process environment. `ScopedEnv`,
-`test_support::scoped_env` and `TestCluster::with_worker_guard` are removed.
-The prepared environment travels to the worker in the request payload.
+The library no longer changes the caller's process environment. The prepared
+`HOME`, XDG, `PGPASSFILE`, `TZ` and `TZDIR` values travel to the worker in its
+request. `ScopedEnv`, `test_support::scoped_env`, and
+`TestCluster::with_worker_guard` have been removed.
 
-Every entry point that reads the process environment now has an injected
-counterpart:
+Environment-reading entry points now have injected counterparts, including
+`run_with_env`, `bootstrap_for_tests_with_env`,
+`bootstrap_for_tests_with_config_and_env`, and the `TestCluster` `*_with_env`
+and `*_with_config_and_env` constructors. The async API provides matching
+`start_async_*_with_env` constructors. `PgEnvCfg::load_with_env` was already
+available.
 
-- `PgEnvCfg::load_with_env(Arc<E>)` (already present);
-- `run_with_env(Arc<E>)` and `bootstrap_for_tests_with_env(Arc<E>)`;
-- `bootstrap_for_tests_with_config_and_env(config, &env)`;
-- the `TestCluster` injected constructors: `new_with_env`,
-  `new_split_with_env`, and their `*_with_config_and_env` forms;
-- with `async-api`, `start_async_with_env`, `start_async_split_with_env`,
-  and their `*_with_config_and_env` forms.
+A test that previously changed process variables can provide a `MapEnv` to an
+injected constructor instead. For `pg-embed-setup-unpriv` 0.9.0, replace
+`pgtestkit` with `pg_embedded_setup_unpriv` in both imports below.
 
-A test that previously wrote variables with `scoped_env` now builds a `MapEnv`
-from the process values plus its overrides and calls the injected constructor:
+<!-- tested-example: migration-environment-injection -->
 
 ```rust,no_run
 use std::sync::Arc;
 
-use ortho_config::MapEnv;
-use pg_embedded_setup_unpriv::TestCluster;
+use pgtestkit::ortho_config::MapEnv;
+use pgtestkit::{BootstrapResult, TestCluster};
 
-# fn example() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
-let env = MapEnv::new()
-    .with_var("PG_PORT", "5544")
-    .with_var("PG_EMBEDDED_WORKER", "/usr/local/bin/pg_worker");
-let cluster = TestCluster::new_with_env(Arc::new(env))?;
-drop(cluster);
-# Ok(())
-# }
+fn example() -> BootstrapResult<()> {
+    let env = MapEnv::new()
+        .with_var("PG_PORT", "5544")
+        .with_var("PG_EMBEDDED_WORKER", "/usr/local/bin/pg_worker");
+    let cluster = TestCluster::new_with_env(Arc::new(env))?;
+    drop(cluster);
+    Ok(())
+}
 ```
 
-## 7. Import the test fixtures from `fixtures`
+`TestBootstrapSettings` also gains `orphan_watcher_enabled`, and its
+`binary_cache_dir` now always contains the directory materialized during
+bootstrap rather than only an explicit override.
 
-The `rstest` fixtures and shared-cluster helpers now have a documented home:
-`pg_embedded_setup_unpriv::fixtures`. It holds `test_cluster`,
-`shared_test_cluster`, `shared_test_cluster_handle`, `shared_cluster`,
-`shared_cluster_handle` and `shared_cluster_handle_with`; `BootstrapResult` is
-now a documented root export. These items previously rendered nowhere on
-docs.rs because they were re-exported from the internal `test_support` module,
-which stays hidden.
+## 7. Use the documented fixture module
 
-The change is additive. Every existing `test_support::…` path still compiles,
-so no import must change. Prefer the new path in new code, and move existing
-imports when convenient:
+The `rstest` fixtures and shared-cluster helpers now have a documented home in
+`pgtestkit::fixtures`. `BootstrapResult` is also a documented root export. The
+existing `test_support::…` fixture paths remain available, so this change is
+additive. New imports can use `fixtures::test_cluster`,
+`fixtures::shared_test_cluster`, `fixtures::shared_test_cluster_handle`, and
+the documented shared-cluster helpers.
 
-### Before: the internal path
+The earlier import used the hidden `test_support` module. This path remains
+available for compatibility, but new code should use `fixtures`. The examples
+below assume task 8 is complete. If the old package name is retained, replace
+`pgtestkit` with `pg_embedded_setup_unpriv` in each import; the old-name
+package has the same v0.9.0 fixture paths.
 
-```rust,no_run
-use pg_embedded_setup_unpriv::{test_support::test_cluster, TestCluster};
+<!-- tested-example: migration-fixtures-before -->
+
+```rust,test_harness,no_run
+use pgtestkit::{TestCluster, test_support::test_cluster};
 use rstest::rstest;
 
 #[rstest]
@@ -162,10 +194,10 @@ fn smoke(test_cluster: TestCluster) {
 }
 ```
 
-### After: the documented path
+<!-- tested-example: migration-fixtures-public-path -->
 
-```rust,no_run
-use pg_embedded_setup_unpriv::{fixtures::test_cluster, TestCluster};
+```rust,test_harness,no_run
+use pgtestkit::{TestCluster, fixtures::test_cluster};
 use rstest::rstest;
 
 #[rstest]
@@ -174,9 +206,17 @@ fn smoke(test_cluster: TestCluster) {
 }
 ```
 
-## 8. Raise the dependency requirement
+## 8. Move the dependency to `pgtestkit`
+
+Replace the `pg-embed-setup-unpriv` requirement with `pgtestkit`, then change
+the crate path in each `use` line from `pg_embedded_setup_unpriv` to
+`pgtestkit`. A project that runs the setup binary changes that command name too;
+[Moving from `pg-embed-setup-unpriv`](#moving-from-pg-embed-setup-unpriv) has
+the full list.
 
 ### Before: dependency requirement
+
+<!-- tested-example: migration-dependency-before -->
 
 ```toml
 pg-embed-setup-unpriv = "0.8.0"
@@ -184,8 +224,10 @@ pg-embed-setup-unpriv = "0.8.0"
 
 ### After: dependency requirement
 
+<!-- tested-example: migration-dependency-after -->
+
 ```toml
-pg-embed-setup-unpriv = "0.9.0"
+pgtestkit = "0.9.0"
 ```
 
 ## New extension metrics
@@ -201,6 +243,11 @@ pg-embed-setup-unpriv = "0.9.0"
 - `ExtensionFile(ExtensionFileOutcomeMetric)`, whether one file was written or
   reused.
 
+The download metric carries two further new enums,
+`ExtensionDownloadOutcomeMetric` and `ExtensionDownloadTargetMetric`, read
+through `outcome()`, `target()` and `attempts()`. That makes seven new public
+types in `observability`.
+
 `Metric` and the new value types are `#[non_exhaustive]`, so a recorder with a
 wildcard arm keeps compiling. The labels are closed enums: no name, URL, path,
 digest or message can reach a metric. A recorder that maps variants
@@ -208,37 +255,65 @@ individually can add the five new arms. See the metrics section of
 [`docs/extensions.md`](extensions.md#metrics) and the Observability section of
 [`docs/users-guide.md`](users-guide.md#observability) for the event boundaries.
 
+## Moving from `pg-embed-setup-unpriv`
+
+`pgtestkit` is the new package name for this project. Both package names have a
+v0.9.0 release with the same code. The old name will not be used again, and
+later releases will use only `pgtestkit`. The repository remains
+<https://github.com/leynos/pg-embed-setup-unpriv>.
+
+Three names change:
+
+| What changes    | `pg-embed-setup-unpriv`    | `pgtestkit` |
+| --------------- | -------------------------- | ----------- |
+| Cargo package   | `pg-embed-setup-unpriv`    | `pgtestkit` |
+| Rust crate path | `pg_embedded_setup_unpriv` | `pgtestkit` |
+| Setup binary    | `pg_embedded_setup_unpriv` | `pgtestkit` |
+
+_Table 2: Names that change with the move to `pgtestkit`._
+
+In practice that is the dependency line in `Cargo.toml`, each
+`use pg_embedded_setup_unpriv::…` line, and any script or CI step that runs or
+installs the setup binary, such as `cargo binstall`.
+
+Everything else keeps its name: the `pg_worker` binary, every `PG_*`
+environment variable including `PG_EMBEDDED_WORKER`, the `.pg.toml` file, the
+`pg_embed::observability` log target, and the cache and data directory layouts.
+Existing configuration, caches and CI environment therefore carry over.
+Projects that take the old-name v0.9.0 package can apply the other migration
+actions now and change package, crate, and command names when they move to a
+later `pgtestkit` release.
+
 ## What does not need to change
 
 The public `PgEnvCfg` fields, the `PG_*` environment names, `.pg.toml`
-discovery, and the CLI help and exit contracts are unchanged. The existing
-`TestCluster` constructors remain, now reading the process environment through
-the default `ProcessEnv` source; the new injected constructors sit beside them.
-What changes is how a selected configuration file fails, how configuration
-files and environment keys merge, how deep an `extends` chain may grow, that
-every lifecycle needs `pg_worker`, and that the library never changes the
-caller's process environment.
-
-`TestBootstrapSettings` gains an `orphan_watcher_enabled` field, and
-`binary_cache_dir` now always holds the directory materialized during bootstrap
-rather than only an explicit override.
+discovery, and the CLI help and exit contracts keep their names and roles.
+Existing `TestCluster` constructors remain available. The source-level caveat
+is the `ortho_config` trait bound in
+[task 4](#4-move-a-pinned-ortho_config-to-012). Configuration selection,
+environment merge conflicts, `extends` depth, worker availability, and
+process-environment handling have the changes described above.
 
 ## Migration checklist
 
 - [ ] Install `pg_worker`, set `PG_EMBEDDED_WORKER`, or supply a worker path.
-- [ ] Replace `ScopedEnv`/`scoped_env` with a `MapEnv` and an injected
-      constructor.
+- [ ] Replace process-environment mutation helpers with an injected source.
 - [ ] Make each non-empty `PG_CONFIG_PATH` readable, or unset it.
 - [ ] Remove scalar/object environment overlaps.
 - [ ] Keep each `extends` chain at 64 files or fewer.
 - [ ] Move any project-level `ortho_config` pin to 0.12.0.
+- [ ] Choose the old-name or `pgtestkit` v0.9.0 package. The old name has no
+      later releases.
+- [ ] When moving to `pgtestkit`, change the package, crate path, and setup
+      command names.
 - [ ] Optionally move fixture imports from `test_support` to `fixtures`.
-- [ ] Raise the `pg-embed-setup-unpriv` requirement to `0.9.0`.
 - [ ] Review whether your recorder maps the five new extension metrics by name.
 
 ## Common errors and fixes
 
 A selected file that does not exist:
+
+<!-- tested-example: migration-error-missing-file -->
 
 ```text
 Configuration file error in '/path/to/selected.toml': required configuration file not found
@@ -249,6 +324,8 @@ Configuration file error in '/path/to/selected.toml': required configuration fil
 
 A selected path that names a directory:
 
+<!-- tested-example: migration-error-directory -->
+
 ```text
 Configuration file error in '/path/to/config-dir': configuration path is not a regular file
 ```
@@ -258,15 +335,21 @@ Configuration file error in '/path/to/config-dir': configuration path is not a r
 
 A selected file that is not valid TOML:
 
+<!-- tested-example: migration-error-malformed -->
+
 ```text
 Configuration file error in '/path/to/selected.toml': TOML parse error at line 1, column 1
 ```
 
 - **Fix:** Correct the file, or select another file (task 1). The parse error
-  names the line and column.
+  names the line and column, and the full message goes on to quote the
+  offending line.
 
-A scalar and an object at the same environment path. The report begins
-`Failed to merge CLI with configuration:` and continues:
+A scalar and an object at the same environment path. From the setup binary or
+`PgEnvCfg::load()`, the line begins `Failed to merge CLI with configuration:`
+and continues:
+
+<!-- tested-example: migration-error-environment-conflict -->
 
 ```text
 environment key `port` conflicts: found object and number for key "PORT" in `PG_` environment variable(s)
@@ -276,12 +359,15 @@ environment key `port` conflicts: found object and number for key "PORT" in `PG_
 
 An `extends` chain deeper than 64 files:
 
+<!-- tested-example: migration-error-extends-depth -->
+
 ```text
 extends chain exceeds the maximum depth of 64 files: /path/to/.pg.toml -> /path/to/parent.toml -> ...
 ```
 
-- **Fix:** Flatten or split the chain so that it contains at most 64 files
-  (task 3). The error lists the chain in order.
+- **Fix:** Use the chain in the error to consolidate files in merge order.
+  Keep the inherited settings and child overrides, and count the selected file
+  towards the 64-file limit (task 3).
 
 ## Further reading
 
