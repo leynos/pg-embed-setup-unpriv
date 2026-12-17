@@ -1,5 +1,5 @@
 //! Exercises `postgresql-embedded` end-to-end while relying on
-//! `pgtestkit` to bootstrap directories as root before
+//! `pg_embedded_setup_unpriv` to bootstrap directories as root before
 //! downgrading to the `nobody` user for database operations.
 #![cfg(all(unix, feature = "privileged-tests"))]
 use std::{io::Write, time::Duration};
@@ -12,7 +12,7 @@ use diesel::{
     sql_types::{Int4, Text},
 };
 use nix::unistd::{User, fchown, geteuid};
-use pgtestkit::{
+use pg_embedded_setup_unpriv::{
     PgEnvCfg,
     worker_process_test_api::{WorkerOperation, WorkerRequestArgs},
 };
@@ -160,7 +160,7 @@ fn run_e2e_test(config: &TestConfig) -> Result<()> {
 
 fn bootstrap_postgres_environment(config: &TestConfig) -> Result<Option<BootstrapContext>> {
     let env = std::sync::Arc::new(injected_env(config.bootstrap_env()));
-    if let Err(err) = pgtestkit::run_with_env(std::sync::Arc::clone(&env)) {
+    if let Err(err) = pg_embedded_setup_unpriv::run_with_env(std::sync::Arc::clone(&env)) {
         let message = err.to_string();
         if message.contains("rate limit exceeded") {
             tracing::warn!("Skipping e2e postgres test: {message}");

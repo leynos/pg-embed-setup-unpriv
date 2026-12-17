@@ -15,7 +15,7 @@ use cap_std::{ambient_authority, fs::Dir};
 use color_eyre::eyre::{Context, ContextCompat, Result, ensure};
 use documentation_examples::documented_example;
 use ortho_config::{MapEnv, OrthoConfig};
-use pgtestkit::PgEnvCfg;
+use pg_embedded_setup_unpriv::PgEnvCfg;
 use rstest::{fixture, rstest};
 use tempfile::TempDir;
 
@@ -37,7 +37,7 @@ fn project() -> TempDir {
 
 /// Run the setup binary in `project` with only the given `PG_*` variables.
 fn setup_stderr(project: &Path, variables: &[(&str, &str)]) -> Result<String> {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_pgtestkit"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_pg_embedded_setup_unpriv"));
     command
         .current_dir(project)
         .env_clear()
@@ -194,7 +194,7 @@ fn sixty_four_files_load_the_inherited_port(project: TempDir) -> Result<()> {
     let env = MapEnv::new()
         .with_current_dir(project.path())
         .with_var("PG_CONFIG_PATH", project.path().join(".pg.toml"));
-    let cfg = PgEnvCfg::load_from_iter_with_env(["pgtestkit"], Arc::new(env))
+    let cfg = PgEnvCfg::load_from_iter_with_env(["pg_embedded_setup_unpriv"], Arc::new(env))
         .map_err(|error| color_eyre::eyre::eyre!("64 files should load: {error:?}"))?;
     ensure!(
         cfg.port == Some(5543),

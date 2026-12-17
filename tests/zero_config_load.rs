@@ -18,7 +18,7 @@ use std::{io::Write, path::Path, process::Command, sync::Arc};
 use cap_std::{ambient_authority, fs::Dir};
 use color_eyre::eyre::{Result, eyre};
 use ortho_config::MapEnv;
-use pgtestkit::PgEnvCfg;
+use pg_embedded_setup_unpriv::PgEnvCfg;
 use rstest::{fixture, rstest};
 use tempfile::TempDir;
 

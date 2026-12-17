@@ -36,7 +36,7 @@ impl BinaryCacheConfig {
     ///
     /// ```
     /// use ortho_config::MapEnv;
-    /// use pgtestkit::cache::BinaryCacheConfig;
+    /// use pg_embedded_setup_unpriv::cache::BinaryCacheConfig;
     ///
     /// let env = MapEnv::new().with_var("PG_BINARY_CACHE_DIR", "/tmp/binaries");
     /// let config = BinaryCacheConfig::from_env(&env);
@@ -70,7 +70,7 @@ impl Default for BinaryCacheConfig {
 /// # Examples
 ///
 /// ```
-/// use pgtestkit::cache::resolve_cache_dir;
+/// use pg_embedded_setup_unpriv::cache::resolve_cache_dir;
 ///
 /// let cache_dir = resolve_cache_dir();
 /// assert!(!cache_dir.as_str().is_empty());
@@ -92,7 +92,7 @@ pub fn resolve_cache_dir() -> Utf8PathBuf { resolve_cache_dir_with(&ProcessEnv, 
 ///
 /// ```
 /// use ortho_config::MapEnv;
-/// use pgtestkit::cache::resolve_cache_dir_with_env;
+/// use pg_embedded_setup_unpriv::cache::resolve_cache_dir_with_env;
 ///
 /// let env = MapEnv::new().with_var("XDG_CACHE_HOME", "/tmp/cache-home");
 /// let cache = resolve_cache_dir_with_env(&env);

@@ -11,7 +11,7 @@ mod cluster_skip;
 mod skip;
 
 use cluster_skip::cluster_skip_message;
-use pgtestkit::{
+use pg_embedded_setup_unpriv::{
     BootstrapError,
     test_support::{injected_env_with, shared_cluster_handle_in},
 };

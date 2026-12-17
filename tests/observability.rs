@@ -5,7 +5,7 @@ use std::{cell::RefCell, ffi::OsString, fs, os::unix::fs::PermissionsExt};
 
 use camino::{Utf8Path, Utf8PathBuf};
 use color_eyre::eyre::{Context, Report, Result, ensure, eyre};
-use pgtestkit::{
+use pg_embedded_setup_unpriv::{
     BootstrapResult,
     TestCluster,
     WorkerOperation,

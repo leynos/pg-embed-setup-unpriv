@@ -16,7 +16,7 @@ use std::{
 };
 
 use color_eyre::eyre::{Result, ensure, eyre};
-use pgtestkit::{BootstrapErrorKind, bootstrap_for_tests_with_env};
+use pg_embedded_setup_unpriv::{BootstrapErrorKind, bootstrap_for_tests_with_env};
 use rstest::rstest;
 
 #[path = "support/cap_fs_bootstrap.rs"]

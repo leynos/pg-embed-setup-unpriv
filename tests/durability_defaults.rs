@@ -8,7 +8,7 @@
 use std::path::Path;
 
 use diesel::{RunQueryDsl, sql_types::Text};
-use pgtestkit::test_support;
+use pg_embedded_setup_unpriv::test_support;
 
 #[path = "support/cluster_children.rs"]
 #[expect(

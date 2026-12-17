@@ -25,7 +25,7 @@ pub(crate) const MISSING_PSQL_MESSAGE: &str = "PGPASSWORD is unset or empty";
 /// The command that keeps a cluster alive.
 pub(crate) const EXAMPLE_MARKER: &str = "--example root_playbook_cluster";
 /// The setup-only command.
-pub(crate) const SETUP_MARKER: &str = "--bin pgtestkit";
+pub(crate) const SETUP_MARKER: &str = "--bin pg_embedded_setup_unpriv";
 /// The password the documented blocks must hand to their commands.
 pub(crate) const SECRET: Secret<'static> = Secret("root-playbook-secret");
 /// A password with the characters a careless read or echo would alter.

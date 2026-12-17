@@ -44,7 +44,7 @@ impl ManifestSource {
     ///
     /// ```
     /// use camino::Utf8PathBuf;
-    /// use pgtestkit::extensions::ManifestSource;
+    /// use pg_embedded_setup_unpriv::extensions::ManifestSource;
     ///
     /// let path = ManifestSource::Path {
     ///     path: Utf8PathBuf::from("/srv/extensions/manifest.json"),

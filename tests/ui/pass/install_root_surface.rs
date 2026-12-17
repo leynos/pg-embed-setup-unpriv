@@ -6,7 +6,7 @@
 //! consumer crate.
 
 use camino::Utf8Path;
-use pgtestkit::{MIN_MAX_CONNECTIONS, PgEnvCfg, default_paths_under};
+use pg_embedded_setup_unpriv::{MIN_MAX_CONNECTIONS, PgEnvCfg, default_paths_under};
 
 /// Exercises the install-root helpers and the `PgEnvCfg` conversion.
 ///

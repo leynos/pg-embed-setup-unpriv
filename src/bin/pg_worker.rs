@@ -9,7 +9,7 @@ use std::{
 };
 
 use camino::{Utf8Component, Utf8Path, Utf8PathBuf};
-use pgtestkit::{
+use pg_embedded_setup_unpriv::{
     ambient_dir_and_path,
     worker::{PlainSecret, WorkerPayload},
 };
@@ -65,7 +65,8 @@ impl WorkerError {
     /// it; every other failure exits `1`.
     fn exit_code(&self) -> u8 {
         if self.is_transient() {
-            u8::try_from(pgtestkit::worker::TRANSIENT_EXIT_CODE).unwrap_or(EXIT_CODE_FAILURE)
+            u8::try_from(pg_embedded_setup_unpriv::worker::TRANSIENT_EXIT_CODE)
+                .unwrap_or(EXIT_CODE_FAILURE)
         } else {
             EXIT_CODE_FAILURE
         }
@@ -264,10 +265,12 @@ fn is_setup_complete(pg: &PostgreSQL, data_dir: &Utf8Path) -> bool {
 
 async fn run_setup(pg: &mut PostgreSQL) -> Result<(), WorkerError> {
     let settings = pg.settings().clone();
-    tokio::task::spawn_blocking(move || pgtestkit::worker::initialize_without_sync(&settings))
-        .await
-        .map_err(|e| WorkerError::PostgresOperation(format!("initdb task failed: {e}")))?
-        .map_err(|e| WorkerError::Transient(format!("setup failed: {e}")))?;
+    tokio::task::spawn_blocking(move || {
+        pg_embedded_setup_unpriv::worker::initialize_without_sync(&settings)
+    })
+    .await
+    .map_err(|e| WorkerError::PostgresOperation(format!("initdb task failed: {e}")))?
+    .map_err(|e| WorkerError::Transient(format!("setup failed: {e}")))?;
     pg.setup().await.map_err(|error| setup_error(&error))
 }
 

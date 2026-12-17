@@ -6,7 +6,11 @@
 
 use std::path::Path;
 
-use pgtestkit::test_support::{PostmasterPid, process_is_running, read_postmaster_pid};
+use pg_embedded_setup_unpriv::test_support::{
+    PostmasterPid,
+    process_is_running,
+    read_postmaster_pid,
+};
 
 /// Exercises the public test-support signatures against a missing PID file.
 ///

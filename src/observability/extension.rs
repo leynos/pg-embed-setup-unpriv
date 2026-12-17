@@ -142,7 +142,7 @@ impl ExtensionDownloadMetric {
     /// # Examples
     ///
     /// ```
-    /// use pgtestkit::observability::{
+    /// use pg_embedded_setup_unpriv::observability::{
     ///     ExtensionDownloadMetric,
     ///     ExtensionDownloadOutcomeMetric,
     ///     ExtensionDownloadTargetMetric,

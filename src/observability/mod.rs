@@ -120,7 +120,11 @@ pub enum Metric {
 /// ```
 /// use std::sync::{Arc, Mutex};
 ///
-/// use pgtestkit::observability::{Metric, MetricsRecorder, install_metrics_recorder};
+/// use pg_embedded_setup_unpriv::observability::{
+///     Metric,
+///     MetricsRecorder,
+///     install_metrics_recorder,
+/// };
 ///
 /// #[derive(Default)]
 /// struct Collected(Mutex<Vec<Metric>>);
@@ -173,7 +177,11 @@ impl Drop for MetricsRecorderGuard {
 /// ```
 /// use std::sync::{Arc, Mutex};
 ///
-/// use pgtestkit::observability::{Metric, MetricsRecorder, install_metrics_recorder};
+/// use pg_embedded_setup_unpriv::observability::{
+///     Metric,
+///     MetricsRecorder,
+///     install_metrics_recorder,
+/// };
 ///
 /// #[derive(Default)]
 /// struct Counting(Mutex<usize>);

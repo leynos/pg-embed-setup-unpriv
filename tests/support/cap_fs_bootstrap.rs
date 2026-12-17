@@ -2,7 +2,10 @@
 
 use camino::Utf8Path;
 use color_eyre::eyre::{Context, Result};
-use pgtestkit::test_support::{ambient_dir_and_path, set_permissions as shared_set_permissions};
+use pg_embedded_setup_unpriv::test_support::{
+    ambient_dir_and_path,
+    set_permissions as shared_set_permissions,
+};
 
 /// Splits an absolute or relative path into a capability directory and the relative path.
 ///

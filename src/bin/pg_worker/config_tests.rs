@@ -2,7 +2,7 @@
 
 use std::{ffi::OsString, fs};
 
-use pgtestkit::test_support::in_child_process;
+use pg_embedded_setup_unpriv::test_support::in_child_process;
 use rstest::rstest;
 use tempfile::tempdir;
 

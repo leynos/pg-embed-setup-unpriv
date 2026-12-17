@@ -41,14 +41,14 @@ use crate::{CleanupMode, TestBootstrapSettings, observability::LOG_TARGET};
 /// a handle and guard pair:
 ///
 /// ```no_run
-/// use pgtestkit::TestCluster;
+/// use pg_embedded_setup_unpriv::TestCluster;
 ///
 /// let (handle, guard) = TestCluster::new_split()?;
 /// // handle: ClusterHandle (Send + Sync)
 /// // guard: ClusterGuard (!Send, manages lifecycle)
 ///
 /// // When guard drops, the cluster shuts down
-/// # Ok::<(), pgtestkit::BootstrapError>(())
+/// # Ok::<(), pg_embedded_setup_unpriv::BootstrapError>(())
 /// ```
 ///
 /// # Shared Cluster Pattern
@@ -61,7 +61,7 @@ use crate::{CleanupMode, TestBootstrapSettings, observability::LOG_TARGET};
 /// ```no_run
 /// use std::sync::OnceLock;
 ///
-/// use pgtestkit::{ClusterHandle, TestCluster};
+/// use pg_embedded_setup_unpriv::{ClusterHandle, TestCluster};
 ///
 /// static SHARED: OnceLock<ClusterHandle> = OnceLock::new();
 ///
@@ -134,9 +134,9 @@ impl ClusterGuard {
     ///
     /// # Examples
     /// ```no_run
-    /// use pgtestkit::{CleanupMode, TestCluster};
+    /// use pg_embedded_setup_unpriv::{CleanupMode, TestCluster};
     ///
-    /// # fn main() -> pgtestkit::BootstrapResult<()> {
+    /// # fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
     /// let (handle, guard) = TestCluster::new_split()?;
     /// let guard = guard.with_cleanup_mode(CleanupMode::None);
     /// # drop(handle);

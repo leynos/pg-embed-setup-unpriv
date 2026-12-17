@@ -1,7 +1,7 @@
 //! Tests for default and overridden PostgreSQL version requirements.
 
 use color_eyre::eyre::{ensure, eyre};
-use pgtestkit::PgEnvCfg;
+use pg_embedded_setup_unpriv::PgEnvCfg;
 use postgresql_embedded::VersionReq;
 use rstest::rstest;
 

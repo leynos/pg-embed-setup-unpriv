@@ -8,7 +8,7 @@ elevated privileges on Linux, where the helper prepares directories for the
 ## Prerequisites
 
 - Root or elevated privileges on Linux
-- `pgtestkit` binary built and available
+- `pg_embedded_setup_unpriv` binary built and available
 - `pg_worker` binary built, with `PG_EMBEDDED_WORKER` set to its absolute path
   in the elevated shell
 - PostgreSQL version configured via environment variables or defaults
@@ -101,7 +101,7 @@ through the worker subprocess.
 
 <!-- tested-example: root-playbook-raii-helper -->
 ```rust
-use pgtestkit::TestCluster;
+use pg_embedded_setup_unpriv::TestCluster;
 
 // Start the cluster; the guard stops it when dropped.
 let cluster = TestCluster::new().expect("failed to start cluster");
@@ -116,8 +116,9 @@ let conn_str = cluster.connection().database_url("postgres");
 ### Incremental setup and start
 
 Separate setup and start steps allow customization between initialization and
-launching the server process. The `pgtestkit` CLI is the setup-only entry
-point: it initializes the cluster and leaves the server stopped.
+launching the server process. The `pg_embedded_setup_unpriv` CLI is the
+setup-only entry point: it initializes the cluster and leaves the server
+stopped.
 
 Read a strong, unique password as in the full bootstrap, running this step on
 its own:
@@ -144,7 +145,7 @@ if [ -z "${PG_PASSWORD:+set}" ]; then
   false
 else
   export PG_PASSWORD
-  cargo run --release --bin pgtestkit
+  cargo run --release --bin pg_embedded_setup_unpriv
 fi
 ```
 
@@ -167,7 +168,7 @@ unset value):
 
 <!-- tested-example: root-playbook-incremental-direct -->
 ```sh
-cargo run --release --bin pgtestkit
+cargo run --release --bin pg_embedded_setup_unpriv
 ```
 
 Both then reuse the password stored in `$PG_RUNTIME_DIR/.pgpass`.
@@ -379,7 +380,7 @@ playbook example selects `CleanupMode::None` to keep both.
 
 <!-- tested-example: root-playbook-raii-cleanup -->
 ```rust
-use pgtestkit::{CleanupMode, TestCluster};
+use pg_embedded_setup_unpriv::{CleanupMode, TestCluster};
 
 {
     // The default mode stops the server and removes the data directory.
@@ -408,10 +409,10 @@ redundant work.
 <!-- tested-example: root-playbook-rerun-setup -->
 ```bash
 # First setup - creates directories and initializes the cluster.
-cargo run --release --bin pgtestkit
+cargo run --release --bin pg_embedded_setup_unpriv
 
 # Subsequent setups - verify the prepared directories and skip finished work.
-cargo run --release --bin pgtestkit
+cargo run --release --bin pg_embedded_setup_unpriv
 ```
 
 Root executions re-apply ownership and permissions on every invocation to
@@ -447,7 +448,7 @@ ls -ld "$PG_RUNTIME_DIR" "$PG_DATA_DIR"
 chown -R "nobody:$(id -gn nobody)" "$PG_RUNTIME_DIR" "$PG_DATA_DIR"
 
 # Re-run setup to verify
-cargo run --release --bin pgtestkit
+cargo run --release --bin pg_embedded_setup_unpriv
 ```
 
 ### Port already in use
@@ -497,5 +498,5 @@ export PG_DATA_DIR="/var/tmp/pg-embedded-testing/data"
 mv "$PG_DATA_DIR" "$PG_DATA_DIR.corrupted"
 
 # Re-running setup creates a fresh data directory
-cargo run --release --bin pgtestkit
+cargo run --release --bin pg_embedded_setup_unpriv
 ```

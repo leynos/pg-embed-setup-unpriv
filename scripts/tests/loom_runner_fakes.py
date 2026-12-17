@@ -179,7 +179,7 @@ class FakeRunner:
             artefact = {
                 "reason": "compiler-artifact",
                 "target": {
-                    "name": "pgtestkit",
+                    "name": "pg_embedded_setup_unpriv",
                     "kind": ["lib"],
                     "test": True,
                 },

@@ -14,7 +14,7 @@ mod skip;
 
 use cluster_skip::cluster_skip_message;
 use color_eyre::eyre::{Result, ensure};
-use pgtestkit::TestCluster;
+use pg_embedded_setup_unpriv::TestCluster;
 use rstest::rstest;
 use serial::{ScenarioSerialGuard, serial_guard};
 use tracing::warn;
@@ -68,16 +68,23 @@ enum SkipOrFail {
 
 /// Creates a cluster, returning `SkipOrFail::Skip` when the environment cannot
 /// support cluster creation, and `SkipOrFail::Fail` for unexpected errors.
-fn create_cluster()
--> std::result::Result<(pgtestkit::ClusterHandle, pgtestkit::ClusterGuard), SkipOrFail> {
-    TestCluster::new_split_with_env(std::sync::Arc::new(pgtestkit::test_support::injected_env()))
-        .map_err(|err| {
-            let message = err.to_string();
-            let debug = format!("{err:?}");
-            if should_skip(&message, &debug) {
-                SkipOrFail::Skip(message)
-            } else {
-                SkipOrFail::Fail(err.into())
-            }
-        })
+fn create_cluster() -> std::result::Result<
+    (
+        pg_embedded_setup_unpriv::ClusterHandle,
+        pg_embedded_setup_unpriv::ClusterGuard,
+    ),
+    SkipOrFail,
+> {
+    TestCluster::new_split_with_env(std::sync::Arc::new(
+        pg_embedded_setup_unpriv::test_support::injected_env(),
+    ))
+    .map_err(|err| {
+        let message = err.to_string();
+        let debug = format!("{err:?}");
+        if should_skip(&message, &debug) {
+            SkipOrFail::Skip(message)
+        } else {
+            SkipOrFail::Fail(err.into())
+        }
+    })
 }

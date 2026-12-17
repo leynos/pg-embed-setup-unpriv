@@ -15,19 +15,19 @@
 //! | `PG_EXTENSIONS_CACHE_DIR` | Where verified archives are kept between runs |
 //!
 //! [`TestCluster`](crate::TestCluster), [`bootstrap_for_tests`](crate::bootstrap_for_tests)
-//! and the `pgtestkit` CLI honour them automatically; consumers
+//! and the `pg_embedded_setup_unpriv` CLI honour them automatically; consumers
 //! that manage their own `Settings` can call [`install_extensions`] directly.
 //!
 //! # Examples
 //!
 //! ```no_run
 //! use camino::Utf8Path;
-//! use pgtestkit::{
+//! use pg_embedded_setup_unpriv::{
 //!     PgEnvCfg,
 //!     extensions::{ExtensionRequest, install_extensions},
 //! };
 //!
-//! # fn main() -> pgtestkit::BootstrapResult<()> {
+//! # fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
 //! let cfg = PgEnvCfg::load()?;
 //! if let Some(request) = ExtensionRequest::from_config(&cfg)? {
 //!     let installed = install_extensions(&request, Utf8Path::new("/var/tmp/pg/install/17.11.0"))?;
@@ -135,7 +135,7 @@ pub struct InstalledExtension {
 /// # Examples
 ///
 /// ```
-/// use pgtestkit::extensions::compile_target;
+/// use pg_embedded_setup_unpriv::extensions::compile_target;
 ///
 /// let target = compile_target();
 /// assert!(!target.is_empty(), "the target triple is always known");
@@ -187,14 +187,14 @@ pub(crate) const fn extension_error(kind: BootstrapErrorKind, report: Report) ->
 ///
 /// ```no_run
 /// use camino::{Utf8Path, Utf8PathBuf};
-/// use pgtestkit::extensions::{
+/// use pg_embedded_setup_unpriv::extensions::{
 ///     ExtensionName,
 ///     ExtensionRequest,
 ///     ManifestSource,
 ///     install_extensions,
 /// };
 ///
-/// # fn main() -> pgtestkit::BootstrapResult<()> {
+/// # fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
 /// let request = ExtensionRequest {
 ///     names: vec![ExtensionName::new("vector")?],
 ///     manifest: ManifestSource::Path {
@@ -239,12 +239,12 @@ pub fn install_extensions(
 ///
 /// ```no_run
 /// use camino::Utf8PathBuf;
-/// use pgtestkit::{
+/// use pg_embedded_setup_unpriv::{
 ///     PgEnvCfg,
 ///     extensions::{ExtensionRequest, install_extensions_async},
 /// };
 ///
-/// # async fn run() -> pgtestkit::BootstrapResult<()> {
+/// # async fn run() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
 /// let cfg = PgEnvCfg::load()?;
 /// if let Some(request) = ExtensionRequest::from_config(&cfg)? {
 ///     let installed =

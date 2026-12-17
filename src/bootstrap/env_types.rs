@@ -13,7 +13,7 @@ pub(super) struct TimezoneEnv {
 /// # Examples
 /// ```
 /// use camino::Utf8PathBuf;
-/// use pgtestkit::TestBootstrapEnvironment;
+/// use pg_embedded_setup_unpriv::TestBootstrapEnvironment;
 ///
 /// let environment = TestBootstrapEnvironment {
 ///     home: Utf8PathBuf::from("/tmp/home"),
@@ -62,7 +62,7 @@ impl TestBootstrapEnvironment {
     /// # Examples
     /// ```
     /// use camino::Utf8PathBuf;
-    /// use pgtestkit::TestBootstrapEnvironment;
+    /// use pg_embedded_setup_unpriv::TestBootstrapEnvironment;
     ///
     /// let env = TestBootstrapEnvironment {
     ///     home: Utf8PathBuf::from("/tmp/home"),

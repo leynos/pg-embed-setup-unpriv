@@ -7,7 +7,7 @@
 //! ```no_run
 //! use std::{error::Error, time::Duration};
 //!
-//! use pgtestkit::worker::{SettingsSnapshot, WorkerPayload};
+//! use pg_embedded_setup_unpriv::worker::{SettingsSnapshot, WorkerPayload};
 //! use postgresql_embedded::Settings;
 //!
 //! fn main() -> Result<(), Box<dyn Error>> {

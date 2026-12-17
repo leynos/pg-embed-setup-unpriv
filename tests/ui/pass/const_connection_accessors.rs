@@ -9,7 +9,7 @@
 //! `tests/ui.rs` includes this as a module of the `ui` integration test on
 //! every platform.
 
-use pgtestkit::{ConnectionMetadata, TestClusterConnection};
+use pg_embedded_setup_unpriv::{ConnectionMetadata, TestClusterConnection};
 
 const fn metadata_host(metadata: &ConnectionMetadata) -> &str { metadata.host() }
 

@@ -90,7 +90,7 @@ def safe_release_component(draw: st.DrawFn) -> str:
 def write_manifest(repo: Path, version: str = "0.5.1") -> Path:
     """Write the minimal manifest needed by the packager."""
     manifest = repo / "Cargo.toml"
-    manifest.write_text(f'[package]\nname = "pgtestkit"\nversion = "{version}"\n')
+    manifest.write_text(f'[package]\nname = "pg-embed-setup-unpriv"\nversion = "{version}"\n')
     return manifest
 
 
@@ -219,7 +219,7 @@ def test_main_builds_and_stages_selected_release_binaries(
         )
 
     archive = Path(capsys.readouterr().out.strip())
-    root = "pgtestkit-x86_64-unknown-linux-gnu-v0.5.1"
+    root = "pg-embed-setup-unpriv-x86_64-unknown-linux-gnu-v0.5.1"
     assert archive == tmp_path / "dist" / f"{root}.tgz"
     assert archive_members(archive) == [
         root,

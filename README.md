@@ -1,11 +1,11 @@
-# pgtestkit
+# pg-embed-setup-unpriv
 
 [![Ask DeepWiki][dw]][deepwiki] [![Crates.io Version][crates]][package]
 
 [dw]: https://deepwiki.com/badge.svg
 [deepwiki]: https://deepwiki.com/leynos/pg-embed-setup-unpriv
-[crates]: https://img.shields.io/crates/v/pgtestkit "crates.io package"
-[package]: https://crates.io/crates/pgtestkit
+[crates]: https://img.shields.io/crates/v/pg-embed-setup-unpriv "crates.io package"
+[package]: https://crates.io/crates/pg-embed-setup-unpriv
 
 *Zero-configuration PostgreSQL test fixtures for Rust, for root and
 unprivileged workflows.*
@@ -16,16 +16,13 @@ environment variables, and no clean-up code.
 
 A [df12 Productions](https://df12.studio/) project.
 
-> **Formerly `pg-embed-setup-unpriv`.** The planned v0.9.0 release ships under
-> both names. It is the first release under `pgtestkit` and the final one under
-> `pg-embed-setup-unpriv`; later releases use only `pgtestkit`. Moving an
-> existing project means changing three names, which the
-> [migration guide](docs/v0-9-0-migration-guide.md#moving-from-pg-embed-setup-unpriv)
-> lists.
+> **Final release under this name.** Version 0.9.0 also ships as
+> `pgtestkit`. Later releases use only `pgtestkit`. See the
+> [migration guide](docs/v0-9-0-migration-guide.md).
 
 ______________________________________________________________________
 
-## Why pgtestkit?
+## Why pg-embed-setup-unpriv?
 
 Integration tests against PostgreSQL should be straightforward, but
 environments vary: CI containers often run as root, developer laptops do not,
@@ -50,8 +47,8 @@ ______________________________________________________________________
 ### Installation
 
 Every cluster uses `pg_worker`. Install the matching release with
-`cargo binstall pgtestkit@0.9.0` and keep its binaries on `PATH`, or set
-`PG_EMBEDDED_WORKER` to the absolute path of that worker. Adding a Cargo
+`cargo binstall pg-embed-setup-unpriv@0.9.0` and keep its binaries on `PATH`,
+or set `PG_EMBEDDED_WORKER` to the absolute path of that worker. Adding a Cargo
 dependency alone does not install executables.
 
 Add the crate and `rstest` to `Cargo.toml` as test-only dependencies:
@@ -60,7 +57,7 @@ Add the crate and `rstest` to `Cargo.toml` as test-only dependencies:
 
 ```toml
 [dev-dependencies]
-pgtestkit = "0.9.0"
+pg-embed-setup-unpriv = "0.9.0"
 rstest = "0.28"
 ```
 
@@ -71,7 +68,7 @@ Create `tests/database.rs`:
 <!-- tested-example: readme-basic-usage -->
 
 ```rust,test_harness,no_run
-use pgtestkit::{fixtures::test_cluster, TestCluster};
+use pg_embedded_setup_unpriv::{fixtures::test_cluster, TestCluster};
 use rstest::rstest;
 
 #[rstest]
@@ -122,9 +119,9 @@ ______________________________________________________________________
   server starts.
 - **Observability**: Tracing spans and bounded metrics describe each lifecycle
   step, with sensitive values redacted.
-- **Command-line helper**: `cargo binstall pgtestkit` installs
-  prebuilt binaries for Linux, macOS, and Windows that prepare a cluster or
-  warm a CI cache from a shell.
+- **Command-line helper**: `cargo binstall pg-embed-setup-unpriv` installs
+  both binaries, building from source if needed, to prepare a cluster or warm a
+  CI cache from a shell.
 
 [df12-pg-extensions]: https://github.com/leynos/df12-pg-extensions
 

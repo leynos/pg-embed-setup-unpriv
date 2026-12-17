@@ -20,7 +20,7 @@ use super::worker_env;
 ///
 /// ```
 /// use ortho_config::EnvSource;
-/// use pgtestkit::test_support::injected_env;
+/// use pg_embedded_setup_unpriv::test_support::injected_env;
 ///
 /// let env = injected_env();
 /// assert_eq!(env.get("PATH"), std::env::var_os("PATH"));
@@ -41,7 +41,7 @@ pub fn injected_env() -> MapEnv {
 ///
 /// ```
 /// use ortho_config::EnvSource;
-/// use pgtestkit::test_support::injected_env_with;
+/// use pg_embedded_setup_unpriv::test_support::injected_env_with;
 ///
 /// let env = injected_env_with([("PG_PORT", Some("5544")), ("TZ", None)]);
 /// assert_eq!(env.get("PG_PORT").as_deref(), Some("5544".as_ref()));

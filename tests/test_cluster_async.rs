@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use color_eyre::eyre::{Result, ensure};
 use ortho_config::EnvSource;
-use pgtestkit::TestCluster;
+use pg_embedded_setup_unpriv::TestCluster;
 use rstest::rstest;
 
 #[path = "support/cap_fs_bootstrap.rs"]

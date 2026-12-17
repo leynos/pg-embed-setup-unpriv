@@ -63,7 +63,7 @@ struct CacheSettings {
 /// The CI example warms the cache used by the following test step.
 pub(super) fn assert_ci_example(example: &DocumentedExample) -> Result<()> {
     assert_known_variables(example)?;
-    let binary = std::path::Path::new(env!("CARGO_BIN_EXE_pgtestkit"))
+    let binary = std::path::Path::new(env!("CARGO_BIN_EXE_pg_embedded_setup_unpriv"))
         .file_stem()
         .and_then(|stem| stem.to_str())
         .context("the setup binary has a UTF-8 name")?;

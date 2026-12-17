@@ -21,7 +21,7 @@ use std::{
 
 use camino::{Utf8Path, Utf8PathBuf};
 use color_eyre::eyre::{Context, eyre};
-use pgtestkit::{
+use pg_embedded_setup_unpriv::{
     BootstrapError,
     BootstrapResult,
     worker_process_test_api::{

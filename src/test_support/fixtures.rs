@@ -24,7 +24,7 @@ use crate::{
 ///
 /// # Examples
 /// ```rust
-/// use pgtestkit::test_support::test_runtime;
+/// use pg_embedded_setup_unpriv::test_support::test_runtime;
 ///
 /// # fn demo() -> color_eyre::eyre::Result<()> {
 /// let runtime = test_runtime()?;
@@ -44,7 +44,7 @@ pub fn test_runtime() -> Result<Runtime> {
 ///
 /// # Examples
 /// ```rust
-/// use pgtestkit::test_support::dummy_environment;
+/// use pg_embedded_setup_unpriv::test_support::dummy_environment;
 ///
 /// let env = dummy_environment();
 /// assert_eq!(env.timezone, "UTC");
@@ -65,7 +65,7 @@ pub fn dummy_environment() -> TestBootstrapEnvironment {
 ///
 /// # Examples
 /// ```rust
-/// use pgtestkit::{ExecutionPrivileges, test_support::dummy_settings};
+/// use pg_embedded_setup_unpriv::{ExecutionPrivileges, test_support::dummy_settings};
 ///
 /// let settings = dummy_settings(ExecutionPrivileges::Unprivileged);
 /// assert_eq!(settings.privileges, ExecutionPrivileges::Unprivileged);
@@ -141,8 +141,8 @@ pub fn shared_test_cluster() -> &'static TestCluster {
 ///
 /// ```ignore
 /// use rstest::rstest;
-/// use pgtestkit::test_support::shared_test_cluster_handle;
-/// use pgtestkit::ClusterHandle;
+/// use pg_embedded_setup_unpriv::test_support::shared_test_cluster_handle;
+/// use pg_embedded_setup_unpriv::ClusterHandle;
 ///
 /// #[rstest]
 /// #[timeout(std::time::Duration::from_secs(30))]

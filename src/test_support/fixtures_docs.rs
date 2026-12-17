@@ -15,7 +15,7 @@ use crate::{ClusterHandle, TestCluster, test_support::fixtures as runtime_fixtur
 ///
 /// # Examples
 /// ```no_run
-/// use pgtestkit::{TestCluster, fixtures::test_cluster};
+/// use pg_embedded_setup_unpriv::{TestCluster, fixtures::test_cluster};
 /// use rstest::rstest;
 ///
 /// #[rstest]
@@ -42,7 +42,7 @@ pub fn test_cluster() -> TestCluster { runtime_fixtures::test_cluster() }
 /// # Examples
 ///
 /// ```no_run
-/// use pgtestkit::{TestCluster, fixtures::shared_test_cluster};
+/// use pg_embedded_setup_unpriv::{TestCluster, fixtures::shared_test_cluster};
 /// use rstest::rstest;
 ///
 /// #[rstest]
@@ -70,7 +70,7 @@ pub fn shared_test_cluster() -> &'static TestCluster { runtime_fixtures::shared_
 /// # Examples
 ///
 /// ```no_run
-/// use pgtestkit::{ClusterHandle, fixtures::shared_test_cluster_handle};
+/// use pg_embedded_setup_unpriv::{ClusterHandle, fixtures::shared_test_cluster_handle};
 /// use rstest::rstest;
 ///
 /// #[rstest]

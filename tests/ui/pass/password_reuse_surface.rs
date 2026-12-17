@@ -7,7 +7,7 @@
 //! exhaustively matchable from a consumer crate.
 
 use camino::Utf8Path;
-use pgtestkit::{
+use pg_embedded_setup_unpriv::{
     BootstrapErrorKind,
     PasswordReuseOutcome,
     PgEnvCfg,

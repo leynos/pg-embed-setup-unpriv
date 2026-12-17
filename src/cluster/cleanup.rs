@@ -41,7 +41,7 @@ impl DirectoryLabel {
 ///
 /// # Examples
 /// ```rust,ignore
-/// # use pgtestkit::test_support::fixtures::test_cluster;
+/// # use pg_embedded_setup_unpriv::test_support::fixtures::test_cluster;
 /// # let _ = test_cluster();
 /// ```
 pub(super) fn cleanup_worker_managed_with_runtime(
@@ -71,16 +71,16 @@ pub(super) fn cleanup_worker_managed_with_runtime(
 ///
 /// # Examples
 /// ```rust,ignore
-/// # use pgtestkit::{CleanupMode, TestCluster};
+/// # use pg_embedded_setup_unpriv::{CleanupMode, TestCluster};
 /// # let cluster = TestCluster::new()?;
 /// # let settings = cluster.settings().clone();
-/// pgtestkit::cluster::cleanup::cleanup_in_process(
+/// pg_embedded_setup_unpriv::cluster::cleanup::cleanup_in_process(
 ///     CleanupMode::DataOnly,
 ///     &settings,
 ///     "example",
 /// );
 /// # drop(cluster);
-/// # Ok::<(), pgtestkit::error::BootstrapError>(())
+/// # Ok::<(), pg_embedded_setup_unpriv::error::BootstrapError>(())
 /// ```
 pub(super) fn cleanup_in_process(requested: CleanupMode, settings: &Settings, context: &str) {
     release_orphan_watcher(settings);

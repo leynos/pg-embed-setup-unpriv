@@ -50,9 +50,9 @@ use crate::{
 ///
 /// # Examples
 /// ```no_run
-/// use pgtestkit::run;
+/// use pg_embedded_setup_unpriv::run;
 ///
-/// fn main() -> Result<(), pgtestkit::Error> {
+/// fn main() -> Result<(), pg_embedded_setup_unpriv::Error> {
 ///     run()?;
 ///     Ok(())
 /// }
@@ -78,9 +78,9 @@ pub fn run() -> CrateResult<()> { run_with_env(Arc::new(ProcessEnv)) }
 /// use std::sync::Arc;
 ///
 /// use ortho_config::MapEnv;
-/// use pgtestkit::run_with_env;
+/// use pg_embedded_setup_unpriv::run_with_env;
 ///
-/// # fn main() -> Result<(), pgtestkit::Error> {
+/// # fn main() -> Result<(), pg_embedded_setup_unpriv::Error> {
 /// let env = MapEnv::new().with_var("PG_PORT", "5544");
 /// run_with_env(Arc::new(env))?;
 /// # Ok(())
@@ -110,9 +110,9 @@ where
 /// ```no_run
 /// use std::process::Command;
 ///
-/// use pgtestkit::bootstrap_for_tests;
+/// use pg_embedded_setup_unpriv::bootstrap_for_tests;
 ///
-/// # fn main() -> pgtestkit::BootstrapResult<()> {
+/// # fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
 /// let bootstrap = bootstrap_for_tests()?;
 /// let mut command = Command::new("my-test-app");
 /// for (key, value) in bootstrap.environment.to_env() {
@@ -156,9 +156,9 @@ pub fn bootstrap_for_tests() -> BootstrapResult<TestBootstrapSettings> {
 /// use std::sync::Arc;
 ///
 /// use ortho_config::MapEnv;
-/// use pgtestkit::bootstrap_for_tests_with_env;
+/// use pg_embedded_setup_unpriv::bootstrap_for_tests_with_env;
 ///
-/// # fn main() -> pgtestkit::BootstrapResult<()> {
+/// # fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
 /// let env = MapEnv::new().with_var("PG_PORT", "5544");
 /// let bootstrap = bootstrap_for_tests_with_env(Arc::new(env))?;
 /// assert_eq!(bootstrap.settings.port, 5544);
@@ -216,9 +216,9 @@ where
 /// # Examples
 ///
 /// ```no_run
-/// use pgtestkit::{PgEnvCfg, TestBootstrapConfig, bootstrap_for_tests_with};
+/// use pg_embedded_setup_unpriv::{PgEnvCfg, TestBootstrapConfig, bootstrap_for_tests_with};
 ///
-/// # fn main() -> pgtestkit::BootstrapResult<()> {
+/// # fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
 /// let config = TestBootstrapConfig::new(PgEnvCfg {
 ///     port: Some(54_321),
 ///     ..PgEnvCfg::default()
@@ -256,9 +256,13 @@ pub fn bootstrap_for_tests_with(
 ///
 /// ```no_run
 /// use ortho_config::MapEnv;
-/// use pgtestkit::{PgEnvCfg, TestBootstrapConfig, bootstrap_for_tests_with_config_and_env};
+/// use pg_embedded_setup_unpriv::{
+///     PgEnvCfg,
+///     TestBootstrapConfig,
+///     bootstrap_for_tests_with_config_and_env,
+/// };
 ///
-/// # fn main() -> pgtestkit::BootstrapResult<()> {
+/// # fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
 /// let config = TestBootstrapConfig::new(PgEnvCfg {
 ///     port: Some(54_321),
 ///     ..PgEnvCfg::default()

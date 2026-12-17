@@ -1298,13 +1298,13 @@ over test execution conditions.
 
 ### D. Case study: Zero-config Postgres fixture
 
-The `pgtestkit` crate publishes `fixtures::test_cluster`, an `rstest` fixture
-that boots an embedded PostgreSQL cluster and tears it down automatically.
-Import the fixture and declare a `test_cluster: TestCluster` parameter to
-receive a ready database in any `#[rstest]` function:
+The `pg_embedded_setup_unpriv` crate publishes `fixtures::test_cluster`, an
+`rstest` fixture that boots an embedded PostgreSQL cluster and tears it down
+automatically. Import the fixture and declare a `test_cluster: TestCluster`
+parameter to receive a ready database in any `#[rstest]` function:
 
 ```rust,no_run
-use pgtestkit::{fixtures::test_cluster, TestCluster};
+use pg_embedded_setup_unpriv::{fixtures::test_cluster, TestCluster};
 use rstest::rstest;
 
 #[rstest]

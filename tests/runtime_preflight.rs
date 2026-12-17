@@ -12,7 +12,7 @@ use std::{fs, path::PathBuf};
 
 use camino::{Utf8Path, Utf8PathBuf};
 use color_eyre::eyre::{Context, Result, ensure, eyre};
-use pgtestkit::{
+use pg_embedded_setup_unpriv::{
     BootstrapErrorKind,
     PgEnvCfg,
     RuntimePreflight,

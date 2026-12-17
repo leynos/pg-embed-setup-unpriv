@@ -6,7 +6,7 @@ use std::{
     os::unix::ffi::OsStrExt,
 };
 
-use pgtestkit::test_support::create_partial_data_dir;
+use pg_embedded_setup_unpriv::test_support::create_partial_data_dir;
 use rstest::{fixture, rstest};
 use tempfile::{TempDir, tempdir};
 
@@ -225,7 +225,7 @@ fn transient_failures_use_the_reserved_exit_code() {
     // classification across the subprocess boundary.
     assert_eq!(
         transient.exit_code(),
-        u8::try_from(pgtestkit::worker::TRANSIENT_EXIT_CODE).unwrap_or(1),
+        u8::try_from(pg_embedded_setup_unpriv::worker::TRANSIENT_EXIT_CODE).unwrap_or(1),
     );
     assert_eq!(hard.exit_code(), 1);
 }

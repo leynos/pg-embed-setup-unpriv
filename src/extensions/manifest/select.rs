@@ -55,10 +55,15 @@ impl Manifest {
     ///
     /// ```
     /// use camino::Utf8PathBuf;
-    /// use pgtestkit::extensions::{ArtifactQuery, ExtensionName, Manifest, ManifestSource};
+    /// use pg_embedded_setup_unpriv::extensions::{
+    ///     ArtifactQuery,
+    ///     ExtensionName,
+    ///     Manifest,
+    ///     ManifestSource,
+    /// };
     /// use postgresql_embedded::Version;
     ///
-    /// # fn main() -> pgtestkit::BootstrapResult<()> {
+    /// # fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
     /// let manifest = Manifest::parse(MANIFEST.as_bytes())?;
     /// let name = ExtensionName::new("vector")?;
     /// let source = ManifestSource::Path {

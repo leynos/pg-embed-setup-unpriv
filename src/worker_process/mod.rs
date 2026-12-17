@@ -45,7 +45,7 @@ use crate::{cluster::WorkerOperation, error::BootstrapResult};
 /// use std::time::Duration;
 ///
 /// use camino::Utf8Path;
-/// use pgtestkit::worker_process_test_api::{
+/// use pg_embedded_setup_unpriv::worker_process_test_api::{
 ///     WorkerOperation, WorkerRequest, WorkerRequestArgs,
 /// };
 /// use postgresql_embedded::Settings;
@@ -110,7 +110,7 @@ impl<'a> WorkerRequest<'a> {
     /// use std::time::Duration;
     ///
     /// use camino::Utf8Path;
-    /// use pgtestkit::worker_process_test_api::{
+    /// use pg_embedded_setup_unpriv::worker_process_test_api::{
     ///     WorkerOperation, WorkerRequest, WorkerRequestArgs,
     /// };
     /// use postgresql_embedded::Settings;
@@ -162,8 +162,8 @@ impl<'a> WorkerRequest<'a> {
 /// use std::time::Duration;
 ///
 /// use camino::Utf8Path;
-/// use pgtestkit::error::BootstrapResult;
-/// use pgtestkit::worker_process_test_api::{
+/// use pg_embedded_setup_unpriv::error::BootstrapResult;
+/// use pg_embedded_setup_unpriv::worker_process_test_api::{
 ///     run, WorkerOperation, WorkerRequest, WorkerRequestArgs,
 /// };
 ///

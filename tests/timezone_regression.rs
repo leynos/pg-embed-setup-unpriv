@@ -18,7 +18,7 @@
 //! part, and every case exercises the same server. `rstest` cases would each
 //! start their own, so the table is iterated inside the single cluster instead.
 //!
-//! [`PgEnvCfg`]: pgtestkit::PgEnvCfg
+//! [`PgEnvCfg`]: pg_embedded_setup_unpriv::PgEnvCfg
 #![cfg(all(unix, feature = "diesel-support"))]
 use std::{
     fmt::Display,
@@ -30,7 +30,7 @@ use std::{
 use color_eyre::eyre::{Report, Result, ensure, eyre};
 use diesel::{QueryableByName, RunQueryDsl, sql_query, sql_types::Text};
 use ortho_config::MapEnv;
-use pgtestkit::{BootstrapError, ClusterHandle, TestCluster};
+use pg_embedded_setup_unpriv::{BootstrapError, ClusterHandle, TestCluster};
 use rstest::rstest;
 use tracing::warn;
 

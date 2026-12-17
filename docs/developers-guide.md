@@ -1,4 +1,4 @@
-# pgtestkit developer guide
+# pg-embed-setup-unpriv developer guide
 
 This guide captures contributor-focused notes for maintaining the library. It
 complements the user guide and omits consumer-facing usage details.
@@ -731,10 +731,10 @@ the upload to crates.io, which cannot:
 4. `create-release` creates a draft GitHub release.
 5. `build-assets` builds native archives for Linux `x86_64`/`aarch64`, macOS
    Apple Silicon/Intel, and Windows x86-64, then uploads
-   `pgtestkit-{target}-v{version}.tgz` assets containing both `pgtestkit` and
-   `pg_worker`. Each archive is published alongside a `sha256sum`-compatible
-   `.tgz.sha256` sidecar, so consumers can pin and verify a download without a
-   second network round trip.
+   `pg-embed-setup-unpriv-{target}-v{version}.tgz` assets containing both
+   `pg_embedded_setup_unpriv` and `pg_worker`. Each archive is published
+   alongside a `sha256sum`-compatible `.tgz.sha256` sidecar, so consumers can
+   pin and verify a download without a second network round trip.
 6. `audit-draft-assets` verifies every sidecar and installs from the draft's
    archives with `cargo binstall`.
 7. `publish-crates-io` reproduces the candidate, exchanges the run's GitHub
@@ -788,8 +788,9 @@ runner. The script builds the selected production binaries, applies the Windows
 `.exe` suffix when staging the archive, rejects path-like `target` and
 `--binary` values before joining filesystem paths, and writes the shared
 `cargo-binstall` `.tgz` layout plus its checksum sidecar. `Cargo.toml` exposes
-matching `[package.metadata.binstall]` entries so `cargo binstall pgtestkit`
-can install those published assets on the supported host triples.
+matching `[package.metadata.binstall]` entries so
+`cargo binstall pg-embed-setup-unpriv` can install those published assets on
+the supported host triples.
 
 Pull-request CI also performs a local `cargo-binstall` install-and-run check on
 Linux, macOS, and Windows using cargo-binstall 1.19.1, verifying the generated
@@ -1378,7 +1379,7 @@ the profile it ran under:
 
 ```sh
 cargo test --locked --features loom-tests --lib --no-run
-PG_EMBED_LOOM_PROFILE=pr target/debug/deps/pgtestkit-<hash> \
+PG_EMBED_LOOM_PROFILE=pr target/debug/deps/pg_embedded_setup_unpriv-<hash> \
   cluster::shutdown_hook::loom_tests::shutdown_hook_registers_once_under_concurrent_calls \
   --exact --ignored --nocapture --test-threads=1
 ```

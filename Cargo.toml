@@ -1,11 +1,11 @@
 [package]
-name = "pgtestkit"
+name = "pg-embed-setup-unpriv"
 version = "0.9.0"
 edition = "2024"
 rust-version = "1.94"
 description = "Initializes postgresql_embedded clusters with platform-appropriate setup"
 license = "ISC"
-documentation = "https://docs.rs/pgtestkit/latest/pgtestkit"
+documentation = "https://docs.rs/pg-embed-setup-unpriv/latest/pg_embedded_setup_unpriv"
 homepage = "https://df12.studio/docs.html"
 repository = "https://github.com/leynos/pg-embed-setup-unpriv"
 
@@ -15,11 +15,11 @@ bin-dir = "{ name }-{ target }-v{ version }/{ bin }{ binary-ext }"
 pkg-fmt = "tgz"
 
 [lib]
-name = "pgtestkit"
+name = "pg_embedded_setup_unpriv"
 path = "src/lib.rs"
 
 [[bin]]
-name = "pgtestkit"
+name = "pg_embedded_setup_unpriv"
 path = "src/main.rs"
 
 [[bin]]

@@ -1,7 +1,7 @@
 //! Test utilities and unit checks for cluster fixtures.
 
 use color_eyre::eyre::{Context, Result, ensure};
-use pgtestkit::TestCluster;
+use pg_embedded_setup_unpriv::TestCluster;
 use rstest::rstest;
 
 use super::{
@@ -128,13 +128,14 @@ fn failure_messages_match_the_fixtures_panic_messages() {
 /// only when they do. That is the re-export question the issue asks to settle,
 /// at no cost: neither fixture is constructed, so no cluster starts.
 const _: () = {
-    fn same_test_cluster(_: pgtestkit::fixtures::test_cluster) {}
-    fn same_shared_test_cluster(_: pgtestkit::fixtures::shared_test_cluster) {}
-    fn same_handle(_: pgtestkit::fixtures::shared_test_cluster_handle) {}
+    fn same_test_cluster(_: pg_embedded_setup_unpriv::fixtures::test_cluster) {}
+    fn same_shared_test_cluster(_: pg_embedded_setup_unpriv::fixtures::shared_test_cluster) {}
+    fn same_handle(_: pg_embedded_setup_unpriv::fixtures::shared_test_cluster_handle) {}
 
-    let _: fn(pgtestkit::test_support::test_cluster) = same_test_cluster;
-    let _: fn(pgtestkit::test_support::shared_test_cluster) = same_shared_test_cluster;
-    let _: fn(pgtestkit::test_support::shared_test_cluster_handle) = same_handle;
+    let _: fn(pg_embedded_setup_unpriv::test_support::test_cluster) = same_test_cluster;
+    let _: fn(pg_embedded_setup_unpriv::test_support::shared_test_cluster) =
+        same_shared_test_cluster;
+    let _: fn(pg_embedded_setup_unpriv::test_support::shared_test_cluster_handle) = same_handle;
 };
 
 /// Every supported helper is re-exported from `fixtures` with one signature.
@@ -147,7 +148,7 @@ const _: () = {
 /// `impl Trait` argument is fixed to `TestBootstrapConfig` to name a pointer
 /// type. No helper is called, so no cluster starts.
 const _: () = {
-    use pgtestkit::{
+    use pg_embedded_setup_unpriv::{
         BootstrapResult,
         ClusterHandle,
         TestBootstrapConfig,
@@ -177,8 +178,8 @@ const _: () = {
 #[ignore = "compile-time proof; running it would start a cluster in the default directories"]
 #[rstest]
 fn both_fixture_paths_resolve_as_test_parameters(
-    #[from(pgtestkit::test_support::test_cluster)] old_path: TestCluster,
-    #[from(pgtestkit::fixtures::test_cluster)] new_path: TestCluster,
+    #[from(pg_embedded_setup_unpriv::test_support::test_cluster)] old_path: TestCluster,
+    #[from(pg_embedded_setup_unpriv::fixtures::test_cluster)] new_path: TestCluster,
 ) {
     drop(old_path);
     drop(new_path);

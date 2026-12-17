@@ -19,7 +19,7 @@
 
 use std::io::{self, Write as _};
 
-use pgtestkit::{CleanupMode, TestCluster};
+use pg_embedded_setup_unpriv::{CleanupMode, TestCluster};
 
 fn main() -> color_eyre::eyre::Result<()> {
     let cluster = TestCluster::new()?.with_cleanup_mode(CleanupMode::None);

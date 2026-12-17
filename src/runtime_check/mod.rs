@@ -48,7 +48,7 @@ pub(crate) use stage::{
 /// # Examples
 ///
 /// ```
-/// use pgtestkit::RuntimePreflight;
+/// use pg_embedded_setup_unpriv::RuntimePreflight;
 ///
 /// assert_eq!(RuntimePreflight::default(), RuntimePreflight::Check);
 /// ```

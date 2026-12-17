@@ -34,9 +34,9 @@ impl TestCluster {
     /// use std::sync::Arc;
     ///
     /// use ortho_config::MapEnv;
-    /// use pgtestkit::TestCluster;
+    /// use pg_embedded_setup_unpriv::TestCluster;
     ///
-    /// # fn main() -> pgtestkit::BootstrapResult<()> {
+    /// # fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
     /// let env = MapEnv::new()
     ///     .with_var("PG_PORT", "5544")
     ///     .with_var("PG_EMBEDDED_WORKER", "/usr/local/bin/pg_worker");
@@ -67,9 +67,9 @@ impl TestCluster {
     ///
     /// ```no_run
     /// use ortho_config::MapEnv;
-    /// use pgtestkit::{PgEnvCfg, TestBootstrapConfig, TestCluster};
+    /// use pg_embedded_setup_unpriv::{PgEnvCfg, TestBootstrapConfig, TestCluster};
     ///
-    /// # fn main() -> pgtestkit::BootstrapResult<()> {
+    /// # fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
     /// let config = TestBootstrapConfig::new(PgEnvCfg {
     ///     port: Some(54_321),
     ///     ..PgEnvCfg::default()
@@ -103,9 +103,9 @@ impl TestCluster {
     /// use std::sync::Arc;
     ///
     /// use ortho_config::MapEnv;
-    /// use pgtestkit::TestCluster;
+    /// use pg_embedded_setup_unpriv::TestCluster;
     ///
-    /// # fn main() -> pgtestkit::BootstrapResult<()> {
+    /// # fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
     /// let env = MapEnv::new()
     ///     .with_var("PG_PORT", "5544")
     ///     .with_var("PG_EMBEDDED_WORKER", "/usr/local/bin/pg_worker");
@@ -133,9 +133,9 @@ impl TestCluster {
     ///
     /// ```no_run
     /// use ortho_config::MapEnv;
-    /// use pgtestkit::{PgEnvCfg, TestBootstrapConfig, TestCluster};
+    /// use pg_embedded_setup_unpriv::{PgEnvCfg, TestBootstrapConfig, TestCluster};
     ///
-    /// # fn main() -> pgtestkit::BootstrapResult<()> {
+    /// # fn main() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
     /// let config = TestBootstrapConfig::new(PgEnvCfg::default());
     /// let env = MapEnv::new()
     ///     .with_var("TZ", "UTC")

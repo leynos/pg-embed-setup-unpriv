@@ -8,7 +8,7 @@ use color_eyre::{
     Report,
     eyre::{Context, Result, ensure, eyre},
 };
-use pgtestkit::{CleanupMode, TestCluster};
+use pg_embedded_setup_unpriv::{CleanupMode, TestCluster};
 use rstest::rstest;
 
 #[path = "support/cap_fs_bootstrap.rs"]

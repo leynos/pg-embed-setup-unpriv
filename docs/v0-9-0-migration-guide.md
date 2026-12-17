@@ -142,16 +142,16 @@ and `*_with_config_and_env` constructors. The async API provides matching
 available.
 
 A test that previously changed process variables can provide a `MapEnv` to an
-injected constructor instead. For `pg-embed-setup-unpriv` 0.9.0, replace
-`pgtestkit` with `pg_embedded_setup_unpriv` in both imports below.
+injected constructor instead. After task 8, replace `pg_embedded_setup_unpriv`
+with `pgtestkit` in both imports below.
 
 <!-- tested-example: migration-environment-injection -->
 
 ```rust,no_run
 use std::sync::Arc;
 
-use pgtestkit::ortho_config::MapEnv;
-use pgtestkit::{BootstrapResult, TestCluster};
+use pg_embedded_setup_unpriv::ortho_config::MapEnv;
+use pg_embedded_setup_unpriv::{BootstrapResult, TestCluster};
 
 fn example() -> BootstrapResult<()> {
     let env = MapEnv::new()
@@ -170,22 +170,21 @@ bootstrap rather than only an explicit override.
 ## 7. Use the documented fixture module
 
 The `rstest` fixtures and shared-cluster helpers now have a documented home in
-`pgtestkit::fixtures`. `BootstrapResult` is also a documented root export. The
-existing `test_support::…` fixture paths remain available, so this change is
-additive. New imports can use `fixtures::test_cluster`,
+`pg_embedded_setup_unpriv::fixtures`. `BootstrapResult` is also a documented
+root export. The existing `test_support::…` fixture paths remain available, so
+this change is additive. New imports can use `fixtures::test_cluster`,
 `fixtures::shared_test_cluster`, `fixtures::shared_test_cluster_handle`, and
 the documented shared-cluster helpers.
 
 The earlier import used the hidden `test_support` module. This path remains
-available for compatibility, but new code should use `fixtures`. The examples
-below assume task 8 is complete. If the old package name is retained, replace
-`pgtestkit` with `pg_embedded_setup_unpriv` in each import; the old-name
-package has the same v0.9.0 fixture paths.
+available for compatibility, but new code should use `fixtures`. These examples
+use the final old-name package. After task 8, use `pgtestkit` in place of
+`pg_embedded_setup_unpriv` in each import.
 
 <!-- tested-example: migration-fixtures-before -->
 
 ```rust,test_harness,no_run
-use pgtestkit::{TestCluster, test_support::test_cluster};
+use pg_embedded_setup_unpriv::{TestCluster, test_support::test_cluster};
 use rstest::rstest;
 
 #[rstest]
@@ -197,7 +196,7 @@ fn smoke(test_cluster: TestCluster) {
 <!-- tested-example: migration-fixtures-public-path -->
 
 ```rust,test_harness,no_run
-use pgtestkit::{TestCluster, fixtures::test_cluster};
+use pg_embedded_setup_unpriv::{TestCluster, fixtures::test_cluster};
 use rstest::rstest;
 
 #[rstest]
@@ -214,6 +213,9 @@ the crate path in each `use` line from `pg_embedded_setup_unpriv` to
 [Moving from `pg-embed-setup-unpriv`](#moving-from-pg-embed-setup-unpriv) has
 the full list.
 
+The examples below show the final old-name upgrade. For the new name, use
+`pgtestkit = "0.9.0"` instead and update the imports shown in tasks 6 and 7.
+
 ### Before: dependency requirement
 
 <!-- tested-example: migration-dependency-before -->
@@ -222,12 +224,12 @@ the full list.
 pg-embed-setup-unpriv = "0.8.0"
 ```
 
-### After: dependency requirement
+### After: final old-name dependency requirement
 
 <!-- tested-example: migration-dependency-after -->
 
 ```toml
-pgtestkit = "0.9.0"
+pg-embed-setup-unpriv = "0.9.0"
 ```
 
 ## New extension metrics

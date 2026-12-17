@@ -79,9 +79,9 @@ cfg_privilege_drop! {
 /// use std::path::Path;
 /// use std::process::Command;
 ///
-/// use pgtestkit::worker_process::privileges;
+/// use pg_embedded_setup_unpriv::worker_process::privileges;
 ///
-/// # fn demo() -> pgtestkit::BootstrapResult<()> {
+/// # fn demo() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
 /// let payload = Path::new("/tmp/worker_payload.json");
 /// let mut command = Command::new("/usr/local/bin/worker");
 /// privileges::apply(payload, &mut command)?;

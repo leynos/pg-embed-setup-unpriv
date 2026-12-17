@@ -26,7 +26,7 @@ use crate::{ExecutionPrivileges, detect_execution_privileges};
 /// ```no_run
 /// # use camino::Utf8Path;
 /// # use color_eyre::eyre::Result;
-/// # use pgtestkit::test_support::ambient_dir_and_path;
+/// # use pg_embedded_setup_unpriv::test_support::ambient_dir_and_path;
 /// # fn main() -> Result<()> {
 /// let (_dir, relative) = ambient_dir_and_path(Utf8Path::new("."))?;
 /// assert_eq!(relative.as_str(), ".");
@@ -46,7 +46,7 @@ pub fn ambient_dir_and_path(path: &Utf8Path) -> Result<(Dir, Utf8PathBuf)> {
 /// ```no_run
 /// # use camino::Utf8Path;
 /// # use color_eyre::eyre::Result;
-/// # use pgtestkit::test_support::ensure_dir_exists;
+/// # use pg_embedded_setup_unpriv::test_support::ensure_dir_exists;
 /// # fn main() -> Result<()> {
 /// ensure_dir_exists(Utf8Path::new("./target/tmp/cache"))?;
 /// # Ok(())
@@ -61,7 +61,7 @@ pub fn ensure_dir_exists(path: &Utf8Path) -> Result<()> { fs::ensure_dir_exists(
 /// ```no_run
 /// # use camino::Utf8Path;
 /// # use color_eyre::eyre::Result;
-/// # use pgtestkit::test_support::set_permissions;
+/// # use pg_embedded_setup_unpriv::test_support::set_permissions;
 /// # fn main() -> Result<()> {
 /// set_permissions(Utf8Path::new("./target/tmp/cache"), 0o755)?;
 /// # Ok(())

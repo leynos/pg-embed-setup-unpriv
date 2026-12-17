@@ -45,10 +45,10 @@ impl TestCluster {
     /// # Examples
     ///
     /// ```no_run
-    /// use pgtestkit::TestCluster;
+    /// use pg_embedded_setup_unpriv::TestCluster;
     ///
     /// #[tokio::test]
-    /// async fn test_with_embedded_postgres() -> pgtestkit::BootstrapResult<()> {
+    /// async fn test_with_embedded_postgres() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
     ///     let cluster = TestCluster::start_async().await?;
     ///     let url = cluster.settings().url("my_database");
     ///     // ... async database operations ...
@@ -75,10 +75,10 @@ impl TestCluster {
     /// # Examples
     ///
     /// ```no_run
-    /// use pgtestkit::{PgEnvCfg, TestBootstrapConfig, TestCluster};
+    /// use pg_embedded_setup_unpriv::{PgEnvCfg, TestBootstrapConfig, TestCluster};
     ///
     /// #[tokio::test]
-    /// async fn test_with_explicit_config() -> pgtestkit::BootstrapResult<()> {
+    /// async fn test_with_explicit_config() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
     ///     let config = TestBootstrapConfig::new(PgEnvCfg::default());
     ///     let cluster = TestCluster::start_async_with(config).await?;
     ///     cluster.stop_async().await?;
@@ -103,10 +103,10 @@ impl TestCluster {
     /// use std::sync::Arc;
     ///
     /// use ortho_config::MapEnv;
-    /// use pgtestkit::TestCluster;
+    /// use pg_embedded_setup_unpriv::TestCluster;
     ///
     /// #[tokio::test]
-    /// async fn test_with_injected_env() -> pgtestkit::BootstrapResult<()> {
+    /// async fn test_with_injected_env() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
     ///     let env = MapEnv::new()
     ///         .with_var("PG_PORT", "5544")
     ///         .with_var("PG_EMBEDDED_WORKER", "/usr/local/bin/pg_worker");
@@ -134,10 +134,10 @@ impl TestCluster {
     ///
     /// ```no_run
     /// use ortho_config::MapEnv;
-    /// use pgtestkit::{PgEnvCfg, TestBootstrapConfig, TestCluster};
+    /// use pg_embedded_setup_unpriv::{PgEnvCfg, TestBootstrapConfig, TestCluster};
     ///
     /// #[tokio::test]
-    /// async fn test_with_config_and_env() -> pgtestkit::BootstrapResult<()> {
+    /// async fn test_with_config_and_env() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
     ///     let config = TestBootstrapConfig::new(PgEnvCfg::default());
     ///     let env = MapEnv::new()
     ///         .with_var("TZ", "UTC")
@@ -202,10 +202,10 @@ impl TestCluster {
     /// use std::sync::Arc;
     ///
     /// use ortho_config::MapEnv;
-    /// use pgtestkit::TestCluster;
+    /// use pg_embedded_setup_unpriv::TestCluster;
     ///
     /// #[tokio::test]
-    /// async fn test_with_injected_env() -> pgtestkit::BootstrapResult<()> {
+    /// async fn test_with_injected_env() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
     ///     let env = MapEnv::new()
     ///         .with_var("PG_PORT", "5544")
     ///         .with_var("PG_EMBEDDED_WORKER", "/usr/local/bin/pg_worker");
@@ -235,10 +235,10 @@ impl TestCluster {
     ///
     /// ```no_run
     /// use ortho_config::MapEnv;
-    /// use pgtestkit::{PgEnvCfg, TestBootstrapConfig, TestCluster};
+    /// use pg_embedded_setup_unpriv::{PgEnvCfg, TestBootstrapConfig, TestCluster};
     ///
     /// #[tokio::test]
-    /// async fn test_with_config_and_env() -> pgtestkit::BootstrapResult<()> {
+    /// async fn test_with_config_and_env() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
     ///     let config = TestBootstrapConfig::new(PgEnvCfg::default());
     ///     let env = MapEnv::new()
     ///         .with_var("TZ", "UTC")
@@ -309,10 +309,10 @@ impl TestCluster {
     /// # Examples
     ///
     /// ```no_run
-    /// use pgtestkit::TestCluster;
+    /// use pg_embedded_setup_unpriv::TestCluster;
     ///
     /// #[tokio::test]
-    /// async fn test_explicit_shutdown() -> pgtestkit::BootstrapResult<()> {
+    /// async fn test_explicit_shutdown() -> pg_embedded_setup_unpriv::BootstrapResult<()> {
     ///     let cluster = TestCluster::start_async().await?;
     ///     // ... use cluster ...
     ///     cluster.stop_async().await?;

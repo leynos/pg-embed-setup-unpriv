@@ -14,7 +14,7 @@ use std::ffi::OsString;
 use camino::{Utf8Path, Utf8PathBuf};
 use color_eyre::eyre::{Context, Result, ensure, eyre};
 use flate2::{Compression, write::GzEncoder};
-use pgtestkit::{
+use pg_embedded_setup_unpriv::{
     TestCluster,
     extensions::{Sha256Hex, compile_target},
 };
@@ -232,7 +232,7 @@ fn prepare_probe(sandbox: &TestSandbox) -> Result<Option<ProbeAssets>> {
 }
 
 /// Asserts the hook reported the probe and the server can load it.
-fn assert_probe_loaded(cluster: &pgtestkit::ClusterHandle) -> Result<()> {
+fn assert_probe_loaded(cluster: &pg_embedded_setup_unpriv::ClusterHandle) -> Result<()> {
     let installed = cluster.installed_extensions();
     ensure!(
         installed.len() == 1,

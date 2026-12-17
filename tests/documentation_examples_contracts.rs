@@ -19,7 +19,7 @@ use std::collections::BTreeSet;
 use cap_std::{ambient_authority, fs::Dir};
 use color_eyre::eyre::{Context, ContextCompat, Result, bail, ensure};
 use documentation_examples::{DocumentedExample, documented_example, load_documented_examples};
-use pgtestkit::PgEnvCfg;
+use pg_embedded_setup_unpriv::PgEnvCfg;
 use recipe_contracts::{assert_ci_example, assert_extension_environment};
 
 /// The package name the previous release was published under.
