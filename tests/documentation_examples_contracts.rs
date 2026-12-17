@@ -106,11 +106,14 @@ fn assert_known_variables(example: &DocumentedExample) -> Result<()> {
 #[derive(Default)]
 struct TestAttributes {
     found: bool,
+    conditional: bool,
 }
 
 impl<'ast> syn::visit::Visit<'ast> for TestAttributes {
     fn visit_attribute(&mut self, attribute: &'ast syn::Attribute) {
-        self.found |= attribute.path().segments.last().is_some_and(|segment| {
+        let path = attribute.path();
+        self.conditional |= path.is_ident("cfg") || path.is_ident("cfg_attr");
+        self.found |= path.segments.last().is_some_and(|segment| {
             let name = &segment.ident;
             name == "test" || name == "rstest" || name == "scenario"
         });
@@ -124,6 +127,11 @@ fn has_test_attribute(example: &DocumentedExample) -> Result<bool> {
         .with_context(|| format!("parse Rust items in '{}'", example.id))?;
     let mut attributes = TestAttributes::default();
     attributes.visit_file(&file);
+    ensure!(
+        !attributes.conditional,
+        "{} must compile unconditionally without cfg or cfg_attr",
+        example.id
+    );
     Ok(attributes.found)
 }
 

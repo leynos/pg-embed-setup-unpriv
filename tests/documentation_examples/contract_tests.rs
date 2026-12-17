@@ -161,3 +161,23 @@ fn attribute_text_in_a_string_is_not_a_test() -> Result<()> {
     example.body = "fn main() { println!(\"#[test]\"); }".to_owned();
     assert_rust_example_is_compiled(&example, &repository_file("src/lib.rs")?)
 }
+
+#[rstest]
+#[case("#[cfg_attr(all(), test)]", "rust,no_run")]
+#[case("#[cfg_attr(all(), cfg_attr(all(), test))]", "rust,no_run")]
+#[case("#[cfg(any())]", "rust,no_run")]
+#[case("#![cfg(any())]\n#[test]", "rust,test_harness,no_run")]
+#[case("#[cfg_attr(all(), ignore)]\n#[test]", "rust,test_harness,no_run")]
+fn conditional_compilation_cannot_hide_examples(
+    #[case] attributes: &str,
+    #[case] info: &str,
+) -> Result<()> {
+    let mut example = documented_example("guide-metrics-recorder")?;
+    example.info = info.to_owned();
+    example.body = format!("{attributes}\nfn example() {{ missing_function(); }}");
+    ensure!(
+        assert_rust_example_is_compiled(&example, &repository_file("src/lib.rs")?).is_err(),
+        "accepted conditional example: {attributes}"
+    );
+    Ok(())
+}

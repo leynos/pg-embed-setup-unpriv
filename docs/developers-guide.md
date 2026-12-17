@@ -677,7 +677,9 @@ When adding an example, follow these rules.
   with `syn` to recognize test attributes, including configured ones. Use only
   the three fence forms `rust`, `rust,no_run` and `rust,test_harness,no_run`.
   The contract rejects other forms so that rustdoc cannot silently skip an
-  example.
+  example. Keep the examples unconditional. The contract rejects `cfg` and
+  `cfg_attr` because they can hide an item or change whether it needs a test
+  harness.
 - The doctest module is gated on the `async-api` and `diesel-support`
   features, because the guide documents both. `make test-doc` enables every
   feature; a plain `cargo test --doc` skips these documents.
