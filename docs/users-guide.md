@@ -1913,11 +1913,10 @@ sensitive values redacted: environment changes are rendered as `KEY=set` or
 `RUST_LOG=pg_embed::observability=debug` to surface a sanitized snapshot of the
 prepared settings, including the version requirement, host and port,
 installation and data directories, and the `.pgpass` location. Passwords log as
-`<redacted>` and configuration entries are reduced to their keys, so secrets
-stay out of the debug stream, even when bootstrap fails early. Subscribers that
-record span enter/exit events, for example via `FmtSpan::ENTER|CLOSE`, can
-reconstruct the lifecycle flow without needing additional instrumentation in
-downstream crates.
+`<redacted>` and configuration entries are reduced to their keys. Paths can
+still reveal usernames or other sensitive details. Subscribers that record span
+enter/exit events, for example via `FmtSpan::ENTER|CLOSE`, can reconstruct the
+lifecycle flow without needing additional instrumentation in downstream crates.
 
 Environment change summaries are truncated once they exceed roughly 512
 characters, while the change count is always recorded. Lifecycle failures emit
@@ -2035,7 +2034,9 @@ _Table 12: Symptoms and the sections that explain them._
 
 When the cause is still unclear, set `RUST_LOG=pg_embed::observability=debug`
 and read the lifecycle events described under [Observability](#observability).
-Secrets are redacted, so the output is safe to paste into an issue.
+The debug snapshot redacts passwords but includes installation, data and
+password-file paths. Review the output and remove usernames and other sensitive
+details before sharing it in an issue.
 
 ## Known issues and mitigations
 

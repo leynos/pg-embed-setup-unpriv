@@ -87,8 +87,9 @@ contain at most 64 files, counting the file that starts the chain. A deeper
 chain fails instead of loading without a bound. The underlying cause is
 `OrthoError::ExtendsDepthExceeded`; a caller of this crate sees it wrapped in
 the crate's configuration error, so match on the message shown under
-[Common errors and fixes](#common-errors-and-fixes). Flatten the chain, or
-split it into shallower files.
+[Common errors and fixes](#common-errors-and-fixes). Consolidate adjacent files
+in parent-to-child order so the selected file inherits the same settings. Keep
+child overrides and resolve any relative paths from their new location.
 
 ## 4. Move a pinned `ortho_config` to 0.12
 
@@ -364,8 +365,9 @@ An `extends` chain deeper than 64 files:
 extends chain exceeds the maximum depth of 64 files: /path/to/.pg.toml -> /path/to/parent.toml -> ...
 ```
 
-- **Fix:** Flatten or split the chain so that it contains at most 64 files
-  (task 3). The error lists the chain in order.
+- **Fix:** Use the chain in the error to consolidate files in merge order.
+  Keep the inherited settings and child overrides, and count the selected file
+  towards the 64-file limit (task 3).
 
 ## Further reading
 

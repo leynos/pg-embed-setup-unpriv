@@ -101,10 +101,30 @@ fn assert_known_variables(example: &DocumentedExample) -> Result<()> {
     Ok(())
 }
 
-fn has_test_attribute(example: &DocumentedExample) -> bool {
-    ["#[rstest]", "#[tokio::test]", "#[scenario(", "#[test]"]
-        .iter()
-        .any(|attribute| example.body.contains(attribute))
+/// Parse attributes so spacing, arguments and string literals cannot change
+/// whether the example needs a test harness.
+#[derive(Default)]
+struct TestAttributes {
+    found: bool,
+}
+
+impl<'ast> syn::visit::Visit<'ast> for TestAttributes {
+    fn visit_attribute(&mut self, attribute: &'ast syn::Attribute) {
+        self.found |= attribute.path().segments.last().is_some_and(|segment| {
+            let name = &segment.ident;
+            name == "test" || name == "rstest" || name == "scenario"
+        });
+    }
+}
+
+fn has_test_attribute(example: &DocumentedExample) -> Result<bool> {
+    use syn::visit::Visit;
+
+    let file = syn::parse_file(&example.body)
+        .with_context(|| format!("parse Rust items in '{}'", example.id))?;
+    let mut attributes = TestAttributes::default();
+    attributes.visit_file(&file);
+    Ok(attributes.found)
 }
 
 /// A Rust example is compiled only if its document is a doctest source and
@@ -117,12 +137,10 @@ fn assert_rust_example_is_compiled(example: &DocumentedExample, library: &str) -
         example.id
     );
     ensure!(
-        !example.has_attribute("ignore")
-            && !example
-                .info
-                .split(',')
-                .any(|attr| attr.trim().starts_with("ignore-"))
-            && !example.has_attribute("compile_fail"),
+        matches!(
+            example.info.as_str(),
+            "rust" | "rust,no_run" | "rust,test_harness,no_run"
+        ),
         "{} must compile: '{}'",
         example.id,
         example.info
@@ -130,7 +148,7 @@ fn assert_rust_example_is_compiled(example: &DocumentedExample, library: &str) -
     // Without `test_harness`, rustc drops a `#[test]` item before checking
     // its body, so the example would pass without being compiled.
     ensure!(
-        example.has_attribute("test_harness") == has_test_attribute(example),
+        example.has_attribute("test_harness") == has_test_attribute(example)?,
         "{} must use `test_harness` exactly when it declares a test: '{}'",
         example.id,
         example.info

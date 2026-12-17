@@ -16,6 +16,12 @@ use super::{
 #[case("rust,ignore")]
 #[case("rust,ignore-x86_64")]
 #[case("rust,compile_fail")]
+#[case("rust,ignore (requires external resources)")]
+#[case("rust,compile_fail (illustrative)")]
+#[case("rust,no_run ignore")]
+#[case("rust,no_run compile_fail")]
+#[case("rust ignore")]
+#[case("rust compile_fail")]
 fn a_skipped_example_is_rejected(#[case] info: &str) -> Result<()> {
     let mut example = documented_example("guide-metrics-recorder")?;
     let library = repository_file("src/lib.rs")?;
@@ -127,4 +133,31 @@ fn feature_contract_ignores_line_endings_but_checks_steps(#[case] ending: &str) 
         "accepted a changed scenario"
     );
     Ok(())
+}
+
+#[rstest]
+#[case(r#"#[tokio::test(flavor = "current_thread")]"#)]
+#[case("# [ tokio :: test ]")]
+#[case("#[ rstest ]")]
+#[case("#[scenario (path = \"example.feature\")]")]
+#[case("# [ test ]")]
+fn configured_tests_need_a_harness(#[case] attribute: &str) -> Result<()> {
+    let mut example = documented_example("guide-metrics-recorder")?;
+    let library = repository_file("src/lib.rs")?;
+    example.info = "rust,no_run".to_owned();
+    example.body = format!("{attribute}\nasync fn broken() {{ missing_function(); }}");
+    ensure!(
+        assert_rust_example_is_compiled(&example, &library).is_err(),
+        "accepted a test without a harness: {attribute}"
+    );
+    example.info = "rust,test_harness,no_run".to_owned();
+    assert_rust_example_is_compiled(&example, &library)
+}
+
+#[test]
+fn attribute_text_in_a_string_is_not_a_test() -> Result<()> {
+    let mut example = documented_example("guide-metrics-recorder")?;
+    example.info = "rust,no_run".to_owned();
+    example.body = "fn main() { println!(\"#[test]\"); }".to_owned();
+    assert_rust_example_is_compiled(&example, &repository_file("src/lib.rs")?)
 }
