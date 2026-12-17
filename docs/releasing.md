@@ -34,6 +34,25 @@ the package name, library, executables and guides inside the resulting crate.
 Run `make release-archive TARGET=x86_64-unknown-linux-gnu` on Linux and verify
 the versioned archive and checksum before using its worker for the smoke test.
 
+### Compare the upload with the workflow archive
+
+For each name, run the **Release dry run** workflow on a branch pointing at the
+exact release commit. The pull request run packages GitHub’s temporary merge
+commit, whose SHA changes the crate bytes. A manual run uses the selected
+branch’s commit and calls only the read-only packaging workflow.
+
+1. Run `gh workflow run release-dry-run.yml --ref <branch>`. Check that the
+   run’s head SHA equals the intended release SHA. If the branch moved, select
+   a branch still pointing at the intended commit and run again.
+2. Download the successful run’s `release-candidate` artefact outside the
+   checkout. Check the commit in `candidate.json` and the crate’s
+   `.cargo_vcs_info.json`, along with the package name and version.
+3. On the same commit, use the pinned toolchain to run `make package-crates`
+   in a clean Linux clone. Compare the SHA-256 digest of the local
+   `target/package/<name>-0.9.0.crate` with both the downloaded crate and the
+   digest in `candidate.json`. Stop before uploading if any differ. Keep the
+   run URL and digest with the release receipts.
+
 ## Tooling
 
 [lading](https://github.com/leynos/lading) packages and publishes the crate.
@@ -182,7 +201,9 @@ then released as usual:
 1. Merge the release change to `main` and note the merge commit, as above. Do
    not push the tag yet.
 2. On Linux, in a fresh clone at that commit, with the pinned toolchain, run
-   `make package-crates`, then
+   `make package-crates` and
+   [compare the archive](#compare-the-upload-with-the-workflow-archive). Only
+   after the digests match, run
    `RUSTFLAGS="${RUSTFLAGS-}" cargo publish --locked` with a crates.io token
    that is scoped to publishing new crates and expires soon.
 3. On crates.io, add the trusted publisher to the new crate, and revoke the

@@ -1,7 +1,7 @@
 """Read the three release workflows for the publishing contracts.
 
 `release.yml` publishes, `release-package.yml` packages a candidate, and
-`release-dry-run.yml` calls the packaging workflow for a pull request. The
+`release-dry-run.yml` calls it for pull requests and manual rehearsals. The
 contracts that hold them share these readers, so each reads the files through
 the strict `workflow_reader` loader, which refuses a duplicate key that
 `yaml.safe_load` would silently drop.

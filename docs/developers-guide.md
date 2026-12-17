@@ -803,11 +803,14 @@ and `binstall-packaging`) install `unzip` through Chocolatey before the pinned
 cargo-binstall. The step is skipped on non-Windows runners.
 
 Every pull request also runs `release-dry-run.yml`, which calls
-`release-package.yml` with no tag. The packaging steps of a release are
-therefore exercised on every change, by a workflow that holds only
-`contents: read`. Publication is deliberately not in the reusable workflow:
-crates.io identifies a trusted publisher by the file that declares the job, and
-anything a reusable workflow does, any caller can reach.
+`release-package.yml` with no tag. A manual dispatch runs that same read-only
+job to
+[compare the landing archive](releasing.md#compare-the-upload-with-the-workflow-archive)
+before publication. The packaging steps of a release are therefore exercised
+on every change, by a workflow that holds only `contents: read`. Publication is
+deliberately not in the reusable workflow: crates.io identifies a trusted
+publisher by the file that declares the job, and anything a reusable workflow
+does, any caller can reach.
 
 ### Release targets
 

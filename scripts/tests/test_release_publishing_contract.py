@@ -89,8 +89,8 @@ def test_one_job_holds_each_write_authority() -> None:
 
 
 def test_the_rehearsal_reaches_only_the_packaging_workflow() -> None:
-    """A pull request runs the read-only workflow, with no secrets or tag."""
-    assert set(workflow(DRY_RUN).triggers) == {"pull_request"}
+    """PR and manual rehearsals use the same job with no secrets, inputs or tag."""
+    assert workflow(DRY_RUN).triggers == {"pull_request": None, "workflow_dispatch": None}
     (body,) = jobs(DRY_RUN).values()
     assert body == {
         "permissions": {"contents": "read"},
@@ -132,11 +132,12 @@ def test_no_long_lived_secret_is_used(name: str) -> None:
     assert "secrets." not in workflow_text(name)
 
 
-def test_every_checkout_takes_the_commit_the_run_started_with() -> None:
-    """A tag moved during a run cannot split one release across two trees."""
+@pytest.mark.parametrize("name", [RELEASE, PACKAGE])
+def test_every_checkout_takes_the_commit_the_run_started_with(name: str) -> None:
+    """Moving a branch or tag cannot change the commit a run packages."""
     checkouts = [
         (job_id, step)
-        for job_id, step in workflow(RELEASE).steps()
+        for job_id, step in workflow(name).steps()
         if step.get("uses", "").startswith("actions/checkout@")
     ]
     assert checkouts, "the release workflow checks nothing out"
