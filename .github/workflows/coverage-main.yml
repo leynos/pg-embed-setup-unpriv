@@ -78,8 +78,17 @@ jobs:
         with:
           output-path: lcov.info
           format: lcov
-          features: dev-worker
-          with-default-features: "false"
+          # The shape the pull-request lane runs, so the ratchet baseline this
+          # writes compares like with like.
+          all-features: 'true'
+          all-targets: 'true'
+          # A baseline file of its own: the action restores the cache entry
+          # without regard to the measurement shape, and the old baseline
+          # (80.22%, dev-worker shape) would fail this shape's first ratchet
+          # (75.41%) before main could save a replacement. The file name is
+          # absent from the restored entry, so the first run ratchets against
+          # zero and then saves the new baseline.
+          baseline-rust-file: .coverage-baseline.rust-all-features
           with-ratchet: 'true'
       # The token stays out of every `env`: the upload action is a composite
       # whose nested steps inherit its environment. This step records only
