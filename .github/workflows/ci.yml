@@ -113,6 +113,8 @@ jobs:
         with:
           installer-version: ${{ env.WHITAKER_INSTALLER_VERSION }}
       - name: Install the YAML lint tools
+        # Only the unprivileged leg runs `make lint`, which needs them.
+        if: ${{ matrix.privilege == 'unprivileged' }}
         uses: leynos/shared-actions/.github/actions/install-yaml-lint@46fdc6895e463f3b4eb6f015cdb983ba4b4e705f
       - name: Lint
         if: ${{ matrix.privilege == 'unprivileged' }}
@@ -147,11 +149,13 @@ jobs:
           chmod 755 "$worker_dir"
           install -m 755 "$PWD/target/debug/pg_worker" "$worker_dir/pg_worker"
           echo "PG_EMBEDDED_WORKER=$worker_dir/pg_worker" >> "$GITHUB_ENV"
+      # Pull requests run these tests under the coverage step below, which uses
+      # the same all-features, all-targets selection and the same live-database
+      # requirement. Only a dispatch, which skips coverage, runs them directly.
       - name: Test with all features (unprivileged)
-        if: ${{ matrix.privilege == 'unprivileged' }}
-        # setup-rust exports the sccache wrapper for the whole job. This step
-        # and the serial-group step below run plain rustc so `show-config`
-        # reuses the build made here rather than recompiling every test target.
+        if: ${{ github.event_name != 'pull_request' && matrix.privilege == 'unprivileged' }}
+        # setup-rust exports the sccache wrapper for the whole job; this step
+        # runs plain rustc to match the staging step's tree.
         # `PG_EMBEDDED_WORKER` comes from the staging step above.
         env:
           RUSTC_WRAPPER: ""
@@ -159,18 +163,25 @@ jobs:
           PG_EMBED_REQUIRE_LIVE=1
           RUSTFLAGS="-D warnings -Zthreads=8 -Clink-arg=-fuse-ld=mold"
           cargo nextest run --all-targets --all-features
-      - name: Check the nextest serial group
-        if: ${{ matrix.privilege == 'unprivileged' }}
-        # `show-config` compiles every test target before it can resolve the
-        # filters, and Cargo fingerprints the exact RUSTFLAGS string, so this
-        # step restates the sequence the test step built with. The assignment
-        # replaces the `-D warnings` Setup Rust exports rather than appending
-        # to it, and `make test-serial-group` passes a caller's RUSTFLAGS
-        # through unchanged, so no flag is repeated.
+      # `root_playbook_example_e2e` builds the `root_playbook_cluster` example
+      # with `cargo build --example` inside its own 300 s allowance, and that
+      # nested build has no `--all-features`, so on a cold cache it can use the
+      # whole allowance (run 50232172950 timed out; a pull-request run took
+      # 159 s). This step pays for it before any test starts: it runs the helper's
+      # exact command under the same environment and target directory, so the
+      # test's own build is a no-op. No test runs here.
+      - name: Warm the example build the end-to-end test starts
+        if: ${{ github.event_name == 'pull_request' && matrix.privilege == 'unprivileged' }}
         env:
-          RUSTC_WRAPPER: ""
-          RUSTFLAGS: "-D warnings -Zthreads=8 -Clink-arg=-fuse-ld=mold"
-        run: make test-serial-group
+          # The coverage run's flags exactly, so the build is the one it reuses:
+          # a measurement stays off the parallel frontend and mold.
+          # Assigning RUSTFLAGS displaces every `rustflags` table in .cargo/config.toml.
+          RUSTFLAGS: -D warnings
+        run: |
+          # The version the generate-coverage action installs.
+          cargo binstall -y cargo-llvm-cov@0.9.0
+          eval "$(cargo llvm-cov show-env --sh)"
+          cargo build --example root_playbook_cluster
       - name: Test and Measure Coverage (unprivileged)
         if: ${{ github.event_name == 'pull_request' && matrix.privilege == 'unprivileged' }}
         env:
@@ -178,12 +189,21 @@ jobs:
           # measurement, so it takes neither the parallel frontend nor the mold linker.
           # Assigning RUSTFLAGS displaces every `rustflags` table in .cargo/config.toml.
           RUSTFLAGS: -D warnings
+          # Every cluster test fails rather than skips when the live database
+          # is missing; `PG_EMBEDDED_WORKER` comes from the staging step.
+          PG_EMBED_REQUIRE_LIVE: 1
         uses: leynos/shared-actions/.github/actions/generate-coverage@46fdc6895e463f3b4eb6f015cdb983ba4b4e705f
         with:
           output-path: lcov.info
           format: lcov
-          features: dev-worker
-          with-default-features: "false"
+          # The same selection as `cargo nextest run --all-targets
+          # --all-features`, so this one run is also the unprivileged test run.
+          # The no-default-features shape stays covered by the root lane.
+          all-features: 'true'
+          all-targets: 'true'
+          # The baseline file `coverage-main.yml` writes for this shape; the old
+          # default file holds the dev-worker shape's higher figure.
+          baseline-rust-file: .coverage-baseline.rust-all-features
           # Compare changed-line coverage against the baseline
           # `coverage-main.yml` writes. Caches saved on main are readable by
           # every pull-request run, so the comparison happens here, on the

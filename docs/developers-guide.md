@@ -392,7 +392,8 @@ use an empty `RUSTC_WRAPPER`, which Cargo treats as unset:
   plain rustc. It first cleared the wrapper because its UI cases used nested
   trybuild builds that exceeded their slow timeout under sccache; those
   fixtures now compile with the test binary, and the wrapper stays empty so the
-  serial-group step below reuses the same build.
+  build matches the staging step's plain-rustc tree. On pull requests this step
+  does not run: the coverage step below runs the same tests.
 - **Windows test and packaging jobs** use plain rustc because sccache's expanded
   command exceeds the Windows process command-line limit.
 
@@ -1010,25 +1011,6 @@ checker can report, and the tree both modules judge comes from
 `serial_group_reference.py`. `test_nextest_filters_properties.py` uses
 Hypothesis for filters no file in the repository writes, such as a name using
 every permitted character and a term placed anywhere in the disjunction.
-
-`make test-serial-group` checks the configuration against nextest's own
-interpretation of it. `test_nextest_serial_group_cli.py` runs
-`cargo nextest show-config test-groups --all-targets --all-features`, requires
-the `serial` group to report `max threads = 1`, and compares the binaries
-nextest schedules with the pinned consumers plus every binary that compiles
-`tests/support/serial.rs` through the embedded term. Resolving the groups
-builds every test target first, so this target is outside `make test-scripts`
-and outside `make all`: it runs under the same `RUSTFLAGS` as the build it
-reads — a caller's assignment verbatim, or the sequence `make test` composes
-when none is set. A run after `make test` therefore reuses that build when
-`RUSTFLAGS` is unset, or when a caller passes exactly the composed sequence, as
-CI does; any other assignment is used verbatim and rebuilds. CI runs it
-directly after its test step under exactly that step's flags. Without
-`cargo-nextest` installed the module skips, and the skip names that reason. The
-listing parser lives in `nextest_serial_group.py`, which carries no tests of
-its own: `make test-scripts` collects the doctests of the modules it lists and
-also runs a listed test module's tests, so keeping the parser in a helper lets
-the doctest gate exercise it without building the workspace.
 
 ## Minimum supported Rust version
 
