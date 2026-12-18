@@ -77,6 +77,9 @@ jobs:
       # test's own build is a no-op. No test runs here.
       - name: Warm the example build the end-to-end test starts
         env:
+          # The coverage run's flags exactly, so the build is the one it reuses:
+          # a measurement stays off the parallel frontend and mold.
+          # Assigning RUSTFLAGS displaces every `rustflags` table in .cargo/config.toml.
           RUSTFLAGS: -D warnings
         run: |
           # The version the generate-coverage action installs.
