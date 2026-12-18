@@ -8,5 +8,11 @@ publisher = "coverage-main.yml:coverage-upload:Generate coverage"
 # The pull-request lane still measures the dev-worker shape; this publisher
 # moves to the all-features shape first, so main writes a baseline of the shape
 # the pull-request lane is about to adopt. The follow-up change removes these.
-differs = ["all-features", "all-targets", "features", "with-default-features"]
+differs = [
+  "all-features",
+  "all-targets",
+  "baseline-rust-file",
+  "features",
+  "with-default-features",
+]
 guards = ["matrix.privilege == 'unprivileged'"]
