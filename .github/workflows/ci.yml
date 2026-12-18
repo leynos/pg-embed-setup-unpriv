@@ -171,6 +171,20 @@ jobs:
           RUSTC_WRAPPER: ""
           RUSTFLAGS: "-D warnings -Zthreads=8 -Clink-arg=-fuse-ld=mold"
         run: make test-serial-group
+      # The end-to-end example test builds `root_playbook_cluster` inside its
+      # own 300 s allowance, with default features rather than the suite's, so
+      # a cold cache can spend all of it. Pay for that build here, outside any
+      # timer, under the environment and target directory the coverage run
+      # gives its tests; the test's own build is then a no-op. No test runs.
+      - name: Warm the example build the end-to-end test starts
+        if: ${{ github.event_name == 'pull_request' && matrix.privilege == 'unprivileged' }}
+        env:
+          RUSTFLAGS: -D warnings
+        run: |
+          # The version the generate-coverage action installs.
+          cargo binstall -y cargo-llvm-cov@0.9.0
+          eval "$(cargo llvm-cov show-env --sh)"
+          cargo build --example root_playbook_cluster
       - name: Test and Measure Coverage (unprivileged)
         if: ${{ github.event_name == 'pull_request' && matrix.privilege == 'unprivileged' }}
         env:
