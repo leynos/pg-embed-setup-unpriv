@@ -81,7 +81,7 @@ jobs:
           globs: ''
       - name: Setup uv
         if: ${{ matrix.privilege == 'unprivileged' }}
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         with:
           enable-cache: false
       - name: Enforce en-GB-oxendict spelling
@@ -274,7 +274,7 @@ jobs:
         with:
           install-mold: 'true'
       - name: Setup uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         with:
           enable-cache: false
       # `scripts/msrv_check.py` reads `rust-version` from Cargo.toml,
@@ -427,7 +427,7 @@ jobs:
         shell: bash
         run: echo 'RUSTC_WRAPPER=' >> "$GITHUB_ENV"
       - name: Setup uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         with:
           enable-cache: false
       - name: Build cargo-binstall archive
