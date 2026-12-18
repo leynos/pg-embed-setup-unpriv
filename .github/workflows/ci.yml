@@ -113,6 +113,8 @@ jobs:
         with:
           installer-version: ${{ env.WHITAKER_INSTALLER_VERSION }}
       - name: Install the YAML lint tools
+        # Only the unprivileged leg runs `make lint`, which needs them.
+        if: ${{ matrix.privilege == 'unprivileged' }}
         uses: leynos/shared-actions/.github/actions/install-yaml-lint@46fdc6895e463f3b4eb6f015cdb983ba4b4e705f
       - name: Lint
         if: ${{ matrix.privilege == 'unprivileged' }}
