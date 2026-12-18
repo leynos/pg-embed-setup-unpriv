@@ -182,6 +182,9 @@ jobs:
           # The no-default-features shape stays covered by the root lane.
           all-features: 'true'
           all-targets: 'true'
+          # The baseline file `coverage-main.yml` writes for this shape; the old
+          # default file holds the dev-worker shape's higher figure.
+          baseline-rust-file: .coverage-baseline.rust-all-features
           # Compare changed-line coverage against the baseline
           # `coverage-main.yml` writes. Caches saved on main are readable by
           # every pull-request run, so the comparison happens here, on the
