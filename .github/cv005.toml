@@ -5,5 +5,7 @@ repository = "leynos/pg-embed-setup-unpriv"
 [[pairing]]
 lane = "ci.yml:build-test:Test and Measure Coverage (unprivileged)"
 publisher = "coverage-main.yml:coverage-upload:Generate coverage"
-differs = []
+# The pull-request lane makes a missing live database a failure; main's upload
+# lane has no staged worker and keeps skipping, as it always has.
+differs = ["PG_EMBED_REQUIRE_LIVE"]
 guards = ["matrix.privilege == 'unprivileged'"]

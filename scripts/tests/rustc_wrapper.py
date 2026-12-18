@@ -2,7 +2,7 @@
 
 `setup-rust` exports `RUSTC_WRAPPER` for the whole job. Two steps must
 override it with an empty value (which counts as unset): the unprivileged
-test step, whose build the serial-group step reuses under the same wrapper,
+test step, whose build the staging step shares under the same wrapper,
 and the root step, where `sudo -E` would send root's rustc through a server
 owned by the runner user.
 """

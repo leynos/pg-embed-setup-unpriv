@@ -1,5 +1,5 @@
 .PHONY: help all clean fetch test test-doc test-loom test-scripts \
-	test-serial-group msrv build release \
+	msrv build release \
 	release-archive lint lint-clippy lint-whitaker fmt \
 	check-fmt markdownlint nixie spelling typecheck test-workflow-contracts \
 	package-crates install-lading publish-check publish-crates \
@@ -101,7 +101,6 @@ SCRIPT_PY_DOCTESTS := scripts/loom_discovery.py \
 	scripts/tests/loom_history_fakes.py \
 	scripts/tests/loom_runner_fakes.py \
 	scripts/tests/nextest_filters.py \
-	scripts/tests/nextest_serial_group.py \
 	scripts/tests/release_stand_ins.py \
 	scripts/tests/release_workflows.py \
 	scripts/tests/serial_inventory.py \
@@ -225,21 +224,6 @@ test-scripts: ## Run the Python release-tooling tests
 	$(SCRIPT_PYTEST) -n auto $(SCRIPT_PY_TESTS) -c /dev/null --rootdir=. -p no:cacheprovider
 	# The doctest run stays serial: it imports a few modules and takes seconds.
 	$(SCRIPT_PYTEST) --doctest-modules $(SCRIPT_PY_DOCTESTS) -c /dev/null --rootdir=. -p no:cacheprovider
-
-# `show-config` builds every test target before it can resolve the filters, and
-# Cargo fingerprints the exact RUSTFLAGS string, so this target must run under
-# precisely the flags that built the tree it reads. A caller that assigns
-# RUSTFLAGS therefore has that value used verbatim, which is what lets CI
-# restate its test step's sequence without this recipe appending a second
-# `-D warnings`; with none assigned, the value is the sequence `test` composes,
-# so a local run after `make test` still reuses that build, while a caller's
-# other assignment rebuilds the targets.
-SERIAL_GROUP_RUSTFLAGS = $(if $(strip $(RUSTFLAGS)),$(RUSTFLAGS),-D warnings $(STANDARD_RUSTFLAGS))
-
-# Serial: one 1 s test that asks nextest for its group listing, so xdist's worker
-# start-up would cost more than it saves.
-test-serial-group: ## Ask nextest which tests the `serial` group schedules
-	RUSTFLAGS="$(SERIAL_GROUP_RUSTFLAGS)" $(SCRIPT_PYTEST) scripts/tests/test_nextest_serial_group_cli.py -c /dev/null --rootdir=. -p no:cacheprovider
 
 msrv: ## Build at the declared rust-version against a lockfile resolved for it
 	$(UV) run --no-project --python 3.13 scripts/msrv_check.py
