@@ -1,7 +1,8 @@
 //! RAII guard for automatic database cleanup.
 //!
 //! `TemporaryDatabase` drops its associated database when the guard goes out of
-//! scope, mirroring the `TestCluster` lifecycle semantics.
+//! scope, mirroring the `TestCluster` lifecycle semantics. Consuming cleanup
+//! methods disarm the guard so the implicit drop does not run a second attempt.
 
 use color_eyre::eyre::WrapErr;
 use tracing::info_span;
@@ -13,6 +14,8 @@ use crate::{error::BootstrapResult, observability::LOG_TARGET};
 ///
 /// The guard stores the database name and connection URL rather than borrowing
 /// a connection, avoiding lifetime issues and allowing reconnection in `Drop`.
+/// The consuming cleanup methods perform the only cleanup attempt; an implicit
+/// drop still cleans up a guard that leaves scope without explicit cleanup.
 ///
 /// # Examples
 ///
@@ -39,6 +42,7 @@ pub struct TemporaryDatabase {
     name: String,
     admin_url: String,
     database_url: String,
+    is_armed: bool,
 }
 
 impl TemporaryDatabase {
@@ -52,6 +56,7 @@ impl TemporaryDatabase {
             name,
             admin_url,
             database_url,
+            is_armed: true,
         }
     }
 
@@ -66,7 +71,11 @@ impl TemporaryDatabase {
     /// Drops the database, failing if connections exist.
     ///
     /// This mirrors `PostgreSQL`'s native behaviour where `DROP DATABASE` fails
-    /// if there are active connections to the database.
+    /// if there are active connections to the database. The guard is consumed
+    /// and disarmed before the attempt, so cleanup is attempted once and the
+    /// implicit `Drop` cleanup does not run a second time even if this call
+    /// fails. On error the database may remain; the caller must arrange any
+    /// further cleanup.
     ///
     /// # Errors
     ///
@@ -89,13 +98,19 @@ impl TemporaryDatabase {
     /// # Ok(())
     /// # }
     /// ```
-    pub fn drop_database(self) -> BootstrapResult<()> { self.try_drop() }
+    pub fn drop_database(mut self) -> BootstrapResult<()> {
+        self.disarm();
+        self.try_drop()
+    }
 
     /// Drops the database, terminating any active connections first.
     ///
     /// This is useful when you need to ensure the database is dropped even if
     /// there are lingering connections (e.g., from connection pools that
-    /// haven't been drained).
+    /// haven't been drained). The guard is consumed and disarmed before the
+    /// attempt, so cleanup is attempted once and the implicit `Drop` cleanup
+    /// does not run a second time. On error the database may remain; the
+    /// caller must arrange any further cleanup.
     ///
     /// # Errors
     ///
@@ -118,7 +133,8 @@ impl TemporaryDatabase {
     /// # Ok(())
     /// # }
     /// ```
-    pub fn force_drop(self) -> BootstrapResult<()> {
+    pub fn force_drop(mut self) -> BootstrapResult<()> {
+        self.disarm();
         let _span = info_span!("force_drop_database", db = %self.name).entered();
         let mut client = connect_admin(&self.admin_url)?;
 
@@ -146,6 +162,12 @@ impl TemporaryDatabase {
         Ok(())
     }
 
+    /// Disarms implicit cleanup after an explicit consuming cleanup starts.
+    ///
+    /// Disarming first keeps cleanup single-shot: a failed explicit attempt is
+    /// reported to the caller rather than retried and warned about by `Drop`.
+    const fn disarm(&mut self) { self.is_armed = false; }
+
     /// Attempts to drop the database without consuming self.
     ///
     /// Used by the `Drop` implementation for best-effort cleanup.
@@ -166,6 +188,9 @@ impl TemporaryDatabase {
 
 impl Drop for TemporaryDatabase {
     fn drop(&mut self) {
+        if !self.is_armed {
+            return;
+        }
         if let Err(e) = self.try_drop() {
             tracing::warn!(
                 target: LOG_TARGET,
@@ -180,7 +205,25 @@ impl Drop for TemporaryDatabase {
 #[cfg(test)]
 mod tests {
     //! Tests for temporary database handling.
+    use rstest::rstest;
+
     use super::*;
+    use crate::test_support::capture_info_logs_with_spans;
+
+    /// Counts span-entry records naming `span_name`.
+    ///
+    /// The log helper records span close events too, so counting a bare span
+    /// name would double every attempt. Tokens split on non-word characters
+    /// keep `force_drop_database` distinct from `drop_database`.
+    fn cleanup_span_entries(logs: &[String], span_name: &str) -> usize {
+        let is_separator = |ch: char| !(ch.is_ascii_alphanumeric() || ch == '_');
+        logs.iter()
+            .filter(|line| {
+                line.split(is_separator).any(|token| token == span_name)
+                    && line.split(is_separator).any(|token| token == "enter")
+            })
+            .count()
+    }
 
     #[test]
     fn temporary_database_accessors() {
@@ -222,15 +265,27 @@ mod tests {
     /// The matching database URL. See [`UNREACHABLE_ADMIN_URL`].
     const UNREACHABLE_DB_URL: &str = "postgresql://user:pass@127.0.0.1:0/test_db?connect_timeout=2";
 
-    #[test]
-    fn drop_database_returns_error_on_connection_failure() {
+    fn drop_database_explicit(temp: TemporaryDatabase) -> BootstrapResult<()> {
+        temp.drop_database()
+    }
+
+    fn force_drop_explicit(temp: TemporaryDatabase) -> BootstrapResult<()> { temp.force_drop() }
+
+    #[rstest]
+    #[case::drop_database(drop_database_explicit, "drop_database", 1)]
+    #[case::force_drop(force_drop_explicit, "force_drop_database", 0)]
+    fn consuming_cleanup_attempts_once_without_implicit_warning(
+        #[case] cleanup: fn(TemporaryDatabase) -> BootstrapResult<()>,
+        #[case] expected_span: &str,
+        #[case] expected_drop_spans: usize,
+    ) {
         let temp = TemporaryDatabase::new(
             "test_db".to_owned(),
             UNREACHABLE_ADMIN_URL.to_owned(),
             UNREACHABLE_DB_URL.to_owned(),
         );
 
-        let result = temp.drop_database();
+        let (logs, result) = capture_info_logs_with_spans(|| cleanup(temp));
         let Err(err) = result else {
             panic!("expected error when database unreachable");
         };
@@ -239,38 +294,44 @@ mod tests {
             err_str.contains("failed to connect"),
             "expected connection failure, got: {err_str}"
         );
-    }
-
-    #[test]
-    fn force_drop_returns_error_on_connection_failure() {
-        let temp = TemporaryDatabase::new(
-            "test_db".to_owned(),
-            UNREACHABLE_ADMIN_URL.to_owned(),
-            UNREACHABLE_DB_URL.to_owned(),
+        assert_eq!(
+            cleanup_span_entries(&logs, expected_span),
+            1,
+            "expected a single {expected_span} cleanup attempt, got logs: {logs:?}"
         );
-
-        let result = temp.force_drop();
-        let Err(err) = result else {
-            panic!("expected error when database unreachable");
-        };
-        let err_str = err.to_string();
+        assert_eq!(
+            cleanup_span_entries(&logs, "drop_database"),
+            expected_drop_spans,
+            "expected no extra ordinary drop span, got logs: {logs:?}"
+        );
         assert!(
-            err_str.contains("failed to connect"),
-            "expected connection failure, got: {err_str}"
+            !logs
+                .iter()
+                .any(|line| line.contains("failed to drop temporary database")),
+            "explicit cleanup must not emit the implicit-drop warning, got logs: {logs:?}"
         );
     }
 
     #[test]
-    fn drop_trait_does_not_panic_on_connection_failure() {
-        // Create a TemporaryDatabase with an unreachable URL
+    fn implicit_drop_attempts_cleanup_once_and_warns_without_panicking() {
         let temp = TemporaryDatabase::new(
             "test_db".to_owned(),
             UNREACHABLE_ADMIN_URL.to_owned(),
             UNREACHABLE_DB_URL.to_owned(),
         );
 
-        // Dropping should not panic even when cleanup fails
-        // The Drop impl logs a warning but does not propagate errors
-        drop(temp);
+        // Dropping should not panic even when cleanup fails; the Drop impl
+        // logs a warning but does not propagate errors.
+        let (logs, ()) = capture_info_logs_with_spans(|| drop(temp));
+        assert_eq!(
+            cleanup_span_entries(&logs, "drop_database"),
+            1,
+            "expected a single implicit cleanup attempt, got logs: {logs:?}"
+        );
+        assert!(
+            logs.iter()
+                .any(|line| line.contains("failed to drop temporary database")),
+            "expected implicit-drop warning log, got logs: {logs:?}"
+        );
     }
 }
