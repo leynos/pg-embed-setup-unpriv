@@ -16,6 +16,8 @@ mod cluster_skip;
 mod database_lifecycle_helpers;
 #[path = "support/env.rs"]
 mod env;
+#[path = "database_lifecycle/explicit_cleanup.rs"]
+mod explicit_cleanup;
 #[path = "support/sandbox.rs"]
 mod sandbox;
 #[path = "support/scenario.rs"]

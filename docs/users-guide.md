@@ -714,10 +714,14 @@ clusters. The `temporary_database` and `temporary_database_from_template`
 methods are available on `TestCluster`, `ClusterHandle`, and
 `TestClusterConnection`; they require no feature flag. When a guard goes out of
 scope, it attempts to drop its database. A failed implicit drop logs a warning
-and does not fail the test. The guard does not keep the server alive, and the
-shared server outlives the guard. It does not generate unique names, so each
-test must use a unique name. Close clients and drain connection pools before
-cleanup; use `force_drop()` if sessions remain open.
+and does not fail the test. Explicit cleanup through `drop_database()` or
+`force_drop()` is single-shot: consuming the guard disarms its implicit drop,
+so cleanup is attempted once and the warning applies only to an implicit
+cleanup failure. If an explicit cleanup call fails, the database may remain and
+the caller must arrange any further cleanup. The guard does not keep the server
+alive, and the shared server outlives the guard. It does not generate unique
+names, so each test must use a unique name. Close clients and drain connection
+pools before cleanup; use `force_drop()` if sessions remain open.
 
 <!-- tested-example: guide-temporary-database -->
 
@@ -777,11 +781,15 @@ fn main() -> pgtestkit::BootstrapResult<()> {
 **Drop behaviour:**
 
 - `drop_database()` — Explicitly drop the database, failing if connections
-  exist. Consumes the guard.
+  exist. Consumes and disarms the guard so cleanup is attempted once; on error
+  the database may remain and the caller must arrange any further cleanup.
 - `force_drop()` — Terminate active connections before dropping. Useful when
-  connection pools haven't been drained.
-- Implicit drop (guard goes out of scope) — Best-effort drop with a warning
-  logged on failure.
+  connection pools haven't been drained. Consumes and disarms the guard so
+  cleanup is attempted once; on error the database may remain and the caller
+  must arrange any further cleanup.
+- Implicit drop (guard goes out of scope without explicit cleanup) — Best-effort
+  drop with a warning logged on failure. A guard consumed by an explicit method
+  does not run implicit cleanup again.
 
 ## Test backend selection
 
