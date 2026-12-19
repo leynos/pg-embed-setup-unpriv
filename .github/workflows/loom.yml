@@ -118,7 +118,7 @@ jobs:
           key: loom-rustup-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml') }}
       - name: Setup Rust
         if: ${{ steps.gate.outcome != 'success' || steps.gate.outputs.explore != 'false' }}
-        uses: leynos/shared-actions/.github/actions/setup-rust@a84a9e93fef3e4698bc736833c0900e52a9fc3a1
+        uses: leynos/shared-actions/.github/actions/setup-rust@ac64ac454151aefe368a7dbcf5e36b199f895267
         with:
           install-mold: 'true'
       - name: Setup uv
