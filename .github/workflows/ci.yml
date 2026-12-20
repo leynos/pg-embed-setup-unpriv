@@ -211,6 +211,8 @@ jobs:
 
           # Build as the runner user with the job's sccache wrapper active, so
           # root never compiles and never talks to the runner-owned cache.
+          # Nextest 0.9.122 expects Cargo’s legacy build-script output path.
+          export CARGO_UNSTABLE_BUILD_DIR_NEW_LAYOUT=false
           cargo build --bin pg_worker --all-features
           cargo build --example root_playbook_cluster
           install -m 755 "$PWD/target/debug/pg_worker" "$PG_EMBEDDED_WORKER"
