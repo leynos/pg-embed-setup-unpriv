@@ -28,15 +28,14 @@ def _cargo_commands(result: HarnessResult, args: list[str]) -> list[dict[str, An
 
 
 def test_runner_builds_keep_sccache(root_result: HarnessResult) -> None:
-    """Both helper builds run as the runner with the inherited cache wrapper."""
+    """The worker build runs as the runner with the inherited cache wrapper."""
     builds = _cargo_commands(root_result, ["build"])
     assert [record["args"] for record in builds] == [
         ["build", "--bin", "pg_worker", "--all-features"],
-        ["build", "--example", "root_playbook_cluster"],
-    ], 'the worker and playbook must be built with their intended feature shapes'
+    ], 'the worker must be built with all features'
     assert [(record["sudo"], record["wrapper"]) for record in builds] == [
-        (False, "sccache"), (False, "sccache"),
-    ], 'both helper builds must inherit sccache as the runner'
+        (False, "sccache"),
+    ], 'the worker build must inherit sccache as the runner'
 
 
 def test_archive_builds_keep_private_runner_paths(
@@ -65,8 +64,8 @@ def test_root_runs_use_both_built_archives(root_result: HarnessResult) -> None:
     [
         ("sudo", True), ("wrapper", ""), ("live", "1"),
         ("archive_exists", True), ("archive_parent_mode", "0o700"),
-        ("worker_exists", True), ("playbook_exists", True),
-        ("worker_parent_mode", "0o755"), ("playbook_parent_mode", "0o755"),
+        ("worker_exists", True),
+        ("worker_parent_mode", "0o755"),
     ],
 )
 def test_root_runs_preserve_the_privilege_boundary(
@@ -83,16 +82,12 @@ def test_root_runs_remap_the_workspace(root_result: HarnessResult, tmp_path: Pat
     assert [Path(str(record["remap"])).resolve() for record in runs] == [tmp_path.resolve()] * 2, 'both root runs must remap to the current workspace'
 
 
-def test_root_helpers_share_absolute_staging_paths(root_result: HarnessResult) -> None:
-    """Both helper executables are staged together at absolute paths."""
+def test_root_worker_uses_an_absolute_staging_path(root_result: HarnessResult) -> None:
+    """The worker executable is staged at an absolute path."""
     run = _cargo_commands(root_result, ["nextest", "run"])[0]
     worker = Path(str(run["worker"]))
-    playbook = Path(str(run["playbook"]))
     assert worker.is_absolute(), 'the worker path must be absolute'
-    assert playbook.is_absolute(), 'the playbook path must be absolute'
     assert worker.name == "pg_worker", 'the staged worker must retain its executable name'
-    assert playbook.name == "root_playbook_cluster", 'the staged playbook must retain its executable name'
-    assert worker.parent == playbook.parent, 'both helpers must share the executable staging directory'
 
 
 def test_sudo_clears_the_wrapper(root_result: HarnessResult) -> None:

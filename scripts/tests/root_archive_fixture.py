@@ -5,14 +5,10 @@ archive_dir="$(mktemp -d)"
 trap 'rm -rf "$exe_dir" "$archive_dir"' EXIT
 chmod 755 "$exe_dir"
 export PG_EMBEDDED_WORKER="$exe_dir/pg_worker"
-export PGTESTKIT_TEST_ROOT_PLAYBOOK_BIN="$exe_dir/root_playbook_cluster"
 
 export CARGO_UNSTABLE_BUILD_DIR_NEW_LAYOUT=false
 cargo build --bin pg_worker --all-features
-cargo build --example root_playbook_cluster
 install -m 755 "$PWD/target/debug/pg_worker" "$PG_EMBEDDED_WORKER"
-install -m 755 "$PWD/target/debug/examples/root_playbook_cluster" \
-  "$PGTESTKIT_TEST_ROOT_PLAYBOOK_BIN"
 
 cargo nextest archive --all-targets --all-features \
   --archive-file "$archive_dir/all-features.tar.zst"
@@ -28,7 +24,6 @@ run_as_root() {
     CARGO_HOME="$CARGO_HOME" \
     GITHUB_TOKEN="$GITHUB_TOKEN" \
     PG_EMBEDDED_WORKER="$PG_EMBEDDED_WORKER" \
-    PGTESTKIT_TEST_ROOT_PLAYBOOK_BIN="$PGTESTKIT_TEST_ROOT_PLAYBOOK_BIN" \
     PG_EMBED_REQUIRE_LIVE=1 \
     RUSTC_WRAPPER= \
     PATH="$CARGO_HOME/bin:$PATH" \

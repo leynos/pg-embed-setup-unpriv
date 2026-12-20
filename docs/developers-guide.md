@@ -180,10 +180,8 @@ A developer host without an embedded cluster soft-skips the test. The two
 required CI lanes set `PG_EMBED_REQUIRE_LIVE=1`, which turns that skip into a
 hard failure, so a passing lane proves the live run and its authentication
 executed rather than returning success after a skip. The root lane runs the
-same test as root with `PG_EMBEDDED_WORKER` and
-`PGTESTKIT_TEST_ROOT_PLAYBOOK_BIN` set to the staged executables, exercising
-the worker path and the pre-built example. The test runs in the cluster timeout
-tier and takes no scenario lock.
+same test as root with `PG_EMBEDDED_WORKER` set, exercising the worker path.
+The test runs in the cluster timeout tier and takes no scenario lock.
 
 ## Fetching dependencies before tests
 
@@ -248,19 +246,18 @@ The root step sets `CARGO_UNSTABLE_BUILD_DIR_NEW_LAYOUT=false` because nextest
 0.9.122 reads build-script metadata from `output`. The pinned nightly writes it
 to `run/stdout` by default. Keep this override local to the root step.
 
-The root leg builds both nextest archives and the staged helper executables as
-the runner user, so compilation uses the job's sccache wrapper. Nextest
-extracts each archive to a fresh temporary directory and exposes the remapped
-binary paths through `NEXTEST_BIN_EXE_<name>` at run time, which the test
-harness resolves without falling back to the original build tree. Root runs only
+The root leg builds both nextest archives and the staged worker as the runner
+user, so compilation uses the job's sccache wrapper. Nextest extracts each
+archive to a fresh temporary directory and exposes the remapped binary paths
+through `NEXTEST_BIN_EXE_<name>` at run time, which the test harness resolves
+without falling back to the original build tree. Root runs only
 `cargo nextest run --archive-file` for each archive, in the order the Makefile
 lists them, with `--workspace-remap "$PWD"` and no build options. The archives
 keep the default nextest profile and timeouts. `run_as_root` passes the Cargo
 and Rustup paths, download credentials, `PG_EMBED_REQUIRE_LIVE=1`, the absolute
-staged `PG_EMBEDDED_WORKER` and `PGTESTKIT_TEST_ROOT_PLAYBOOK_BIN` paths, and
-an empty `RUSTC_WRAPPER` as a guard at the sudo boundary. Nextest archives do
-not include doctests, so `make test-doc` runs as the runner user after both
-archive runs with `PG_EMBED_REQUIRE_LIVE=1`.
+staged `PG_EMBEDDED_WORKER` path, and an empty `RUSTC_WRAPPER` as a guard at
+the sudo boundary. Nextest archives do not include doctests, so `make test-doc`
+runs as the runner user after both archive runs with `PG_EMBED_REQUIRE_LIVE=1`.
 
 To validate archive parity, list each archive and compare its test count,
 identities and ignored and selected tests against the pre-change baseline:
@@ -458,9 +455,9 @@ The pinned `setup-rust` action (`a84a9e93`) starts an sccache server and exports
 handle the wrapper:
 
 - **Root lane** (`Build and run nextest archives (root)`): runner-user builds
-  of `pg_worker`, the root playbook example and both nextest archives keep the
-  inherited sccache wrapper active. `run_as_root` passes `RUSTC_WRAPPER=` as a
-  guard through `sudo -E env`, and root runs only
+  of `pg_worker` and both nextest archives keep the inherited sccache wrapper
+  active. `run_as_root` passes `RUSTC_WRAPPER=` as a guard through
+  `sudo -E env`, and root runs only
   `cargo nextest run --archive-file <archive> --workspace-remap "$PWD"` for the
   two archives. Root never compiles, so it cannot talk to a server owned by the
   runner user that cannot write into root's target directory. Nextest archives
