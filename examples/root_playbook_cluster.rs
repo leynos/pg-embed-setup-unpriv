@@ -21,7 +21,18 @@ use std::io::{self, Write as _};
 
 use pgtestkit::{CleanupMode, TestCluster};
 
-fn main() -> color_eyre::eyre::Result<()> {
+/// Runs the root-playbook cluster example.
+///
+/// This entry point serves both the documented example binary and the
+/// suite-built `root_playbook_cluster_bin` test binary, so the end-to-end test
+/// exercises the example itself rather than a duplicate.
+///
+/// # Errors
+///
+/// Returns an error when the cluster cannot be prepared or started, when
+/// writing the connection details fails, or when standard input closes before
+/// Enter is pressed.
+pub(crate) fn main() -> color_eyre::eyre::Result<()> {
     let cluster = TestCluster::new()?.with_cleanup_mode(CleanupMode::None);
     let connection = cluster.connection();
 

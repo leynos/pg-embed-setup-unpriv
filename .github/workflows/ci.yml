@@ -163,25 +163,6 @@ jobs:
           PG_EMBED_REQUIRE_LIVE=1
           RUSTFLAGS="-D warnings -Zthreads=8 -Clink-arg=-fuse-ld=mold"
           cargo nextest run --all-targets --all-features
-      # `root_playbook_example_e2e` builds the `root_playbook_cluster` example
-      # with `cargo build --example` inside its own 300 s allowance, and that
-      # nested build has no `--all-features`, so on a cold cache it can use the
-      # whole allowance (run 50232172950 timed out; a pull-request run took
-      # 159 s). This step pays for it before any test starts: it runs the helper's
-      # exact command under the same environment and target directory, so the
-      # test's own build is a no-op. No test runs here.
-      - name: Warm the example build the end-to-end test starts
-        if: ${{ github.event_name == 'pull_request' && matrix.privilege == 'unprivileged' }}
-        env:
-          # The coverage run's flags exactly, so the build is the one it reuses:
-          # a measurement stays off the parallel frontend and mold.
-          # Assigning RUSTFLAGS displaces every `rustflags` table in .cargo/config.toml.
-          RUSTFLAGS: -D warnings
-        run: |
-          # The version the generate-coverage action installs.
-          cargo binstall -y cargo-llvm-cov@0.9.0
-          eval "$(cargo llvm-cov show-env --sh)"
-          cargo build --example root_playbook_cluster
       - name: Test and Measure Coverage (unprivileged)
         if: ${{ github.event_name == 'pull_request' && matrix.privilege == 'unprivileged' }}
         env:

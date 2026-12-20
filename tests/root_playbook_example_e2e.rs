@@ -179,7 +179,9 @@ impl Run {
     fn spawn(
         vars: &[(std::ffi::OsString, Option<std::ffi::OsString>)],
     ) -> std::result::Result<Self, Failure> {
-        let mut command = Command::new(playbook_e2e_bin::example_binary());
+        let binary =
+            playbook_e2e_bin::example_binary().map_err(|error| Failure::Failed(eyre!(error)))?;
+        let mut command = Command::new(binary);
         for (key, assignment) in vars {
             match assignment {
                 Some(value) => command.env(key, value),
