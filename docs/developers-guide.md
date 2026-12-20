@@ -223,6 +223,10 @@ also runs a Linux matrix for unprivileged and root execution. The root variant
 runs the test suite under `sudo` so root-only privilege paths execute, while
 the unprivileged variant continues to collect coverage.
 
+The root step sets `CARGO_UNSTABLE_BUILD_DIR_NEW_LAYOUT=false` because nextest
+0.9.122 reads build-script metadata from `output`. The pinned nightly writes it
+to `run/stdout` by default. Keep this override local to the root step.
+
 The root leg builds both nextest archives and the staged helper executables as
 the runner user, so compilation uses the job's sccache wrapper. Nextest
 extracts each archive to a fresh temporary directory and exposes the remapped

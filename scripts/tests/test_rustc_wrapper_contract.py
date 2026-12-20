@@ -136,6 +136,7 @@ def test_an_assignment_after_the_command_does_not_count() -> None:
 @pytest.mark.parametrize(
     ("old", "new"),
     [
+        ("export CARGO_UNSTABLE_BUILD_DIR_NEW_LAYOUT=false", ""),
         ('"$@"', "'$@'"),
         (
             'run_as_root cargo nextest run \\\n'
@@ -183,6 +184,7 @@ def test_an_assignment_after_the_command_does_not_count() -> None:
         ),
     ],
     ids=[
+        "incompatible-build-layout",
         "literal-forwarded-arguments",
         "privileged-build",
         "privileged-plain-test",
