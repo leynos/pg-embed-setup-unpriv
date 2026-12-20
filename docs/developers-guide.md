@@ -305,8 +305,9 @@ duplicate keys and says nothing.
 `ubicloud-standard-2-ubuntu-2404`. The `-ubuntu-2404` suffix pins the image, so
 the PostgreSQL lanes that run the runtime preflight see the same runtime
 libraries on every run (issue 436). The pin matters because `ubuntu-latest` now
-resolves to Ubuntu 26.04, which lacks `libxml2.so.2`, a library the PostgreSQL
-archives need; see the
+resolves to Ubuntu 26.04, which lacks `libxml2.so.2` and `libgssapi_krb5.so.2`;
+archives such as 17.11.0 and 18.6.0 need those host libraries, while the 18.6.1
+and 19.0.0 archives bundle them. See the
 [Ubuntu 26.04 known gap](users-guide.md#known-gap-ubuntu-2604). `runs-on`
 selects the class with the runner-selection expression, shown here for
 `standard-2`:
