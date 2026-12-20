@@ -27,11 +27,6 @@ ROOT_ENV = (
 
 
 
-def parse(text: str) -> Workflow:
-    """Parse a workflow fragment."""
-    return Workflow.parse(CI, text)
-
-
 def _indent(script: str) -> str:
     """Indent a workflow run block by ten spaces."""
     return "\n".join("          " + line if line else "" for line in script.splitlines()) + "\n"
@@ -55,7 +50,7 @@ jobs:
 {root_env}        run: |
 {_indent(root_script)}
 """
-    return parse(text)
+    return Workflow.parse(CI, text)
 
 
 def _faults_for(root_script: str = _ROOT_SCRIPT, **kwargs: str) -> list[str]:
@@ -74,7 +69,7 @@ def test_the_good_shape_has_no_fault() -> None:
 def test_the_real_ci_workflow_keeps_the_archive_wrapper_shape() -> None:
     """The repository's own `ci.yml` keeps plain and archived test shapes."""
     text = (REPOSITORY_ROOT / CI).read_text(encoding="utf-8")
-    faults = wrapper_faults(parse(text))
+    faults = wrapper_faults(Workflow.parse(CI, text))
     assert faults == [], f"ci.yml must keep the archive wrapper shape, got {faults}"
 
 
@@ -88,7 +83,7 @@ def test_the_real_ci_workflow_keeps_the_archive_wrapper_shape() -> None:
 )
 def test_restoring_the_wrapper_in_the_unprivileged_step_is_a_fault(old: str, new: str) -> None:
     """Each way of letting the wrapper back into the unprivileged step names it."""
-    assert old in UNPRIVILEGED_ENV
+    assert old in UNPRIVILEGED_ENV, f"missing mutation target {old!r}"
     faults = wrapper_faults(_workflow(unprivileged_env=UNPRIVILEGED_ENV.replace(old, new)))
     assert faults, f"replacing {old!r} with {new!r} must be reported"
     assert all(UNPRIVILEGED_STEP in fault for fault in faults), faults
@@ -123,7 +118,7 @@ def test_root_step_environment_must_not_clear_the_runner_wrapper() -> None:
 def test_an_assignment_after_the_command_does_not_count() -> None:
     """An unrelated `RUSTC_WRAPPER=` line after the archive runs is not the sudo guard."""
     dropped = _changed("    RUSTC_WRAPPER= \\\n", "")
-    assert dropped != _ROOT_SCRIPT
+    assert dropped != _ROOT_SCRIPT, "sudo wrapper assignment must be removed"
     misplaced = dropped.replace(
         "RUSTFLAGS= PG_EMBED_REQUIRE_LIVE=1 make test-doc\n",
         "RUSTFLAGS= PG_EMBED_REQUIRE_LIVE=1 make test-doc\nRUSTC_WRAPPER= \\\n",
@@ -215,16 +210,27 @@ def test_broken_root_sequence_is_a_fault(old: str, new: str) -> None:
 def test_the_real_root_step_passes_the_permitted_sequence_judgement() -> None:
     """The live workflow's build, staging and archive order satisfies the judge."""
     text = (REPOSITORY_ROOT / CI).read_text(encoding="utf-8")
-    workflow = parse(text)
+    workflow = Workflow.parse(CI, text)
     step = next(step for _, step in workflow.steps() if step.get("name") == ROOT_STEP)
-    assert _faults_for(str(step["run"]), root_env=ROOT_ENV) == []
+    faults = _faults_for(str(step["run"]), root_env=ROOT_ENV)
+    assert not faults, faults
+
+
+@pytest.mark.parametrize("interruption", ["", "# interrupted"])
+def test_continued_command_cannot_be_interrupted(interruption: str) -> None:
+    """A blank or comment after a backslash ends the shell command early."""
+    text = (REPOSITORY_ROOT / CI).read_text(encoding="utf-8")
+    target = '            --workspace-remap "$PWD"'
+    changed = _changed(target, f"            {interruption}\n{target}", source=text)
+    faults = wrapper_faults(Workflow.parse(CI, changed))
+    assert any(ROOT_STEP in fault for fault in faults), faults
 
 
 def test_doctests_must_follow_both_archive_runs() -> None:
     """A runner-side doctest run before the archive runs is out of order."""
     without_doctest = _changed("RUSTFLAGS= PG_EMBED_REQUIRE_LIVE=1 make test-doc\n", "")
     first_run = "run_as_root cargo nextest run \\\n"
-    assert first_run in without_doctest
+    assert first_run in without_doctest, "missing first archive run"
     before = without_doctest.replace(
         first_run,
         "RUSTFLAGS= PG_EMBED_REQUIRE_LIVE=1 make test-doc\n" + first_run,

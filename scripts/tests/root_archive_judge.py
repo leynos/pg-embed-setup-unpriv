@@ -15,8 +15,15 @@ ROOT_STEP = "Build and run nextest archives (root)"
 
 def _invocations(script: str) -> list[str]:
     """Preserve shell syntax, including the quotes around forwarded arguments."""
-    lines = (line.strip() for line in script.splitlines())
-    return [line for line in lines if line and not line.startswith("#")]
+    commands = []
+    continued = False
+    for raw in script.splitlines():
+        line = raw.lstrip()
+        standalone_comment = not line or line.startswith("#")
+        if continued or not standalone_comment:
+            commands.append(line)
+            continued = line.endswith("\\")
+    return commands
 
 
 def _sequence_faults(script: str) -> list[str]:
@@ -32,10 +39,14 @@ def _sequence_faults(script: str) -> list[str]:
 def root_faults(step: dict) -> list[str]:
     """Return faults against the root step's cache and privilege boundary.
 
-    Args:
-        step: The root step from the parsed build-test workflow.
+    Parameters
+    ----------
+    step : dict
+        The root step from the parsed build-test workflow.
 
-    Returns:
+    Returns
+    -------
+    list[str]
         Step-labelled diagnostics, empty for the permitted sequence.
     """
     faults = _sequence_faults(str(step.get("run", "")))
