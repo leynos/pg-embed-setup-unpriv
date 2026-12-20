@@ -206,24 +206,20 @@ jobs:
           RUSTFLAGS: -D warnings -Zthreads=8 -Clink-arg=-fuse-ld=mold
         run: |
           # Archives stay in a private temporary directory. Only the staged
-          # executables, which privilege-dropped tests must traverse, live in a
+          # worker needs to be accessible to privilege-dropped tests through a
           # world-traversable directory.
           exe_dir="$(mktemp -d /tmp/pg-worker-ci.XXXXXX)"
           archive_dir="$(mktemp -d)"
           trap 'rm -rf "$exe_dir" "$archive_dir"' EXIT
           chmod 755 "$exe_dir"
           export PG_EMBEDDED_WORKER="$exe_dir/pg_worker"
-          export PGTESTKIT_TEST_ROOT_PLAYBOOK_BIN="$exe_dir/root_playbook_cluster"
 
           # Build as the runner user with the job's sccache wrapper active, so
           # root never compiles and never talks to the runner-owned cache.
           # Nextest 0.9.122 expects Cargo’s legacy build-script output path.
           export CARGO_UNSTABLE_BUILD_DIR_NEW_LAYOUT=false
           cargo build --bin pg_worker --all-features
-          cargo build --example root_playbook_cluster
           install -m 755 "$PWD/target/debug/pg_worker" "$PG_EMBEDDED_WORKER"
-          install -m 755 "$PWD/target/debug/examples/root_playbook_cluster" \
-            "$PGTESTKIT_TEST_ROOT_PLAYBOOK_BIN"
 
           # Archive both shapes `make test` runs, in the same order. The
           # archives record their build options, so root runs omit them.
@@ -246,7 +242,6 @@ jobs:
               CARGO_HOME="$CARGO_HOME" \
               GITHUB_TOKEN="$GITHUB_TOKEN" \
               PG_EMBEDDED_WORKER="$PG_EMBEDDED_WORKER" \
-              PGTESTKIT_TEST_ROOT_PLAYBOOK_BIN="$PGTESTKIT_TEST_ROOT_PLAYBOOK_BIN" \
               PG_EMBED_REQUIRE_LIVE=1 \
               RUSTC_WRAPPER= \
               PATH="$CARGO_HOME/bin:$PATH" \

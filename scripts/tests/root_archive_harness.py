@@ -65,7 +65,6 @@ event = {
     "wrapper": os.environ.get("RUSTC_WRAPPER"),
     "live": os.environ.get("PG_EMBED_REQUIRE_LIVE"),
     "worker": os.environ.get("PG_EMBEDDED_WORKER"),
-    "playbook": os.environ.get("PGTESTKIT_TEST_ROOT_PLAYBOOK_BIN"),
 }
 problems = []
 cwd = Path.cwd()
@@ -75,8 +74,6 @@ if is_runner_command and os.environ.get("RUSTC_WRAPPER") != "sccache":
 if args[:1] == ["build"]:
     if "--bin" in args and "pg_worker" in args:
         target = cwd / "target" / "debug" / "pg_worker"
-    elif "--example" in args and "root_playbook_cluster" in args:
-        target = cwd / "target" / "debug" / "examples" / "root_playbook_cluster"
     else:
         record(event | {"problems": ["unsupported build"]})
         sys.exit(2)
@@ -95,7 +92,6 @@ elif args[:2] == ["nextest", "run"]:
     archive = Path(args[args.index("--archive-file") + 1])
     remap = Path(args[args.index("--workspace-remap") + 1])
     worker = Path(os.environ.get("PG_EMBEDDED_WORKER", ""))
-    playbook = Path(os.environ.get("PGTESTKIT_TEST_ROOT_PLAYBOOK_BIN", ""))
     event.update(
         {
             "archive": str(archive),
@@ -105,12 +101,8 @@ elif args[:2] == ["nextest", "run"]:
             if archive.parent.exists()
             else None,
             "worker_exists": worker.is_file() and os.access(worker, os.X_OK),
-            "playbook_exists": playbook.is_file() and os.access(playbook, os.X_OK),
             "worker_parent_mode": oct(stat.S_IMODE(worker.parent.stat().st_mode))
             if worker.is_absolute() and worker.parent.exists()
-            else None,
-            "playbook_parent_mode": oct(stat.S_IMODE(playbook.parent.stat().st_mode))
-            if playbook.is_absolute() and playbook.parent.exists()
             else None,
         }
     )
@@ -126,17 +118,13 @@ elif args[:2] == ["nextest", "run"]:
         problems.append("root run inherited a wrapper")
     if os.environ.get("PG_EMBED_REQUIRE_LIVE") != "1":
         problems.append("root run lost live-test enforcement")
-    for name, path, exists_key in (
-        ("worker", worker, "worker_exists"),
-        ("playbook", playbook, "playbook_exists"),
-    ):
-        if not path.is_absolute():
-            problems.append(f"{name} path is not absolute")
-        if not event[exists_key]:
-            problems.append(f"{name} is not executable")
-        parent = path.parent
-        if not parent.exists() or stat.S_IMODE(parent.stat().st_mode) != 0o755:
-            problems.append(f"{name} directory is not traversable")
+    if not worker.is_absolute():
+        problems.append("worker path is not absolute")
+    if not event["worker_exists"]:
+        problems.append("worker is not executable")
+    parent = worker.parent
+    if not parent.exists() or stat.S_IMODE(parent.stat().st_mode) != 0o755:
+        problems.append("worker directory is not traversable")
     if os.environ.get("STUB_FAIL_COMMAND") == "root-run":
         record(event | {"problems": problems + ["injected failure"]})
         sys.exit(5)
