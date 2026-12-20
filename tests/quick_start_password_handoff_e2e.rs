@@ -24,7 +24,7 @@ use std::{ffi::OsString, process::Command};
 use camino::Utf8Path;
 use color_eyre::eyre::{Report, Result, ensure, eyre};
 use diesel::{Connection, PgConnection, RunQueryDsl, sql_query};
-use pgtestkit::{BootstrapError, TestCluster};
+use pgtestkit::{BootstrapError, TestCluster, test_support::resolve_test_binary};
 use rstest::rstest;
 use tracing::warn;
 
@@ -299,6 +299,8 @@ fn run_handoff(
     // by the shell as data, so there is no injection path here. Keep it that
     // way by passing future values as environment variables, not as script
     // text.
+    let binary = resolve_test_binary("pgtestkit", Some(env!("CARGO_BIN_EXE_pgtestkit")))
+        .expect("pgtestkit binary should be available to tests");
     Command::new("bash")
         .arg("-c")
         .arg(script)
@@ -306,7 +308,7 @@ fn run_handoff(
         .env("SANDBOX_RUNTIME_DIR", sandbox.install_dir().as_str())
         .env("SANDBOX_DATA_DIR", sandbox.data_dir().as_str())
         .env("SANDBOX_SUPERUSER", "postgres")
-        .env("HELPER_BIN", env!("CARGO_BIN_EXE_pgtestkit"))
+        .env("HELPER_BIN", binary)
         .env(
             "PG_EMBEDDED_WORKER",
             pgtestkit::test_support::worker_binary_for_tests()

@@ -16,7 +16,7 @@ use std::{
 };
 
 use color_eyre::eyre::{Result, ensure, eyre};
-use pgtestkit::{BootstrapErrorKind, bootstrap_for_tests_with_env};
+use pgtestkit::{BootstrapErrorKind, bootstrap_for_tests_with_env, test_support::is_nextest_run};
 use rstest::rstest;
 
 #[path = "support/cap_fs_bootstrap.rs"]
@@ -236,34 +236,42 @@ fn assert_pg_worker_fails_with_message(
 
 /// Verifies that the `pg_worker` binary is available when running full test suite.
 ///
-/// This test explicitly fails (rather than silently passing) when the binary is
-/// missing, ensuring CI catches misconfiguration. The test is skipped when running
-/// without `--all-targets` since the binary won't be built in that case.
+/// This test explicitly fails (rather than silently passing) when an expected
+/// binary is missing, ensuring CI catches archive and build misconfiguration.
+/// The test is skipped only for an ordinary Cargo run that did not build binary
+/// targets.
 #[test]
 fn pg_worker_binary_is_available() {
-    // This test exists to catch CI misconfiguration. If you're running tests
-    // without building binaries (e.g., `cargo test --lib`), this test will be
-    // skipped. When running `cargo test --all-targets`, this ensures the binary
-    // was actually built.
-    if std::env::var("CARGO_BIN_EXE_pg_worker").is_err() {
-        // Check if we're likely running with --all-targets by looking for other
-        // binary environment variables that Cargo sets
-        let other_binaries_present = std::env::vars().any(|(k, _)| k.starts_with("CARGO_BIN_EXE_"));
+    if let Some(binary) = pg_worker_binary() {
+        let path = std::path::Path::new(&binary);
         assert!(
-            !other_binaries_present,
-            concat!(
-                "pg_worker binary not found but other binaries are present. ",
-                "This suggests the pg_worker binary failed to build."
-            )
+            path.is_file(),
+            "pg_worker binary path exists but file is missing: {}",
+            path.display()
         );
-        // Not running with --all-targets, so binary tests are expected to be skipped
         return;
     }
 
-    let binary = pg_worker_binary().expect("binary should be available");
     assert!(
-        std::path::Path::new(binary).exists(),
-        "pg_worker binary path exists but file is missing: {binary}"
+        !is_nextest_run(),
+        concat!(
+            "pg_worker binary is missing under nextest, but a built integration ",
+            "test should receive NEXTEST_BIN_EXE_pg_worker."
+        )
+    );
+
+    // Check if we're likely running with --all-targets by looking for other
+    // binary environment variables that Cargo or nextest sets.
+    let other_binaries_present = std::env::vars_os().any(|(key, _)| {
+        let name = key.to_string_lossy();
+        name.starts_with("CARGO_BIN_EXE_") || name.starts_with("NEXTEST_BIN_EXE_")
+    });
+    assert!(
+        !other_binaries_present,
+        concat!(
+            "pg_worker binary not found but other binaries are present. ",
+            "This suggests the pg_worker binary failed to build."
+        )
     );
 }
 

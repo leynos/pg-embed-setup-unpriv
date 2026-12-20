@@ -1,8 +1,10 @@
-"""Hold the two plain-rustc steps to the workflow.
+"""Hold the two sccache-sensitive CI steps to the workflow.
 
 A check run only over the real file passes whether or not it discriminates, so
-each way of restoring the wrapper is driven through the judge first and must
-fail, and the real `ci.yml` is judged last.
+each way of restoring the wrapper or breaking the archive split is driven
+through the judge first and must fail, and the real `ci.yml` is judged last.
+The permitted root sequence is also run through a recorder harness so its
+wrapper, sudo status and staged paths are observable without a real runner.
 """
 
 from __future__ import annotations
@@ -10,32 +12,19 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from root_archive_fixture import _ROOT_SCRIPT, _changed
 from rustc_wrapper import ROOT_STEP, UNPRIVILEGED_STEP, wrapper_faults
 from workflow_reader import Workflow
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 CI = ".github/workflows/ci.yml"
 
-_GOOD = f"""
-"on": pull_request
-jobs:
-  build-test:
-    steps:
-      - name: {UNPRIVILEGED_STEP}
-        env:
-          RUSTC_WRAPPER: ""
-        run: cargo nextest run
-      - name: {ROOT_STEP}
-        run: |
-          run_as_root() {{
-            sudo -E env \\
-              HOME="$HOME" \\
-              RUSTC_WRAPPER= \\
-              PATH="$PATH" \\
-              "$@"
-          }}
-          run_as_root make test
-"""
+UNPRIVILEGED_ENV = '        env:\n          RUSTC_WRAPPER: ""\n'
+ROOT_ENV = (
+    '        env:\n          RUSTFLAGS: "-D warnings -Zthreads=8 '
+    '-Clink-arg=-fuse-ld=mold"\n'
+)
+
 
 
 def parse(text: str) -> Workflow:
@@ -43,114 +32,200 @@ def parse(text: str) -> Workflow:
     return Workflow.parse(CI, text)
 
 
+def _indent(script: str) -> str:
+    """Indent a workflow run block by ten spaces."""
+    return "\n".join("          " + line if line else "" for line in script.splitlines()) + "\n"
+
+
+def _workflow(
+    root_script: str = _ROOT_SCRIPT,
+    *,
+    root_env: str = "",
+    unprivileged_env: str = UNPRIVILEGED_ENV,
+) -> Workflow:
+    """Build a workflow fragment with the given root and unprivileged steps."""
+    text = f"""
+"on": pull_request
+jobs:
+  build-test:
+    steps:
+      - name: {UNPRIVILEGED_STEP}
+{unprivileged_env}        run: cargo nextest run
+      - name: {ROOT_STEP}
+{root_env}        run: |
+{_indent(root_script)}
+"""
+    return parse(text)
+
+
+def _faults_for(root_script: str = _ROOT_SCRIPT, **kwargs: str) -> list[str]:
+    """Judge a root script embedded in the reference workflow."""
+    return wrapper_faults(_workflow(root_script, **kwargs))
+
+
+
+
 def test_the_good_shape_has_no_fault() -> None:
-    """Both steps empty the wrapper, so nothing is reported."""
-    faults = wrapper_faults(parse(_GOOD))
+    """Both steps empty the wrapper and the root step keeps the archive split."""
+    faults = wrapper_faults(_workflow())
     assert faults == [], f"the reference workflow must be fault-free, got {faults}"
 
 
+def test_the_real_ci_workflow_keeps_the_archive_wrapper_shape() -> None:
+    """The repository's own `ci.yml` keeps plain and archived test shapes."""
+    text = (REPOSITORY_ROOT / CI).read_text(encoding="utf-8")
+    faults = wrapper_faults(parse(text))
+    assert faults == [], f"ci.yml must keep the archive wrapper shape, got {faults}"
+
+
 @pytest.mark.parametrize(
-    ("old", "new", "fragment"),
+    ("old", "new"),
     [
-        ('        env:\n          RUSTC_WRAPPER: ""\n', "", UNPRIVILEGED_STEP),
-        ('RUSTC_WRAPPER: ""', "RUSTC_WRAPPER: sccache", UNPRIVILEGED_STEP),
-        ("              RUSTC_WRAPPER= \\\n", "", ROOT_STEP),
-        ("RUSTC_WRAPPER= \\", "RUSTC_WRAPPER=sccache \\", ROOT_STEP),
+        ('          RUSTC_WRAPPER: ""\n', ""),
+        ('RUSTC_WRAPPER: ""', "RUSTC_WRAPPER: sccache"),
     ],
-    ids=["unprivileged-unset", "unprivileged-sccache", "root-dropped", "root-sccache"],
+    ids=["unprivileged-unset", "unprivileged-sccache"],
 )
-def test_restoring_the_wrapper_is_a_fault(old: str, new: str, fragment: str) -> None:
-    """Each way of letting the wrapper back into a step names that step."""
-    assert old in _GOOD, f"the mutation target {old!r} must exist in the reference workflow"
-    faults = wrapper_faults(parse(_GOOD.replace(old, new)))
+def test_restoring_the_wrapper_in_the_unprivileged_step_is_a_fault(old: str, new: str) -> None:
+    """Each way of letting the wrapper back into the unprivileged step names it."""
+    assert old in UNPRIVILEGED_ENV
+    faults = wrapper_faults(_workflow(unprivileged_env=UNPRIVILEGED_ENV.replace(old, new)))
     assert faults, f"replacing {old!r} with {new!r} must be reported"
-    assert all(fragment in fault for fault in faults), f"faults must name {fragment!r}: {faults}"
+    assert all(UNPRIVILEGED_STEP in fault for fault in faults), faults
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("    RUSTC_WRAPPER= \\\n", ""),
+        ("    RUSTC_WRAPPER= \\\n", "    RUSTC_WRAPPER=sccache \\\n"),
+        (
+            "cargo build --bin pg_worker --all-features",
+            "RUSTC_WRAPPER= cargo build --bin pg_worker --all-features",
+        ),
+    ],
+    ids=["root-dropped", "root-sccache", "runner-cleared"],
+)
+def test_broken_root_wrapper_is_a_fault(old: str, new: str) -> None:
+    """Each way of getting wrapper handling wrong in the root step names it."""
+    faults = _faults_for(_changed(old, new))
+    assert faults, f"replacing {old!r} with {new!r} must be reported"
+    assert all(ROOT_STEP in fault for fault in faults), faults
+
+
+def test_root_step_environment_must_not_clear_the_runner_wrapper() -> None:
+    """The runner builds inherit the sccache wrapper from the job environment."""
+    faults = _faults_for(root_env='        env:\n          RUSTC_WRAPPER: ""\n')
+    assert faults, "clearing RUSTC_WRAPPER in the root step env must be reported"
+    assert all(ROOT_STEP in fault for fault in faults), faults
 
 
 def test_an_assignment_after_the_command_does_not_count() -> None:
-    """An unrelated `RUSTC_WRAPPER=` line after `run_as_root make test` is not the argument.
-
-    `sudo -E env` would still pass sccache to root's build, so a check that
-    searched the whole script would accept this shape and miss the defect.
-    """
-    dropped = _GOOD.replace("              RUSTC_WRAPPER= \\\n", "")
-    assert dropped != _GOOD, "the in-function assignment must exist in the reference workflow"
+    """An unrelated `RUSTC_WRAPPER=` line after the archive runs is not the sudo guard."""
+    dropped = _changed("    RUSTC_WRAPPER= \\\n", "")
+    assert dropped != _ROOT_SCRIPT
     misplaced = dropped.replace(
-        "          run_as_root make test\n",
-        "          run_as_root make test\n          RUSTC_WRAPPER= \\\n",
+        "PG_EMBED_REQUIRE_LIVE=1 make test-doc\n",
+        "PG_EMBED_REQUIRE_LIVE=1 make test-doc\nRUSTC_WRAPPER= \\\n",
     )
-    assert misplaced != dropped, "the trailing assignment must have been added"
-    faults = wrapper_faults(parse(misplaced))
+    faults = wrapper_faults(_workflow(misplaced))
     assert faults, "an assignment outside the sudo env arguments must be reported"
-    assert all(ROOT_STEP in fault for fault in faults), f"faults must name the root step: {faults}"
+    assert all(ROOT_STEP in fault for fault in faults), faults
 
 
-def test_the_real_ci_workflow_empties_the_wrapper() -> None:
-    """The repository's own `ci.yml` keeps both steps on plain rustc."""
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ('"$@"', "'$@'"),
+        (
+            'run_as_root cargo nextest run \\\n'
+            '  --archive-file "$archive_dir/all-features.tar.zst" \\\n'
+            '  --workspace-remap "$PWD"',
+            "run_as_root cargo build --bin pg_worker --all-features",
+        ),
+        (
+            'run_as_root cargo nextest run \\\n'
+            '  --archive-file "$archive_dir/all-features.tar.zst" \\\n'
+            '  --workspace-remap "$PWD"',
+            "run_as_root make test",
+        ),
+        (
+            "cargo nextest archive --tests --workspace --no-default-features \\\n"
+            '  --features dev-worker --archive-file "$archive_dir/dev-worker.tar.zst"\n',
+            "",
+        ),
+        (
+            '  --archive-file "$archive_dir/all-features.tar.zst" \\\n'
+            '  --workspace-remap "$PWD"\n'
+            "run_as_root cargo nextest run \\\n"
+            '  --archive-file "$archive_dir/dev-worker.tar.zst" \\',
+            '  --archive-file "$archive_dir/dev-worker.tar.zst" \\\n'
+            '  --workspace-remap "$PWD"\n'
+            "run_as_root cargo nextest run \\\n"
+            '  --archive-file "$archive_dir/dev-worker.tar.zst" \\',
+        ),
+        ("    PG_EMBED_REQUIRE_LIVE=1 \\\n", ""),
+        ("    PG_EMBEDDED_WORKER=\"$PG_EMBEDDED_WORKER\" \\\n", ""),
+        ("    PGTESTKIT_TEST_ROOT_PLAYBOOK_BIN=\"$PGTESTKIT_TEST_ROOT_PLAYBOOK_BIN\" \\\n", ""),
+        ("PG_EMBED_REQUIRE_LIVE=1 make test-doc\n", "PG_EMBED_REQUIRE_LIVE=1 make test\n"),
+        ('chmod 755 "$exe_dir"\n', ""),
+        ('chmod 755 "$exe_dir"\n', 'chmod 755 "$exe_dir"\nchmod 755 "$archive_dir"\n'),
+        (
+            'install -m 755 "$PWD/target/debug/pg_worker"',
+            'install -m 644 "$PWD/target/debug/pg_worker"',
+        ),
+        ("PG_EMBED_REQUIRE_LIVE=1 make test-doc\n", ""),
+        ("trap 'rm -rf \"$exe_dir\" \"$archive_dir\"' EXIT\n", ""),
+        ("trap 'rm -rf \"$exe_dir\" \"$archive_dir\"' EXIT", "trap 'rm -rf \"$exe_dir\"' EXIT"),
+        (
+            "trap 'rm -rf \"$exe_dir\" \"$archive_dir\"' EXIT",
+            "trap 'rm -rf \"$exe_dir\" \"$archive_dir\"' ERR",
+        ),
+    ],
+    ids=[
+        "literal-forwarded-arguments",
+        "privileged-build",
+        "privileged-plain-test",
+        "missing-archive",
+        "mispaired-archive",
+        "missing-live-root",
+        "missing-worker-env",
+        "missing-playbook-env",
+        "runner-plain-test",
+        "inaccessible-executable",
+        "private-archive-granted",
+        "wrong-install-mode",
+        "missing-doctest",
+        "missing-cleanup",
+        "partial-cleanup",
+        "cleanup-not-on-exit",
+    ],
+)
+def test_broken_root_sequence_is_a_fault(old: str, new: str) -> None:
+    """Each missing or unsafe piece of the root step is reported against it."""
+    faults = _faults_for(_changed(old, new))
+    assert faults, f"replacing {old!r} with {new!r} must be reported"
+    assert all(ROOT_STEP in fault for fault in faults), faults
+
+
+def test_the_real_root_step_passes_the_permitted_sequence_judgement() -> None:
+    """The live workflow's build, staging and archive order satisfies the judge."""
     text = (REPOSITORY_ROOT / CI).read_text(encoding="utf-8")
-    faults = wrapper_faults(parse(text))
-    assert faults == [], f"ci.yml must keep both steps on plain rustc, got {faults}"
-
-
-@pytest.mark.parametrize("remove_directory_permissions", [False, True])
-def test_root_step_stages_worker_for_privilege_drop(
-    tmp_path: Path, remove_directory_permissions: bool
-) -> None:
-    """The actual root step supplies an accessible worker and cleans it up."""
-    import os
-    import subprocess
-    import sys
-
-    workflow = parse((REPOSITORY_ROOT / CI).read_text(encoding="utf-8"))
+    workflow = parse(text)
     step = next(step for _, step in workflow.steps() if step.get("name") == ROOT_STEP)
-    script = step["run"]
-    if remove_directory_permissions:
-        assert 'chmod 755 "$worker_dir"' in script
-        script = script.replace('chmod 755 "$worker_dir"', ":")
+    assert _faults_for(str(step["run"]), root_env=ROOT_ENV) == []
 
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    commands = {
-        "sudo": '#!/bin/sh\nshift\nexec "$@"\n',
-        "cargo": (
-            '#!/bin/sh\nmkdir -p target/debug\n'
-            'printf "#!/bin/sh\\nexit 0\\n" > target/debug/pg_worker\n'
-        ),
-        "make": (
-            '#!/bin/sh\n'
-            'test -x "$PG_EMBEDDED_WORKER" || exit 1\n'
-            '"$PYTHON_EXECUTABLE" -c \'import os, sys; from pathlib import Path; '
-            'mode = Path(os.environ["PG_EMBEDDED_WORKER"]).parent.stat().st_mode; '
-            'sys.exit((mode & 0o777) != 0o755)\' || exit 2\n'
-            'printf "%s" "$PG_EMBEDDED_WORKER" > "$WORKER_RECORD"\n'
-        ),
-    }
-    for name, content in commands.items():
-        executable = bin_dir / name
-        executable.write_text(content, encoding="utf-8")
-        executable.chmod(0o755)
 
-    record = tmp_path / "worker-path"
-    env = os.environ.copy()
-    env.update(
-        HOME=str(tmp_path),
-        CARGO_HOME=str(tmp_path),
-        RUSTUP_HOME=str(tmp_path),
-        GITHUB_TOKEN="test-token",
-        PYTHON_EXECUTABLE=sys.executable,
-        PATH=f"{bin_dir}:/usr/bin:/bin",
-        WORKER_RECORD=str(record),
+def test_doctests_must_follow_both_archive_runs() -> None:
+    """A runner-side doctest run before the archive runs is out of order."""
+    without_doctest = _changed("PG_EMBED_REQUIRE_LIVE=1 make test-doc\n", "")
+    first_run = "run_as_root cargo nextest run \\\n"
+    assert first_run in without_doctest
+    before = without_doctest.replace(
+        first_run,
+        "PG_EMBED_REQUIRE_LIVE=1 make test-doc\n" + first_run,
+        1,
     )
-    result = subprocess.run(
-        ["bash", "-e", "-o", "pipefail", "-c", script],
-        cwd=tmp_path,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if remove_directory_permissions:
-        assert result.returncode != 0, "the check must reject an inaccessible staging directory"
-    else:
-        assert result.returncode == 0, result.stderr
-        assert not Path(record.read_text(encoding="utf-8")).exists(), "the worker must be cleaned up"
+    faults = wrapper_faults(_workflow(before))
+    assert any("before both archive runs finish" in fault for fault in faults), faults
+    assert all(ROOT_STEP in fault for fault in faults), faults

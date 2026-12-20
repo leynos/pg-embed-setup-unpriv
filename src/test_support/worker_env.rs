@@ -31,17 +31,18 @@ pub fn worker_binary_for_tests() -> Option<OsString> { worker_binary() }
 
 /// Resolves and caches the worker path once per process, including absence.
 ///
-/// The configured worker takes precedence over Cargo's binary path and local
-/// discovery. On Unix, the selected binary is staged for privilege-dropped
-/// execution when possible; if staging fails, its original path is retained.
-/// For example, with no configured, Cargo, or discovered worker, this returns
-/// `None` for subsequent calls as well.
+/// The configured worker takes precedence over nextest's runtime binary path,
+/// Cargo's runtime path and local discovery. On Unix, the selected binary is
+/// staged for privilege-dropped execution when possible; if staging fails, its
+/// original path is retained. For example, with no configured, nextest, Cargo,
+/// or discovered worker, this returns `None` for subsequent calls as well.
 pub(super) fn worker_binary() -> Option<OsString> {
     static WORKER_PATH: OnceLock<Option<OsString>> = OnceLock::new();
     WORKER_PATH
         .get_or_init(|| {
             let original = select_worker_source(
                 std::env::var_os("PG_EMBEDDED_WORKER"),
+                std::env::var_os("NEXTEST_BIN_EXE_pg_worker"),
                 std::env::var_os("CARGO_BIN_EXE_pg_worker"),
                 locate_worker_binary,
             )?;
@@ -50,16 +51,21 @@ pub(super) fn worker_binary() -> Option<OsString> {
         .clone()
 }
 
-/// Selects the configured path, then Cargo's path, then a discovered path.
+/// Selects the configured path, then nextest's path, then Cargo's path, then a
+/// discovered path.
 ///
 /// Discovery is lazy: for example, supplying a configured path returns it
 /// without calling `locate`. Returns `None` when no source supplies a path.
 fn select_worker_source(
     configured: Option<OsString>,
+    nextest_binary: Option<OsString>,
     cargo_binary: Option<OsString>,
     locate: impl FnOnce() -> Option<OsString>,
 ) -> Option<OsString> {
-    configured.or(cargo_binary).or_else(locate)
+    configured
+        .or(nextest_binary)
+        .or(cargo_binary)
+        .or_else(locate)
 }
 
 fn stage_worker_binary(original: OsString) -> OsString {

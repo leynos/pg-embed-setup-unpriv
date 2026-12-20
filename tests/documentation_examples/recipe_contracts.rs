@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 
 use color_eyre::eyre::{Context, ContextCompat, Result, ensure};
+use pgtestkit::test_support::resolve_test_binary;
 
 use super::{DocumentedExample, assert_known_variables};
 
@@ -63,7 +64,9 @@ struct CacheSettings {
 /// The CI example warms the cache used by the following test step.
 pub(super) fn assert_ci_example(example: &DocumentedExample) -> Result<()> {
     assert_known_variables(example)?;
-    let binary = std::path::Path::new(env!("CARGO_BIN_EXE_pgtestkit"))
+    let binary_path = resolve_test_binary("pgtestkit", Some(env!("CARGO_BIN_EXE_pgtestkit")))
+        .context("resolve pgtestkit binary")?;
+    let binary = std::path::Path::new(&binary_path)
         .file_stem()
         .and_then(|stem| stem.to_str())
         .context("the setup binary has a UTF-8 name")?;

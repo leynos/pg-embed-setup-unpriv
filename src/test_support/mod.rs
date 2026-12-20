@@ -6,6 +6,7 @@
 //! helper registers a closure for the duration of a `HookGuard`, ensuring
 //! `TestCluster` calls are observable without leaking state across suites.
 
+mod binaries;
 pub(crate) mod bootstrap_retry;
 #[cfg(any(test, feature = "cluster-unit-tests", feature = "dev-worker"))]
 mod child;
@@ -33,6 +34,7 @@ mod worker_env;
 #[cfg(doc)]
 mod fixtures_docs;
 
+pub use binaries::{is_nextest_run, resolve_test_binary};
 #[cfg(any(test, feature = "cluster-unit-tests", feature = "dev-worker"))]
 pub use child::in_child_process;
 pub use environment::{injected_env, injected_env_with};

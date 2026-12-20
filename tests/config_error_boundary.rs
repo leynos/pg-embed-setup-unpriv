@@ -8,6 +8,7 @@ use std::{path::Path, process::Command};
 
 use cap_std::{ambient_authority, fs::Dir};
 use color_eyre::eyre::{Result, ensure};
+use pgtestkit::test_support::resolve_test_binary;
 use rstest::{fixture, rstest};
 use tempfile::TempDir;
 
@@ -21,7 +22,9 @@ fn empty() -> TempDir {
 
 /// Build a command for the setup binary with an isolated environment.
 fn isolated_command(empty: &Path) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_pgtestkit"));
+    let binary = resolve_test_binary("pgtestkit", Some(env!("CARGO_BIN_EXE_pgtestkit")))
+        .expect("pgtestkit binary should be available to tests");
+    let mut command = Command::new(binary);
     command
         .current_dir(empty)
         .env_clear()
