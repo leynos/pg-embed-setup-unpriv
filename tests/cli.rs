@@ -3,6 +3,7 @@
 use std::process::Command;
 
 use color_eyre::eyre::{Result, ensure};
+use pgtestkit::test_support::resolve_test_binary;
 use rstest::rstest;
 
 #[derive(Clone, Copy)]
@@ -12,7 +13,9 @@ enum CliMetadataExpectation {
 }
 
 fn run_cli_metadata_flag(flag: &str) -> Result<String> {
-    let output = Command::new(env!("CARGO_BIN_EXE_pgtestkit"))
+    let binary = resolve_test_binary("pgtestkit", Some(env!("CARGO_BIN_EXE_pgtestkit")))
+        .expect("pgtestkit binary should be available to tests");
+    let output = Command::new(binary)
         .arg(flag)
         .env("PG_VERSION_REQ", "not a valid semver requirement")
         .env("PG_TEST_BACKEND", "definitely_unsupported_backend")

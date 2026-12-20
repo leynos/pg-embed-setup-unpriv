@@ -180,8 +180,10 @@ A developer host without an embedded cluster soft-skips the test. The two
 required CI lanes set `PG_EMBED_REQUIRE_LIVE=1`, which turns that skip into a
 hard failure, so a passing lane proves the live run and its authentication
 executed rather than returning success after a skip. The root lane runs the
-same test as root with `PG_EMBEDDED_WORKER` set, exercising the worker path.
-The test runs in the cluster timeout tier and takes no scenario lock.
+same test as root with `PG_EMBEDDED_WORKER` and
+`PGTESTKIT_TEST_ROOT_PLAYBOOK_BIN` set to the staged executables, exercising
+the worker path and the pre-built example. The test runs in the cluster timeout
+tier and takes no scenario lock.
 
 ## Fetching dependencies before tests
 
@@ -239,8 +241,33 @@ shows only the supported items, and the plumbing has no docs.rs page.
 The default feature set keeps Diesel optional for consumers, while `make test`
 enables `--all-features` so the Diesel helpers are exercised by smoke tests. CI
 also runs a Linux matrix for unprivileged and root execution. The root variant
-invokes the test suite under `sudo` so root-only privilege paths execute, while
+runs the test suite under `sudo` so root-only privilege paths execute, while
 the unprivileged variant continues to collect coverage.
+
+The root leg builds both nextest archives and the staged helper executables as
+the runner user, so compilation uses the job's sccache wrapper. Nextest
+extracts each archive to a fresh temporary directory and exposes the remapped
+binary paths through `NEXTEST_BIN_EXE_<name>` at run time, which the test
+harness resolves without falling back to the original build tree. Root runs only
+`cargo nextest run --archive-file` for each archive, in the order the Makefile
+lists them, with `--workspace-remap "$PWD"` and no build options. The archives
+keep the default nextest profile and timeouts. `run_as_root` passes the Cargo
+and Rustup paths, download credentials, `PG_EMBED_REQUIRE_LIVE=1`, the absolute
+staged `PG_EMBEDDED_WORKER` and `PGTESTKIT_TEST_ROOT_PLAYBOOK_BIN` paths, and
+an empty `RUSTC_WRAPPER` as a guard at the sudo boundary. Nextest archives do
+not include doctests, so `make test-doc` runs as the runner user after both
+archive runs with `PG_EMBED_REQUIRE_LIVE=1`.
+
+To validate archive parity, list each archive and compare its test count,
+identities and ignored and selected tests against the pre-change baseline:
+
+```sh
+cargo nextest list --archive-file <archive> --workspace-remap "$PWD" \
+  --message-format json
+```
+
+Compare the runner-side doctest totals as well, and check that archive
+execution invokes no compiler.
 
 macOS and Windows CI legs build the production binaries and run the
 unprivileged surface tests. These legs deliberately avoid root privilege-drop
@@ -424,12 +451,17 @@ release does.
 
 The pinned `setup-rust` action (`a84a9e93`) starts an sccache server and exports
 `RUSTC_WRAPPER` (and `SCCACHE_CONF`) for the whole job. The following CI steps
-use an empty `RUSTC_WRAPPER`, which Cargo treats as unset:
+handle the wrapper:
 
-- **Root lane** (`Install cargo-nextest and test (root)`): `run_as_root` passes
-  `RUSTC_WRAPPER=` through `sudo -E env`. Root's rustc would otherwise talk to
-  a server owned by the runner user, which cannot write into the target
-  directory root created, so the first crate fails with "Permission denied".
+- **Root lane** (`Build and run nextest archives (root)`): runner-user builds
+  of `pg_worker`, the root playbook example and both nextest archives keep the
+  inherited sccache wrapper active. `run_as_root` passes `RUSTC_WRAPPER=` as a
+  guard through `sudo -E env`, and root runs only
+  `cargo nextest run --archive-file <archive> --workspace-remap "$PWD"` for the
+  two archives. Root never compiles, so it cannot talk to a server owned by the
+  runner user that cannot write into root's target directory. Nextest archives
+  omit doctests, so `make test-doc` runs as the runner user after both archive
+  runs.
 - **Unprivileged test step** (`Test with all features (unprivileged)`): runs
   plain rustc. It first cleared the wrapper because its UI cases used nested
   trybuild builds that exceeded their slow timeout under sccache; those
@@ -439,20 +471,33 @@ use an empty `RUSTC_WRAPPER`, which Cargo treats as unset:
 - **Windows test and packaging jobs** use plain rustc because sccache's expanded
   command exceeds the Windows process command-line limit.
 
-`scripts/tests/test_rustc_wrapper_contract.py` checks the root and unprivileged
-steps. Local builds retain the configured compiler admission wrapper.
+`scripts/tests/test_rustc_wrapper_contract.py` and
+`scripts/tests/test_root_archive_execution.py` check the unprivileged step and
+the root step's permitted command sequence, including the runner wrapper,
+sudo-status distinction, live-test settings, staged executable accessibility,
+archive pairing, trailing doctests and cleanup trap. Local builds retain the
+configured compiler admission wrapper.
 
 ## Test worker staging
 
 The `test_support::worker_binary_for_tests` helper resolves the worker once per
-process, preferring `PG_EMBEDDED_WORKER`, then Cargo's
-`CARGO_BIN_EXE_pg_worker`, then local discovery. The result, including no
-worker found, is cached for that process. On Unix, the selected executable is
-copied into a profile- and source-path-specific directory under the system
-temporary directory so privilege-dropped test processes can run it. If staging
-fails, the helper retains the original path; it does not report the staging
-error. Publishing the optional `target/{profile}/pg_worker_staged.path` cleanup
-pointer is best-effort, and pointer-write errors are ignored.
+process, preferring `PG_EMBEDDED_WORKER`, then nextest's runtime
+`NEXTEST_BIN_EXE_pg_worker`, then Cargo's runtime `CARGO_BIN_EXE_pg_worker`,
+then local discovery. The result, including no worker found, is cached for that
+process. On Unix, the selected executable is copied into a profile- and
+source-path-specific directory under the system temporary directory so
+privilege-dropped test processes can run it. If staging fails, the helper
+retains the original path; it does not report the staging error. Publishing the
+optional `target/{profile}/pg_worker_staged.path` cleanup pointer is
+best-effort, and pointer-write errors are ignored.
+
+Test helper binaries share `test_support::resolve_test_binary` (used for
+`pgtestkit`, `pg_worker` and `pg_worker_hang`). Under nextest it resolves
+`NEXTEST_BIN_EXE_<name>` at run time and treats a missing or invalid value as a
+failure or absent optional binary, never falling back to the build tree.
+Ordinary Cargo tests prefer runtime `CARGO_BIN_EXE_<name>`, then the supplied
+compile-time path. Optional binaries remain absent when their feature was not
+compiled, and missing expected archive binaries fail validation.
 
 The staged executable is replaced by copying to a temporary sibling, setting
 mode `0o755`, then atomically renaming it into place. This lets another test
@@ -467,7 +512,8 @@ support; it does not describe production worker installation or updates.
 The source precedence, per-process cache, fallback, metadata checks, and atomic
 executable and pointer publication are covered by
 `src/test_support/worker_env_tests.rs` and
-`src/test_support/worker_env_additional_tests.rs`.
+`src/test_support/worker_env_additional_tests.rs`. The shared runtime binary
+resolver is covered by `src/test_support/binaries_tests.rs`.
 
 ## Lint and formatting toolchain
 

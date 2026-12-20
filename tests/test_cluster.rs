@@ -5,6 +5,8 @@
 use std::fs;
 #[cfg(feature = "privileged-tests")]
 use std::os::unix::fs::PermissionsExt;
+#[cfg(feature = "privileged-tests")]
+use std::path::PathBuf;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -192,7 +194,7 @@ fn installing_hook_twice_returns_error() -> Result<()> {
 #[cfg(feature = "privileged-tests")]
 #[test]
 fn worker_setup_times_out_when_helper_hangs() -> Result<()> {
-    let Some(worker_path_str) = hanging_worker_binary() else {
+    let Some(worker_path) = hanging_worker_binary() else {
         return Ok(());
     };
 
@@ -201,17 +203,36 @@ fn worker_setup_times_out_when_helper_hangs() -> Result<()> {
         return Ok(());
     }
 
-    let worker_path = Utf8Path::new(worker_path_str);
-    run_hanging_worker_timeout_test(worker_path)
+    run_hanging_worker_timeout_test(&worker_path)
 }
 
 #[cfg(feature = "privileged-tests")]
-fn hanging_worker_binary() -> Option<&'static str> {
-    let path = option_env!("CARGO_BIN_EXE_pg_worker_hang");
-    if path.is_none() {
+fn hanging_worker_binary() -> Option<Utf8PathBuf> {
+    let Some(resolved) = cluster_crate::test_support::resolve_test_binary(
+        "pg_worker_hang",
+        option_env!("CARGO_BIN_EXE_pg_worker_hang"),
+    ) else {
+        #[cfg(feature = "dev-worker")]
+        assert!(
+            !cluster_crate::test_support::is_nextest_run(),
+            concat!(
+                "pg_worker_hang binary is missing under nextest, but the ",
+                "dev-worker feature should have built it for this archive."
+            )
+        );
         tracing::warn!("skipping worker timeout test: hanging worker binary not available");
+        return None;
+    };
+    match Utf8PathBuf::from_path_buf(PathBuf::from(resolved)) {
+        Ok(utf8_path) => Some(utf8_path),
+        Err(invalid_path) => {
+            tracing::warn!(
+                "skipping worker timeout test: hanging worker path is not UTF-8: {}",
+                invalid_path.display()
+            );
+            None
+        }
     }
-    path
 }
 
 #[cfg(feature = "privileged-tests")]
