@@ -41,7 +41,7 @@ run_as_root cargo nextest run \
   --archive-file "$archive_dir/dev-worker.tar.zst" \
   --workspace-remap "$PWD"
 
-PG_EMBED_REQUIRE_LIVE=1 make test-doc
+RUSTFLAGS= PG_EMBED_REQUIRE_LIVE=1 make test-doc
 """
 
 

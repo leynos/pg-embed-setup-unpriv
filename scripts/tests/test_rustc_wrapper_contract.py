@@ -125,8 +125,8 @@ def test_an_assignment_after_the_command_does_not_count() -> None:
     dropped = _changed("    RUSTC_WRAPPER= \\\n", "")
     assert dropped != _ROOT_SCRIPT
     misplaced = dropped.replace(
-        "PG_EMBED_REQUIRE_LIVE=1 make test-doc\n",
-        "PG_EMBED_REQUIRE_LIVE=1 make test-doc\nRUSTC_WRAPPER= \\\n",
+        "RUSTFLAGS= PG_EMBED_REQUIRE_LIVE=1 make test-doc\n",
+        "RUSTFLAGS= PG_EMBED_REQUIRE_LIVE=1 make test-doc\nRUSTC_WRAPPER= \\\n",
     )
     faults = wrapper_faults(_workflow(misplaced))
     assert faults, "an assignment outside the sudo env arguments must be reported"
@@ -136,6 +136,7 @@ def test_an_assignment_after_the_command_does_not_count() -> None:
 @pytest.mark.parametrize(
     ("old", "new"),
     [
+        ("RUSTFLAGS= PG_EMBED_REQUIRE_LIVE=1", "PG_EMBED_REQUIRE_LIVE=1"),
         ("export CARGO_UNSTABLE_BUILD_DIR_NEW_LAYOUT=false", ""),
         ('"$@"', "'$@'"),
         (
@@ -168,14 +169,14 @@ def test_an_assignment_after_the_command_does_not_count() -> None:
         ("    PG_EMBED_REQUIRE_LIVE=1 \\\n", ""),
         ("    PG_EMBEDDED_WORKER=\"$PG_EMBEDDED_WORKER\" \\\n", ""),
         ("    PGTESTKIT_TEST_ROOT_PLAYBOOK_BIN=\"$PGTESTKIT_TEST_ROOT_PLAYBOOK_BIN\" \\\n", ""),
-        ("PG_EMBED_REQUIRE_LIVE=1 make test-doc\n", "PG_EMBED_REQUIRE_LIVE=1 make test\n"),
+        ("RUSTFLAGS= PG_EMBED_REQUIRE_LIVE=1 make test-doc\n", "PG_EMBED_REQUIRE_LIVE=1 make test\n"),
         ('chmod 755 "$exe_dir"\n', ""),
         ('chmod 755 "$exe_dir"\n', 'chmod 755 "$exe_dir"\nchmod 755 "$archive_dir"\n'),
         (
             'install -m 755 "$PWD/target/debug/pg_worker"',
             'install -m 644 "$PWD/target/debug/pg_worker"',
         ),
-        ("PG_EMBED_REQUIRE_LIVE=1 make test-doc\n", ""),
+        ("RUSTFLAGS= PG_EMBED_REQUIRE_LIVE=1 make test-doc\n", ""),
         ("trap 'rm -rf \"$exe_dir\" \"$archive_dir\"' EXIT\n", ""),
         ("trap 'rm -rf \"$exe_dir\" \"$archive_dir\"' EXIT", "trap 'rm -rf \"$exe_dir\"' EXIT"),
         (
@@ -184,6 +185,7 @@ def test_an_assignment_after_the_command_does_not_count() -> None:
         ),
     ],
     ids=[
+        "duplicate-doctest-flags",
         "incompatible-build-layout",
         "literal-forwarded-arguments",
         "privileged-build",
@@ -220,12 +222,12 @@ def test_the_real_root_step_passes_the_permitted_sequence_judgement() -> None:
 
 def test_doctests_must_follow_both_archive_runs() -> None:
     """A runner-side doctest run before the archive runs is out of order."""
-    without_doctest = _changed("PG_EMBED_REQUIRE_LIVE=1 make test-doc\n", "")
+    without_doctest = _changed("RUSTFLAGS= PG_EMBED_REQUIRE_LIVE=1 make test-doc\n", "")
     first_run = "run_as_root cargo nextest run \\\n"
     assert first_run in without_doctest
     before = without_doctest.replace(
         first_run,
-        "PG_EMBED_REQUIRE_LIVE=1 make test-doc\n" + first_run,
+        "RUSTFLAGS= PG_EMBED_REQUIRE_LIVE=1 make test-doc\n" + first_run,
         1,
     )
     faults = wrapper_faults(_workflow(before))

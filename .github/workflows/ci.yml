@@ -256,7 +256,8 @@ jobs:
           # Nextest does not archive doctests; compile and run them as the
           # runner user, after the privileged archive runs, with live-database
           # enforcement preserved.
-          PG_EMBED_REQUIRE_LIVE=1 make test-doc
+          # Make appends the same flags. Avoid a second dependency build.
+          RUSTFLAGS= PG_EMBED_REQUIRE_LIVE=1 make test-doc
       - name: Report CI telemetry
         if: always()
         uses: leynos/shared-actions/.github/actions/ci-telemetry-finish@46fdc6895e463f3b4eb6f015cdb983ba4b4e705f
