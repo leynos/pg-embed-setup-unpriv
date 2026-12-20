@@ -262,7 +262,8 @@ jobs:
           # Nextest does not archive doctests; compile and run them as the
           # runner user, after the privileged archive runs, with live-database
           # enforcement preserved.
-          PG_EMBED_REQUIRE_LIVE=1 make test-doc
+          # Make appends the same flags. Avoid a second dependency build.
+          RUSTFLAGS= PG_EMBED_REQUIRE_LIVE=1 make test-doc
   msrv:
     name: Build at the declared rust-version
     # Not required and feeds no Ubicloud cache, so it runs on the hosted pool.
