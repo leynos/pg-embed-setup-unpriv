@@ -75,7 +75,7 @@ impl SuppliedFormat {
     /// A document in this format that loads a distinct port.
     fn valid_document(self, port: u16) -> String {
         match self {
-            Self::Json5 => format!("{{ \"port\": {port} }}"),
+            Self::Json5 => format!("{{ port: {port} }}"),
             Self::Yaml => format!("port: {port}\n"),
         }
     }
@@ -290,7 +290,11 @@ fn disabled_format_requires_an_enabled_parser(
 ) -> Result<()> {
     let name = format!("config.{extension}");
     let path = format!("pg/{name}");
-    write_config(&empty, &path, &format.valid_document(5550))?;
+    let document = match extension {
+        "json" => r#"{"port": 5550}"#.to_owned(),
+        _ => format.valid_document(5550),
+    };
+    write_config(&empty, &path, &document)?;
     let cfg = load(&empty).map_err(|report| eyre!("discovery failed: {report}"))?;
     ensure!(
         cfg == PgEnvCfg::default(),
