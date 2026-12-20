@@ -184,11 +184,13 @@ the staged PostgreSQL 18.6.0 (archive source: <url>) cannot run on this host (<o
   18.6.1 or 19.0.0 archive bundles it, so selecting one of those avoids the
   failure. Update the version requirement, for example to `=18.6.1`. Changing
   `with_releases_url` only selects a different source. Give a new source its own
-  `binary_cache_dir` and a fresh `runtime_dir` to avoid reusing the failed
-  binaries. Moving from 18.6.0 to 19.0.0 changes the PostgreSQL major version
-  and requires a fresh `PG_DATA_DIR`. For a same-major replacement that keeps
-  the existing cluster, supply its password when switching installation
-  directories, as the users' guide describes under
+  `binary_cache_dir`. Use a fresh `runtime_dir` when changing versions or
+  sources. Even with the same source, preflight can check an existing direct
+  installation (`bin/`) before downloading the replacement binaries. Moving
+  from 18.6.0 to 19.0.0 changes the PostgreSQL major version and requires a
+  fresh `PG_DATA_DIR`. For a same-major replacement that keeps the existing
+  cluster, supply its password when switching installation directories, as the
+  users' guide describes under
   [Pointing `with_releases_url`](users-guide.md#pointing-with_releases_url-at-an-archive-built-for-the-host).
 
 Bootstrap error on a host without a working resolver, which begins:
