@@ -142,16 +142,20 @@ exception these tests follow: root- and PostgreSQL-dependent recipes and
 illustrative fragments need a separate privileged harness, while every fence is
 still marked and parsed and the password handoffs run with stubs.
 
-`tests/root_playbook_example_e2e.rs` runs the built example against a real
-cluster in an isolated sandbox. Nextest does not build examples, so the test
-runs `cargo build --example` when the binary is absent, using Cargo's JSON
-messages to return the exact executable path. It authenticates with the
-supplied password, proves a wrong password is rejected, checks that the printed
-details omit the password, stops the example with Enter, and proves both the
-data and installation directories survive. A second run reuses the cluster,
-authenticates again with the reused password, and closes stdin to prove the
-documented error. Both runs redact the synthetic password before any captured
-stderr reaches a failure message, and both check every stream for it.
+`tests/root_playbook_example_e2e.rs` runs the example against a real cluster in
+an isolated sandbox. Nextest does not build examples, so the suite compiles the
+Cargo binary target `root_playbook_cluster_bin` from
+`examples/root_playbook_cluster.rs`, gated on the same `cluster-unit-tests` and
+`diesel-support` features as the test. The test resolves the suite-built
+executable through nextest's `NEXTEST_BIN_EXE_root_playbook_cluster_bin` or
+Cargo's `CARGO_BIN_EXE_root_playbook_cluster_bin`, never by starting a nested
+Cargo build. It authenticates with the supplied password, proves a wrong
+password is rejected, checks that the printed details omit the password, stops
+the example with Enter, and proves both the data and installation directories
+survive. A second run reuses the cluster, authenticates again with the reused
+password, and closes stdin to prove the documented error. Both runs redact the
+synthetic password before any captured stderr reaches a failure message, and
+both check every stream for it.
 
 A developer host without an embedded cluster soft-skips the test. The two
 required CI lanes set `PG_EMBED_REQUIRE_LIVE=1`, which turns that skip into a
