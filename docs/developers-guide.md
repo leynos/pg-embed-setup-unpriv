@@ -304,10 +304,11 @@ duplicate keys and says nothing.
 `coverage-main.yml`'s `coverage-upload`, main's only cache writer, on
 `ubicloud-standard-2-ubuntu-2404`. The `-ubuntu-2404` suffix pins the image, so
 the PostgreSQL lanes that run the runtime preflight see the same runtime
-libraries on every run (issue 436). The pin matters because `ubuntu-latest` now
-resolves to Ubuntu 26.04, which lacks `libxml2.so.2` and `libgssapi_krb5.so.2`;
-archives such as 17.11.0 and 18.6.0 need those host libraries, while the 18.6.1
-and 19.0.0 archives bundle them. See the
+libraries on every run (issue 436). Ubuntu 26.04 has no package providing
+`libxml2.so.2`. The bare `ubuntu:26.04` image also lacked
+`libgssapi_krb5.so.2`, which can be installed with `libgssapi-krb5-2`. The
+17.11.0 and 18.6.0 archives need both libraries from the host, while 18.6.1 and
+19.0.0 bundle them. See the
 [Ubuntu 26.04 known gap](users-guide.md#known-gap-ubuntu-2604). `runs-on`
 selects the class with the runner-selection expression, shown here for
 `standard-2`:
@@ -1053,7 +1054,9 @@ would add unused dependencies. Upstream `al8n/fs4` is actively maintained;
 `PgEnvCfg::apply_version` in `src/lib.rs` sets `Settings::version` from the
 configured `version_req`, supplied by `PG_VERSION_REQ` or another configuration
 source. If none supplies a requirement, the settings keep their default,
-`VersionReq::STAR`, so upstream's newest listed release wins.
+`VersionReq::STAR`. A matching binary-cache entry or an existing installation
+can supply an older release. Only when the helper consults upstream does the
+newest listed release win.
 
 Development builds between 0.6.3 and 0.7.0 held that back with a default of
 `=18.6.0`, which never shipped in a release. The `TimeZone` failure reached

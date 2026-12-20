@@ -182,14 +182,13 @@ the staged PostgreSQL 18.6.0 (archive source: <url>) cannot run on this host (<o
 - **Fix:** Install the named runtime package or run on a supported host image
   (task 3). On Ubuntu 26.04 no package provides `libxml2.so.2`; a PostgreSQL
   18.6.1 or 19.0.0 archive bundles it, so selecting one of those avoids the
-  failure. When a compatible archive is available, point `with_releases_url` at
-  it, and also give the new source its own `binary_cache_dir` and a fresh
-  `runtime_dir`; otherwise the staged tree or cached binaries that failed are
-  reused. Moving from 18.6.0 to 19.0.0 changes the PostgreSQL major version and
-  requires a fresh `PG_DATA_DIR`. For a same-major replacement that keeps the
-  existing cluster in `PG_DATA_DIR`, set `PG_PASSWORD` to that cluster's
-  password when switching installation directories, as the users' guide
-  describes under
+  failure. Update the version requirement, for example to `=18.6.1`. Changing
+  `with_releases_url` only selects a different source. Give a new source its own
+  `binary_cache_dir` and a fresh `runtime_dir` to avoid reusing the failed
+  binaries. Moving from 18.6.0 to 19.0.0 changes the PostgreSQL major version
+  and requires a fresh `PG_DATA_DIR`. For a same-major replacement that keeps
+  the existing cluster, supply its password when switching installation
+  directories, as the users' guide describes under
   [Pointing `with_releases_url`](users-guide.md#pointing-with_releases_url-at-an-archive-built-for-the-host).
 
 Bootstrap error on a host without a working resolver, which begins:

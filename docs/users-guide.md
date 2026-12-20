@@ -1790,9 +1790,12 @@ pin the CI runner to `ubuntu-24.04` and install the packages in Table
 10. Ubuntu 26.04 ships `libxml2-16`, which provides `libxml2.so.16`. No package
 in its archive provides the `libxml2.so.2` these builds need.
 
-Alternatively, select 18.6.1 or 19.0.0. Both archives bundle `lib/libxml2.so.2`
-and `lib/libgssapi_krb5.so.2`. Their RUNPATH (`$ORIGIN:$ORIGIN/../lib`) lets
-the loader find those libraries relative to the executables.
+Alternatively, set `PG_VERSION_REQ="=18.6.1"` or `PG_VERSION_REQ="=19.0.0"`, or
+set `PgEnvCfg::version_req` to the corresponding requirement. Changing
+`with_releases_url` alone leaves the version requirement unchanged. Both
+archives bundle `lib/libxml2.so.2` and `lib/libgssapi_krb5.so.2`. Their RUNPATH
+(`$ORIGIN:$ORIGIN/../lib`) lets the loader find those libraries relative to the
+executables.
 
 On 18 December 2026, a fresh setup with the default version requirement
 selected the newest release, 19.0.0, avoiding this gap on `ubuntu-latest`. An
@@ -1849,10 +1852,11 @@ binary-cache key, give the new source its own `binary_cache_dir` (see
 choose a fresh `runtime_dir`: an incompatible archive that is already staged in
 the old one is checked before any download, so the preflight would report it
 again. For a same-major replacement that retains the existing cluster in
-`PG_DATA_DIR`, set `PG_PASSWORD` to that cluster's password when switching
-installation directories: the password file lives in the installation tree, so
-the new directory has none and the bootstrap would otherwise fail with
-`ClusterPasswordMissing`.
+`PG_DATA_DIR`, supply the cluster's password when switching installation
+directories. Set `PG_PASSWORD` when using `PgEnvCfg::load()`, or set
+`PgEnvCfg::password` in explicit configuration. The password file lives in the
+installation tree, so the new directory has none and the bootstrap would
+otherwise fail with `ClusterPasswordMissing`.
 
 ## Transient bootstrap failures in CI
 
