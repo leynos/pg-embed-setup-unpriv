@@ -172,7 +172,11 @@ serde = { version = "1", features = ["derive"] }
 serde_with = "3"
 diesel = { version = "2", default-features = false, features = ["postgres"], optional = true }
 postgres = "0.19"
-ortho_config = { version = "0.12.0", features = ["json5", "yaml", "toml"] }
+# `serde_json` and `toml` are required for ortho_config 0.12.0 to compile:
+# the derive expansion and file parser use both unconditionally. JSON5 and
+# YAML stay behind this crate's own features so a downstream crate sharing
+# ortho_config 0.12.0 does not inherit them.
+ortho_config = { version = "0.12.0", default-features = false, features = ["serde_json", "toml"] }
 clap = { version = "4", features = ["derive"] }
 figment = { version = "0.10", features = ["env"] }
 uncased = "0.9"
@@ -205,9 +209,13 @@ fs4 = { version = "1.1.0", default-features = false, features = ["sync"] }
 nix = { version = "0.31.3", default-features = false, features = ["user", "fs", "signal"] }
 
 [features]
-toml = []
-json5 = []
-yaml = []
+# TOML remains always available because ortho_config 0.12.0 requires its
+# `toml` feature to compile. JSON5 and YAML are opt-in through these features
+# so enabling them adds the matching ortho_config format feature only when the
+# consuming crate asks for it.
+toml = ["ortho_config/toml"]
+json5 = ["ortho_config/json5"]
+yaml = ["ortho_config/yaml"]
 async-api = []
 privileged-tests = []
 cluster-unit-tests = ["dep:tracing-subscriber"]
@@ -305,6 +313,7 @@ serial_test = { version = "3.4.0", features = ["file_locks"] }
 tracing-subscriber = { version = "0.3", features = ["fmt"] }
 mockall = "0.15"
 insta = "1"
+serde-saphyr = "0.0.6"
 toml = "1.1.8"
 
 # The development footprint (concordat rule `rust-dev-build-footprint`): no

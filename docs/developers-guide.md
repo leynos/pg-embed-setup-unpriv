@@ -108,6 +108,22 @@ Each unusable document is paired with a valid one at the same location, so a
 rejection cannot pass because discovery never reached the file. The `null` case
 also proves first that the same isolated environment yields the defaults with
 no file, which is what makes "supplied but unusable" distinct from "absent".
+The enabled-format cases are gated on this crate's `json5` and `yaml` features
+and run in the `--all-features` lane; the disabled-format cases run in the
+existing `--no-default-features` lane and check that automatic discovery
+ignores a disabled format's candidates while an explicit selector still fails
+closed with the disabled-feature diagnostic (#531).
+
+`ortho_config` is declared with `default-features = false` and only
+`serde_json` and `toml`, because 0.12.0 needs both to compile. The `json5`,
+`yaml`, and `toml` Cargo features on this crate forward to the matching
+`ortho_config` features; do not enable `ortho_config`'s `json5` or `yaml`
+features directly in a dependency or dev-dependency, because Cargo unifies them
+across the graph and a dev-dependency would mask the downstream check. The
+`yaml` feature also enables `ortho_config/serde_json`, as upstream requires.
+Test-only YAML parsing for documented CI recipes uses the `serde-saphyr`
+dev-dependency, not `ortho_config`'s YAML re-export, so parsing those recipes
+does not enable `ortho_config`'s `yaml` feature in the test graph.
 
 ### Root playbook password guard tests
 
@@ -663,8 +679,9 @@ Table: How each kind of example is tested.
 an example in a language with no contract fails the suite. Both first-test
 snippets must declare the package and `rstest`. The password guard test loads
 both shell fences by identifier. The recipe checks validate literal exports and
-parse the two CI steps with the `serde_saphyr` re-export from `ortho_config`.
-Each step must supply the same cache and version settings.
+parse the two CI steps with the `serde-saphyr` dev-dependency, so the YAML
+parser is test tooling rather than an `ortho_config` feature. Each step must
+supply the same cache and version settings.
 
 When adding an example, follow these rules.
 

@@ -831,11 +831,19 @@ load even when a valid `.pg.toml` is also discoverable. An unset or empty
 selected file and automatic candidates sit below `PG_*` environment variables
 in precedence, so a variable overrides a file value.
 
-TOML is always enabled. This crate also enables the JSON5 and YAML formats, so
-a selected file may use any of the three. A file may name a parent with
-`extends`; one chain may contain at most 64 files, counting the file that
-starts it. A deeper chain fails instead of loading without a bound. The failure
-reaches a caller wrapped in this crate's configuration error, with the message
+TOML is always enabled because `ortho_config` 0.12.0 requires it to compile. A
+selected file may use JSON5 or YAML when the consuming crate enables the
+matching `json5` or `yaml` feature; those two formats are off by default, so a
+downstream crate sharing `ortho_config` 0.12.0 does not inherit their parsers
+from `pgtestkit` merely by depending on it (#531). Cargo features are additive,
+so another dependency can still enable either parser. When a parser is off,
+automatic discovery ignores the format's `config.json`/`config.json5` or
+`config.yaml`/`config.yml` candidates, and an explicit `PG_CONFIG_PATH` naming
+such a file fails closed with an error naming the file and the disabled
+feature. A file may name a parent with `extends`; one chain may contain at most
+64 files, counting the file that starts it. A deeper chain fails instead of
+loading without a bound. The failure reaches a caller wrapped in this crate's
+configuration error, with the message
 `extends chain exceeds the maximum depth of 64 files`; the underlying cause is
 `OrthoError::ExtendsDepthExceeded`.
 

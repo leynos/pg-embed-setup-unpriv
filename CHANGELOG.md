@@ -3,6 +3,20 @@
 All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Breaking changes for configuration formats
+
+- The `json5`, `yaml`, and `toml` Cargo features now control the matching
+  `ortho_config` format features instead of being empty declarations. TOML
+  remains enabled because `ortho_config` 0.12.0 requires it to compile; JSON5
+  and YAML are off unless the consuming crate enables `pgtestkit`'s `json5` or
+  `yaml` feature. A downstream crate sharing `ortho_config` 0.12.0 no longer
+  inherits JSON5 and YAML parsers from `pgtestkit` just by depending on it,
+  including through a test-only helper (#531). Enable the matching format
+  feature to keep loading `.json`/`.json5` or `.yaml`/`.yml` configuration
+  files.
+
 ## 0.9.0
 
 The v0.9.0 release targets both `pg-embed-setup-unpriv` and `pgtestkit`, with

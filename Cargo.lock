@@ -2618,6 +2618,7 @@ dependencies = [
  "rstest-bdd-macros",
  "secrecy",
  "serde",
+ "serde-saphyr",
  "serde_json",
  "serde_with",
  "serial_test",
