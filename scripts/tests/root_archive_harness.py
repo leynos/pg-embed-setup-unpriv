@@ -175,7 +175,17 @@ if problems:
 
 @dataclass(frozen=True)
 class HarnessResult:
-    """The script's result and the events its stand-ins recorded."""
+    """The script's result and the events its stand-ins recorded.
+
+    Attributes
+    ----------
+    completed : subprocess.CompletedProcess
+        Shell status and captured output.
+    records : list[dict]
+        Events in execution order.
+    created_dirs : list[Path]
+        Temporary paths to check for cleanup.
+    """
 
     completed: subprocess.CompletedProcess[str]
     records: list[dict[str, Any]]
@@ -183,7 +193,13 @@ class HarnessResult:
 
     @property
     def commands(self) -> list[dict[str, Any]]:
-        """Records made by cargo, make and sudo commands, in invocation order."""
+        """Records made by cargo, make and sudo commands.
+
+        Returns
+        -------
+        list[dict]
+            Command events in invocation order, excluding directory creation.
+        """
         return [
             record
             for record in self.records
