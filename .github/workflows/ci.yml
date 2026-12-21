@@ -203,6 +203,7 @@ jobs:
           # worker needs to be accessible to privilege-dropped tests through a
           # world-traversable directory.
           exe_dir="$(mktemp -d /tmp/pg-worker-ci.XXXXXX)"
+          trap 'rm -rf "$exe_dir"' EXIT
           archive_dir="$(mktemp -d)"
           trap 'rm -rf "$exe_dir" "$archive_dir"' EXIT
           chmod 755 "$exe_dir"

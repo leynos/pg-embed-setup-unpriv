@@ -1,6 +1,7 @@
 """Independent root-step fixture and guarded mutation helper."""
 
 _ROOT_SCRIPT = r"""exe_dir="$(mktemp -d /tmp/pg-worker-ci.XXXXXX)"
+trap 'rm -rf "$exe_dir"' EXIT
 archive_dir="$(mktemp -d)"
 trap 'rm -rf "$exe_dir" "$archive_dir"' EXIT
 chmod 755 "$exe_dir"
