@@ -1,44 +1,10 @@
 """Independent root-step fixture and guarded mutation helper."""
 
-_ROOT_SCRIPT = r"""exe_dir="$(mktemp -d /tmp/pg-worker-ci.XXXXXX)"
-trap 'rm -rf "$exe_dir"' EXIT
-archive_dir="$(mktemp -d)"
-trap 'rm -rf "$exe_dir" "$archive_dir"' EXIT
-chmod 755 "$exe_dir"
-export PG_EMBEDDED_WORKER="$exe_dir/pg_worker"
+from pathlib import Path
 
-export CARGO_UNSTABLE_BUILD_DIR_NEW_LAYOUT=false
-cargo build --bin pg_worker --all-features
-install -m 755 "$PWD/target/debug/pg_worker" "$PG_EMBEDDED_WORKER"
-
-cargo nextest archive --all-targets --all-features \
-  --archive-file "$archive_dir/all-features.tar.zst"
-cargo nextest archive --tests --workspace --no-default-features \
-  --features dev-worker --archive-file "$archive_dir/dev-worker.tar.zst"
-
-run_as_root() {
-  : "${RUSTUP_HOME:=$HOME/.rustup}"
-  : "${CARGO_HOME:=$HOME/.cargo}"
-  sudo -E env \
-    HOME="$HOME" \
-    RUSTUP_HOME="$RUSTUP_HOME" \
-    CARGO_HOME="$CARGO_HOME" \
-    GITHUB_TOKEN="$GITHUB_TOKEN" \
-    PG_EMBEDDED_WORKER="$PG_EMBEDDED_WORKER" \
-    PG_EMBED_REQUIRE_LIVE=1 \
-    RUSTC_WRAPPER= \
-    PATH="$CARGO_HOME/bin:$PATH" \
-    "$@"
-}
-run_as_root cargo nextest run \
-  --archive-file "$archive_dir/all-features.tar.zst" \
-  --workspace-remap "$PWD"
-run_as_root cargo nextest run \
-  --archive-file "$archive_dir/dev-worker.tar.zst" \
-  --workspace-remap "$PWD"
-
-RUSTFLAGS='' PG_EMBED_REQUIRE_LIVE=1 make test-doc
-"""
+_ROOT_SCRIPT = (Path(__file__).with_name("root_archive_data") / "root_step.sh").read_text(
+    encoding="utf-8"
+)
 
 
 def _changed(old: str, new: str, *, source: str = _ROOT_SCRIPT) -> str:
