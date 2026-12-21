@@ -196,6 +196,9 @@ jobs:
           # is the only way the boundary is observable here. `coverage-main.yml`
           # keeps the default and uploads.
           publish-artefact: 'false'
+      - name: Verify isolated root archives
+        if: ${{ matrix.privilege == 'root' }}
+        run: bash verify533.sh
       - name: Build and run nextest archives (root)
         if: ${{ matrix.privilege == 'root' }}
         env:
