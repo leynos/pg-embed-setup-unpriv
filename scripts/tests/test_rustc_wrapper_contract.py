@@ -285,6 +285,7 @@ def test_command_reindentation_preserves_the_sequence(line_index: int, indent: s
     ("old", "new"),
     [
         ("chmod 755", "chmod 0755"),
+        ("--all-targets --all-features", "--all-features --all-targets"),
         ("install -m 755", "install -m 0755"),
         ("cargo build", "cargo   build"),
     ],

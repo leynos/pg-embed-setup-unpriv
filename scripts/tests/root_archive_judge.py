@@ -10,8 +10,6 @@ from __future__ import annotations
 
 import shlex
 
-from root_archive_fixture import _ROOT_SCRIPT
-
 ROOT_STEP = "Build and run nextest archives (root)"
 
 
@@ -38,18 +36,161 @@ def _invocations(script: str) -> list[list[str]]:
     return [args for line in logical.splitlines() if (args := _command(line))]
 
 
-def _sequence_faults(script: str) -> list[str]:
-    """Reject commands outside the reviewed sequence, including reordered doctests."""
-    try:
-        actual = _invocations(script)
-    except ValueError as error:
-        return [f"invalid shell invocation: {error}"]
-    if actual == _invocations(_ROOT_SCRIPT):
-        return []
-    return [
-        "does not follow the permitted runner builds, staging and root archive runs; "
-        "make test-doc must not run before both archive runs finish"
+def _archive_options(args: list[str]) -> tuple[str, set[str]]:
+    """Separate the output path from the unordered Cargo selection flags."""
+    options = args.copy()
+    index = options.index("--archive-file")
+    path = options.pop(index + 1)
+    options.pop(index)
+    if "--features" in options:
+        index = options.index("--features")
+        options[index : index + 2] = ["--features=" + options[index + 1]]
+    return path, set(options)
+
+
+def _require(actual: object, expected: object, message: str) -> None:
+    """Identify the violated contract and the observed arguments."""
+    if actual != expected:
+        raise ValueError(f"{message}: got {actual!r}")
+
+
+def _matching(commands: list[list[str]], name: str) -> list[list[str]]:
+    """Select all invocations of a given command in execution order."""
+    return [args for args in commands if args[0] == name]
+
+
+def _archive_path(build: list[str], selection: set[str]) -> str:
+    """Validate one Cargo selection and return its private output path."""
+    _require(build[:3], ["cargo", "nextest", "archive"], "expected archive build")
+    path, options = _archive_options(build[3:])
+    _require(options, selection, "incorrect archive selection")
+    if not path.startswith("$archive_dir/"):
+        raise ValueError("archive must be private")
+    return path
+
+
+def _check_archives(commands: list[list[str]]) -> None:
+    """Require two distinct private archives consumed in Makefile order."""
+    _, full, worker = _matching(commands, "cargo")
+    paths = [
+        _archive_path(full, {"--all-features", "--all-targets"}),
+        _archive_path(
+            worker,
+            {
+                "--tests",
+                "--workspace",
+                "--no-default-features",
+                "--features=dev-worker",
+            },
+        ),
     ]
+    _require(len(set(paths)), 2, "expected separate archives")
+    for path, run in zip(paths, _matching(commands, "run_as_root"), strict=True):
+        _require(
+            run[1:4], ["cargo", "nextest", "run"], "only nextest run may be privileged"
+        )
+        _require(
+            _archive_options(run[4:]),
+            (path, {"--workspace-remap", "$PWD"}),
+            "archive or workspace mismatch",
+        )
+
+
+def _check_privileges(commands: list[list[str]]) -> None:
+    """Check the sudo boundary independently of environment assignment order."""
+    (sudo,) = _matching(commands, "sudo")
+    if sudo[:3] != ["sudo", "-E", "env"] or sudo[-1] != "$@":
+        raise ValueError("expected sudo to forward the test command")
+    required = {
+        "HOME=$HOME",
+        "RUSTUP_HOME=$RUSTUP_HOME",
+        "CARGO_HOME=$CARGO_HOME",
+        "GITHUB_TOKEN=$GITHUB_TOKEN",
+        "PG_EMBEDDED_WORKER=$PG_EMBEDDED_WORKER",
+        "PG_EMBED_REQUIRE_LIVE=1",
+        "RUSTC_WRAPPER=",
+        "PATH=$CARGO_HOME/bin:$PATH",
+    }
+    if set(sudo[3:-1]) != required:
+        raise ValueError("incorrect sudo environment")
+
+
+def _check_staging(commands: list[list[str]]) -> None:
+    """Keep the archives private and clean both allocations on exit."""
+    (mode,) = _matching(commands, "chmod")
+    _require(mode[1:], ["0o755", "$exe_dir"], "worker directory access")
+    (install,) = _matching(commands, "install")
+    _require(install[1:3], ["-m", "0o755"], "worker must be executable")
+    _require(install[-1], "$PG_EMBEDDED_WORKER", "worker destination")
+    cleanup = _matching(commands, "trap")[-1]
+    _require(cleanup[-1], "EXIT", "missing exit trap")
+    _require(
+        set(shlex.split(cleanup[1])),
+        {"rm", "-rf", "$exe_dir", "$archive_dir"},
+        "cleanup",
+    )
+
+
+def _check_commands(commands: list[list[str]]) -> None:
+    """Reject extra shell commands, including prefixed builds and nested sudo."""
+    permitted = {
+        "trap",
+        "chmod",
+        "install",
+        "export",
+        "cargo",
+        "run_as_root()",
+        ":",
+        "sudo",
+        "}",
+        "run_as_root",
+    }
+    for args in commands[:-1]:
+        if args[0] not in permitted and not args[0].startswith(
+            ("exe_dir=$(mktemp ", "archive_dir=$(mktemp ")
+        ):
+            raise ValueError(f"unrecognised operation {args[0]}")
+
+
+def _check_order(commands: list[list[str]]) -> None:
+    """Only order operations with dependencies on each other."""
+    phases = [
+        args[0] for args in commands if args[0] in {"cargo", "install", "run_as_root"}
+    ]
+    expected = ["cargo", "install", "cargo", "cargo", "run_as_root", "run_as_root"]
+    _require(phases, expected, "unexpected build or run order")
+    build = _matching(commands, "cargo")[0]
+    _require(build[1], "build", "expected worker build")
+    _require(
+        set(build[2:]), {"--bin", "pg_worker", "--all-features"}, "worker selection"
+    )
+    layout = ["export", "CARGO_UNSTABLE_BUILD_DIR_NEW_LAYOUT=false"]
+    if commands.index(layout) > commands.index(build):
+        raise ValueError("select the compatible layout before compiling")
+    _require(
+        commands[-1][-2:],
+        ["make", "test-doc"],
+        "make test-doc must not run before both archive runs finish",
+    )
+    _require(
+        set(commands[-1][:-2]),
+        {"RUSTFLAGS=", "PG_EMBED_REQUIRE_LIVE=1"},
+        "doctest environment",
+    )
+
+
+def _sequence_faults(script: str) -> list[str]:
+    """Judge privilege, ordering and staging without comparing fixture text."""
+    try:
+        commands = _invocations(script)
+        _check_order(commands)
+        _check_commands(commands)
+        _check_archives(commands)
+        _check_privileges(commands)
+        _check_staging(commands)
+    except (ValueError, IndexError) as error:
+        return [f"invalid shell invocation: {error}"]
+    return []
 
 
 def root_faults(step: dict) -> list[str]:
