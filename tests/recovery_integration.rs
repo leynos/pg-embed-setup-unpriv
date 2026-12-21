@@ -12,7 +12,7 @@ use pgtestkit::test_support::create_partial_data_dir;
 #[path = "support/pg_worker_helpers.rs"]
 mod pg_worker_helpers;
 
-use pg_worker_helpers::{pg_worker_binary, run_pg_worker};
+use pg_worker_helpers::run_pg_worker;
 
 // =============================================================================
 // Worker Config Helper
@@ -88,10 +88,6 @@ fn stderr_indicates_missing_postgres(stderr: &str) -> bool {
 /// long as the partial directory was removed by recovery first.
 #[test]
 fn pg_worker_binary_detects_partial_data_dir_and_triggers_recovery() -> Result<()> {
-    let Some(_) = pg_worker_binary() else {
-        return Ok(());
-    };
-
     let temp_dir = tempfile::tempdir()?;
     let data_dir = temp_dir.path().join("data");
 
@@ -101,8 +97,10 @@ fn pg_worker_binary_detects_partial_data_dir_and_triggers_recovery() -> Result<(
     let config_path = create_minimal_worker_config(temp_dir.path(), &data_dir)?;
     let config_str = config_path.to_string_lossy();
 
-    let output =
-        run_pg_worker(&["setup", &config_str])?.ok_or_else(|| eyre!("binary unavailable"))?;
+    let Some(output) = run_pg_worker(&["setup", &config_str])? else {
+        // Only ordinary Cargo runs may omit the helper.
+        return Ok(());
+    };
 
     let status = output.status;
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -158,3 +156,28 @@ fn pg_worker_binary_detects_partial_data_dir_and_triggers_recovery() -> Result<(
 // binary invocation because `pg.setup()` may modify or reset the data directory
 // when the PostgreSQL installation is incomplete. The recovery logic itself
 // correctly preserves valid directories - this is verified by unit tests.
+
+/// A filtered nextest run must detect a missing worker without the availability test.
+#[test]
+fn filtered_recovery_requires_the_nextest_worker() -> Result<()> {
+    let output = std::process::Command::new(std::env::current_exe()?)
+        .args([
+            "--exact",
+            "pg_worker_binary_detects_partial_data_dir_and_triggers_recovery",
+        ])
+        .env("NEXTEST", "1")
+        .env_remove("NEXTEST_BIN_EXE_pg_worker")
+        .output()?;
+    ensure!(
+        !output.status.success(),
+        "recovery silently skipped the missing worker"
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    ensure!(
+        stdout.contains("NEXTEST_BIN_EXE_pg_worker")
+            || stderr.contains("NEXTEST_BIN_EXE_pg_worker"),
+        "expected the missing worker diagnostic, got {stdout} {stderr}"
+    );
+    Ok(())
+}

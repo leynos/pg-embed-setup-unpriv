@@ -12,6 +12,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from hypothesis import given, strategies as st
+from root_archive_judge import root_faults
 from root_archive_fixture import _ROOT_SCRIPT, _changed
 from rustc_wrapper import ROOT_STEP, UNPRIVILEGED_STEP, wrapper_faults
 from workflow_reader import Workflow
@@ -237,3 +239,32 @@ def test_doctests_must_follow_both_archive_runs() -> None:
     faults = wrapper_faults(_workflow(before))
     assert any("before both archive runs finish" in fault for fault in faults), faults
     assert all(ROOT_STEP in fault for fault in faults), faults
+
+
+@given(
+    boundary=st.integers(min_value=1, max_value=len(_ROOT_SCRIPT.splitlines()) - 1),
+    padding=st.integers(min_value=0, max_value=12),
+    inserted=st.sampled_from(["", "# standalone comment"]),
+)
+def test_shell_layout_preserves_only_complete_commands(
+    boundary: int, padding: int, inserted: str
+) -> None:
+    """Whitespace and comments are harmless only between complete commands."""
+    lines = _ROOT_SCRIPT.splitlines()
+    continued = lines[boundary - 1].endswith("\\")
+    lines.insert(boundary, " " * padding + inserted)
+    faults = root_faults({"run": "\n".join(lines)})
+    assert bool(faults) == continued, (boundary, faults)
+
+
+@given(order=st.permutations(["build", "archive", "run", "doctest"]))
+def test_only_the_original_privilege_sequence_is_permitted(order: list[str]) -> None:
+    """Any permutation of build, archive, execution and doctest must preserve order."""
+    markers = ["cargo build", "cargo nextest archive", "run_as_root cargo", "RUSTFLAGS="]
+    offsets = [_ROOT_SCRIPT.index(marker) for marker in markers] + [len(_ROOT_SCRIPT)]
+    stages = ["build", "archive", "run", "doctest"]
+    blocks = {
+        stage: _ROOT_SCRIPT[offsets[i] : offsets[i + 1]] for i, stage in enumerate(stages)
+    }
+    script = _ROOT_SCRIPT[:offsets[0]] + "".join(blocks[stage] for stage in order)
+    assert bool(root_faults({"run": script})) == (list(order) != stages), order
