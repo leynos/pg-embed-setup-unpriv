@@ -18,12 +18,14 @@ CI = "ci.yml"
 
 
 def _lint_prerequisites() -> set[str]:
+    """Return the targets the Makefile's `lint` depends on."""
     makefile = (REPOSITORY_ROOT / "Makefile").read_text(encoding="utf-8")
     (line,) = re.findall(r"^lint:([^#\n]*)", makefile, flags=re.MULTILINE)
     return set(line.split())
 
 
 def _goals_run(job_id: str) -> set[str]:
+    """Return the Make goals the `run` steps of a `ci.yml` job name."""
     goals: set[str] = set()
     for step in job(CI, job_id)["steps"]:
         words = shlex.split(step.get("run", ""))
