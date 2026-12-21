@@ -110,8 +110,9 @@ Before this release the same host failed with an opaque start-up error.
 
 - **Typed error.** Downcast the report to `RuntimePreflightError` to read the
   binary, each missing SONAME, the host, the `PostgreSQL` version and the
-  archive source. Ubuntu 26.04 lacks `libxml2.so.2`, so it fails this way with
-  `PostgreSQL` 18.x archives.
+  archive source. Ubuntu 26.04 lacks `libxml2.so.2`, so the preflight fails
+  this way with archives that do not bundle it, such as `PostgreSQL` 18.6.0 and
+  17.11.0.
 - **Hosts without `ldd`.** A host without `ldd` fails with
   `BootstrapErrorKind::RuntimeCheckIndeterminate`. Install `libc-bin`, or opt
   out. The exception is the explanation of a failed first-download setup: with
@@ -179,12 +180,17 @@ the staged PostgreSQL 18.6.0 (archive source: <url>) cannot run on this host (<o
 ```
 
 - **Fix:** Install the named runtime package or run on a supported host image
-  (task 3). When a compatible archive is available, point `with_releases_url`
-  at it, and also give the new source its own `binary_cache_dir` and a fresh
-  `runtime_dir`; otherwise the staged tree or cached binaries that failed are
-  reused. If an existing cluster keeps its explicit `PG_DATA_DIR`, set
-  `PG_PASSWORD` to that cluster's password when switching installation
-  directories, as the users' guide describes under
+  (task 3). On Ubuntu 26.04 no package provides `libxml2.so.2`; a PostgreSQL
+  18.6.1 or 19.0.0 archive bundles it, so selecting one of those avoids the
+  failure. Update the version requirement, for example to `=18.6.1`. Changing
+  `with_releases_url` only selects a different source. Give a new source its own
+  `binary_cache_dir`. Use a fresh `runtime_dir` when changing versions or
+  sources. Even with the same source, preflight can check an existing direct
+  installation (`bin/`) before downloading the replacement binaries. Moving
+  from 18.6.0 to 19.0.0 changes the PostgreSQL major version and requires a
+  fresh `PG_DATA_DIR`. For a same-major replacement that keeps the existing
+  cluster, supply its password when switching installation directories, as the
+  users' guide describes under
   [Pointing `with_releases_url`](users-guide.md#pointing-with_releases_url-at-an-archive-built-for-the-host).
 
 Bootstrap error on a host without a working resolver, which begins:

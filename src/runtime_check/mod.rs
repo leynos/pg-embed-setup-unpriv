@@ -1,8 +1,9 @@
 //! Runtime-compatibility preflight for staged `PostgreSQL` archives.
 //!
 //! The prebuilt archives link against the host's shared libraries. On a host
-//! that lacks one (for example `libxml2.so.2` on Ubuntu 26.04), the staged
-//! `postgres` fails to load and the consumer sees an opaque start-up failure.
+//! that lacks one (for example `libxml2.so.2` on Ubuntu 26.04 with an archive
+//! that does not bundle it), the staged `postgres` fails to load and the
+//! consumer sees an opaque start-up failure.
 //! This module asks the host's resolver, behind a port, which SONAMEs are
 //! unresolved and reports them as a typed, actionable error.
 //!
