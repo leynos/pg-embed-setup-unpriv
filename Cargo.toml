@@ -31,6 +31,15 @@ name = "pg_worker_hang"
 path = "tests/support/pg_worker_hang.rs"
 required-features = ["dev-worker"]
 
+# Test-only entry point for the root-playbook example. Cargo builds it under
+# the integration test's feature selection, so the end-to-end test spawns this
+# suite-built binary instead of running its own nested `cargo build`.
+[[bin]]
+name = "root_playbook_cluster_bin"
+path = "tests/support/root_playbook_cluster_bin.rs"
+required-features = ["cluster-unit-tests", "diesel-support"]
+test = false
+
 [[test]]
 name = "ui"
 path = "tests/ui.rs"

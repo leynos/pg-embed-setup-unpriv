@@ -142,16 +142,20 @@ exception these tests follow: root- and PostgreSQL-dependent recipes and
 illustrative fragments need a separate privileged harness, while every fence is
 still marked and parsed and the password handoffs run with stubs.
 
-`tests/root_playbook_example_e2e.rs` runs the built example against a real
-cluster in an isolated sandbox. Nextest does not build examples, so the test
-runs `cargo build --example` when the binary is absent, using Cargo's JSON
-messages to return the exact executable path. It authenticates with the
-supplied password, proves a wrong password is rejected, checks that the printed
-details omit the password, stops the example with Enter, and proves both the
-data and installation directories survive. A second run reuses the cluster,
-authenticates again with the reused password, and closes stdin to prove the
-documented error. Both runs redact the synthetic password before any captured
-stderr reaches a failure message, and both check every stream for it.
+`tests/root_playbook_example_e2e.rs` runs the example against a real cluster in
+an isolated sandbox. Nextest does not build examples, so the suite compiles the
+Cargo binary target `root_playbook_cluster_bin` from
+`examples/root_playbook_cluster.rs`, gated on the same `cluster-unit-tests` and
+`diesel-support` features as the test. The test resolves the suite-built
+executable through nextest's `NEXTEST_BIN_EXE_root_playbook_cluster_bin` or
+Cargo's `CARGO_BIN_EXE_root_playbook_cluster_bin`, never by starting a nested
+Cargo build. It authenticates with the supplied password, proves a wrong
+password is rejected, checks that the printed details omit the password, stops
+the example with Enter, and proves both the data and installation directories
+survive. A second run reuses the cluster, authenticates again with the reused
+password, and closes stdin to prove the documented error. Both runs redact the
+synthetic password before any captured stderr reaches a failure message, and
+both check every stream for it.
 
 A developer host without an embedded cluster soft-skips the test. The two
 required CI lanes set `PG_EMBED_REQUIRE_LIVE=1`, which turns that skip into a
@@ -304,9 +308,11 @@ duplicate keys and says nothing.
 `coverage-main.yml`'s `coverage-upload`, main's only cache writer, on
 `ubicloud-standard-2-ubuntu-2404`. The `-ubuntu-2404` suffix pins the image, so
 the PostgreSQL lanes that run the runtime preflight see the same runtime
-libraries on every run (issue 436). The pin matters because `ubuntu-latest` now
-resolves to Ubuntu 26.04, which lacks `libxml2.so.2`, a library the PostgreSQL
-archives need; see the
+libraries on every run (issue 436). Ubuntu 26.04 has no package providing
+`libxml2.so.2`. The bare `ubuntu:26.04` image also lacked
+`libgssapi_krb5.so.2`, which can be installed with `libgssapi-krb5-2`. The
+17.11.0 and 18.6.0 archives need both libraries from the host, while 18.6.1 and
+19.0.0 bundle them. See the
 [Ubuntu 26.04 known gap](users-guide.md#known-gap-ubuntu-2604). `runs-on`
 selects the class with the runner-selection expression, shown here for
 `standard-2`:
@@ -1061,7 +1067,9 @@ would add unused dependencies. Upstream `al8n/fs4` is actively maintained;
 `PgEnvCfg::apply_version` in `src/lib.rs` sets `Settings::version` from the
 configured `version_req`, supplied by `PG_VERSION_REQ` or another configuration
 source. If none supplies a requirement, the settings keep their default,
-`VersionReq::STAR`, so upstream's newest listed release wins.
+`VersionReq::STAR`. A matching binary-cache entry or an existing installation
+can supply an older release. Only when the helper consults upstream does the
+newest listed release win.
 
 Development builds between 0.6.3 and 0.7.0 held that back with a default of
 `=18.6.0`, which never shipped in a release. The `TimeZone` failure reached

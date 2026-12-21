@@ -132,13 +132,13 @@ stops and its data directory is removed, so nothing is left running.
 A failure here is nearly always about the host rather than the test. The panic
 message begins with `SKIP-TEST-CLUSTER` and keeps the underlying error.
 
-| What the error mentions                     | What to do                                                                                             |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| A download, a repository, or a rate limit   | Check outbound network access; set `GITHUB_TOKEN` when GitHub rate-limits the runner.                  |
-| Missing shared libraries, or `libxml2.so.2` | Install the packages in [Supported host images](#supported-host-images), or move to a supported image. |
-| `PG_EMBEDDED_WORKER`                        | Check the worker path and executable permissions for the running account.                              |
-| Privileges or `nobody`                      | See [Integrating with root-only test agents](#integrating-with-root-only-test-agents).                 |
-| A time zone, `tzdata`, or `TZDIR`           | Install the host's `tzdata` package.                                                                   |
+| What the error mentions                     | What to do                                                                                                                                      |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| A download, a repository, or a rate limit   | Check outbound network access; set `GITHUB_TOKEN` when GitHub rate-limits the runner.                                                           |
+| Missing shared libraries, or `libxml2.so.2` | Install the packages in [Supported host images](#supported-host-images), move to a supported image, or use an archive that bundles the library. |
+| `PG_EMBEDDED_WORKER`                        | Check the worker path and executable permissions for the running account.                                                                       |
+| Privileges or `nobody`                      | See [Integrating with root-only test agents](#integrating-with-root-only-test-agents).                                                          |
+| A time zone, `tzdata`, or `TZDIR`           | Install the host's `tzdata` package.                                                                                                            |
 
 _Table 2: First-run failures and their remedies._
 
@@ -714,10 +714,14 @@ clusters. The `temporary_database` and `temporary_database_from_template`
 methods are available on `TestCluster`, `ClusterHandle`, and
 `TestClusterConnection`; they require no feature flag. When a guard goes out of
 scope, it attempts to drop its database. A failed implicit drop logs a warning
-and does not fail the test. The guard does not keep the server alive, and the
-shared server outlives the guard. It does not generate unique names, so each
-test must use a unique name. Close clients and drain connection pools before
-cleanup; use `force_drop()` if sessions remain open.
+and does not fail the test. Explicit cleanup through `drop_database()` or
+`force_drop()` is single-shot: consuming the guard disarms its implicit drop,
+so cleanup is attempted once and the warning applies only to an implicit
+cleanup failure. If an explicit cleanup call fails, the database may remain and
+the caller must arrange any further cleanup. The guard does not keep the server
+alive, and the shared server outlives the guard. It does not generate unique
+names, so each test must use a unique name. Close clients and drain connection
+pools before cleanup; use `force_drop()` if sessions remain open.
 
 <!-- tested-example: guide-temporary-database -->
 
@@ -777,11 +781,15 @@ fn main() -> pgtestkit::BootstrapResult<()> {
 **Drop behaviour:**
 
 - `drop_database()` — Explicitly drop the database, failing if connections
-  exist. Consumes the guard.
+  exist. Consumes and disarms the guard so cleanup is attempted once; on error
+  the database may remain and the caller must arrange any further cleanup.
 - `force_drop()` — Terminate active connections before dropping. Useful when
-  connection pools haven't been drained.
-- Implicit drop (guard goes out of scope) — Best-effort drop with a warning
-  logged on failure.
+  connection pools haven't been drained. Consumes and disarms the guard so
+  cleanup is attempted once; on error the database may remain and the caller
+  must arrange any further cleanup.
+- Implicit drop (guard goes out of scope without explicit cleanup) — Best-effort
+  drop with a warning logged on failure. A guard consumed by an explicit method
+  does not run implicit cleanup again.
 
 ## Test backend selection
 
@@ -1741,15 +1749,16 @@ consumer moving from an earlier release.
 
 ### Supported host images
 
-| Host image   | Status                                | Runtime packages                          |
-| ------------ | ------------------------------------- | ----------------------------------------- |
-| Ubuntu 24.04 | Verified                              | `libxml2`, `libgssapi-krb5-2`, `libc-bin` |
-| Ubuntu 26.04 | Unsupported with the current archives | None available; see the known gap below   |
+| Host image   | Tested archives | Status      | Runtime packages                                                         |
+| ------------ | --------------- | ----------- | ------------------------------------------------------------------------ |
+| Ubuntu 24.04 | 17.11.0         | Verified    | `libxml2`, `libgssapi-krb5-2`, `libc-bin`                                |
+| Ubuntu 26.04 | 18.6.1, 19.0.0  | Verified    | `libc-bin`; the archives bundle `libxml2.so.2` and `libgssapi_krb5.so.2` |
+| Ubuntu 26.04 | 17.11.0, 18.6.0 | Unsupported | None available for `libxml2.so.2`; see the known gap below               |
 
-_Table 10: Supported host images and their runtime packages._
+_Table 10: Supported host images, tested archives and runtime packages._
 
-The package list came from running the check against the real staged
-`PostgreSQL` 17.11.0 `x86_64-unknown-linux-gnu` archive in a bare
+The Ubuntu 24.04 package list came from running the check against the real
+staged `PostgreSQL` 17.11.0 `x86_64-unknown-linux-gnu` archive in a bare
 `ubuntu:24.04` container (Ubuntu 24.04.5 LTS), measured on 23 November 2026.
 The bare image resolved every library except two:
 
@@ -1776,22 +1785,43 @@ verified set.
 
 ### Known gap: Ubuntu 26.04
 
-Ubuntu 26.04 (which `ubuntu-latest` resolves to on GitHub-hosted runners) ships
-`libxml2-16`, which provides `libxml2.so.16` and no `libxml2.so.2`. The staged
-`postgres` needs `libxml2.so.2`, so it cannot load there, and installing
-packages does not help: the 26.04 archive index has no package providing that
-SONAME. Measured in a bare `ubuntu:26.04` container (Ubuntu 26.04.1 LTS),
-`postgres` leaves `libxml2.so.2` unresolved even with `libxml2-16` and
-`libgssapi-krb5-2` installed. Consumers should pin their `PostgreSQL` CI lanes
-to `ubuntu-24.04` until a compatible archive exists.
+On Ubuntu 26.04, compatibility depends on the archive. For 17.11.0 or 18.6.0,
+pin the CI runner to `ubuntu-24.04` and install the packages in Table
+10. Ubuntu 26.04 ships `libxml2-16`, which provides `libxml2.so.16`. No package
+in its archive provides the `libxml2.so.2` these builds need.
 
-As of 23 November 2026, theseus-rs does not publish archives for Ubuntu 26.04.
-Its releases carry one archive per target triple (for example
-`postgresql-17.11.0-x86_64-unknown-linux-gnu.tar.gz`, plus a `musl` variant),
-built on its `ubuntu-latest` runners, with no per-distribution variants and no
-open upstream issue about this gap
-(`https://github.com/theseus-rs/postgresql-binaries/issues`). That is the known
-gap; this crate does not fork or rebuild archives.
+Alternatively, set `PG_VERSION_REQ="=18.6.1"` or `PG_VERSION_REQ="=19.0.0"`, or
+set `PgEnvCfg::version_req` to the corresponding requirement. Changing
+`with_releases_url` alone leaves the version requirement unchanged. Both
+archives bundle `lib/libxml2.so.2` and `lib/libgssapi_krb5.so.2`. Their RUNPATH
+(`$ORIGIN:$ORIGIN/../lib`) lets the loader find those libraries relative to the
+executables.
+
+On 18 December 2026, a fresh setup with the default version requirement
+selected the newest release, 19.0.0, avoiding this gap on `ubuntu-latest`. An
+existing installation or binary cache can still select an older archive. Use a
+fresh `runtime_dir` and `binary_cache_dir` to test a clean download. When
+changing PostgreSQL major versions, use a fresh `PG_DATA_DIR`.
+
+Tests of the `x86_64-unknown-linux-gnu` archives in a bare `ubuntu:26.04`
+container (Ubuntu 26.04.1 LTS) covered the following executables only. Check
+extensions separately.
+
+- With 17.11.0 and 18.6.0, `ldd` reported both libraries missing for
+  `postgres` and only `libgssapi_krb5.so.2` missing for `initdb`. All libraries
+  resolved for `pg_ctl`, but runtime preflight failed.
+- With 18.6.1 and 19.0.0, `ldd` resolved every library for all three
+  executables. The 17.11.1, 17.12.0 and 18.7.0 archives also bundled both
+  libraries and passed the same `ldd` checks.
+
+With `tzdata` and `ca-certificates` installed, `pgtestkit` 0.9.0 setup
+succeeded for both 18.6.1 and 19.0.0. For 19.0.0, `nobody` ran `initdb` and
+started the server. Queries through `psql` returned `PostgreSQL 19.0` and `UTC`.
+
+As of 18 December 2026, theseus-rs publishes one archive per target triple (for
+example `postgresql-19.0.0-x86_64-unknown-linux-gnu.tar.gz`, plus a `musl`
+variant), with no per-distribution variants and no archive built specifically
+for Ubuntu 26.04. This crate does not fork or rebuild archives.
 
 ### Pointing `with_releases_url` at an archive built for the host
 
@@ -1811,20 +1841,22 @@ for a newer host image must:
   supports (the Theseus repository, or the Zonky repository when that feature
   is enabled). The crate does not register new download sources.
 
-Because of the last point, no archive for Ubuntu 26.04 is reachable today: the
-upgrade path opens when upstream publishes one. When it does, pass the
-repository URL to `with_releases_url`, and the preflight confirms that the
-result resolves on the host before any cluster starts. Because the release URL
-is not part of the binary-cache key, give the new source its own
-`binary_cache_dir` (see
+The 18.6.1 and 19.0.0 archives work on Ubuntu 26.04 without a
+distribution-specific build (see
+[Known gap: Ubuntu 26.04](#known-gap-ubuntu-2604)). When a compatible archive
+is available for a host that needs one, pass its repository URL to
+`with_releases_url`, and the preflight confirms that the result resolves on the
+host before any cluster starts. Because the release URL is not part of the
+binary-cache key, give the new source its own `binary_cache_dir` (see
 [Binary cache and release sources](#binary-cache-and-release-sources)). Also
 choose a fresh `runtime_dir`: an incompatible archive that is already staged in
 the old one is checked before any download, so the preflight would report it
-again. If an existing cluster keeps its explicit `PG_DATA_DIR`, set
-`PG_PASSWORD` to that cluster's password when switching installation
-directories: the password file lives in the installation tree, so the new
-directory has none and the bootstrap would otherwise fail with
-`ClusterPasswordMissing`.
+again. For a same-major replacement that retains the existing cluster in
+`PG_DATA_DIR`, supply the cluster's password when switching installation
+directories. Set `PG_PASSWORD` when using `PgEnvCfg::load()`, or set
+`PgEnvCfg::password` in explicit configuration. The password file lives in the
+installation tree, so the new directory has none and the bootstrap would
+otherwise fail with `ClusterPasswordMissing`.
 
 ## Transient bootstrap failures in CI
 
