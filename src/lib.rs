@@ -56,6 +56,9 @@ mod documentation_doctests {
 
     #[doc = include_str!("../docs/v0-9-0-migration-guide.md")]
     struct MigrationGuide;
+
+    #[doc = include_str!("../docs/v0-10-0-migration-guide.md")]
+    struct FormatMigrationGuide;
 }
 
 #[doc(hidden)]

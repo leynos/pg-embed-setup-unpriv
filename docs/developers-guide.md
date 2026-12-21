@@ -644,10 +644,10 @@ diagram.
 
 ## Tested documentation examples
 
-Every fenced example in `README.md`, `docs/users-guide.md` and the current
-migration guide (`docs/v0-9-0-migration-guide.md`) is a contract. The approach
-follows `leynos/netsuke`: each fence is preceded by a marker comment carrying a
-stable identifier, and the tests read the published text, not a copied fixture.
+Every fenced example in `README.md`, `docs/users-guide.md` and the v0.9.0 and
+v0.10.0 migration guides is a contract. The approach follows `leynos/netsuke`:
+each fence is preceded by a marker comment carrying a stable identifier, and
+the tests read the published text, not a copied fixture.
 
 ```markdown
 <!-- tested-example: guide-first-test -->
