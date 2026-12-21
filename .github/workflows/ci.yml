@@ -258,7 +258,7 @@ jobs:
           # runner user, after the privileged archive runs, with live-database
           # enforcement preserved.
           # Make appends the same flags. Avoid a second dependency build.
-          RUSTFLAGS= PG_EMBED_REQUIRE_LIVE=1 make test-doc
+          RUSTFLAGS='' PG_EMBED_REQUIRE_LIVE=1 make test-doc
   msrv:
     name: Build at the declared rust-version
     # Not required and feeds no Ubicloud cache, so it runs on the hosted pool.
