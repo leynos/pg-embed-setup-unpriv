@@ -111,15 +111,15 @@ def test_successful_root_step_cleans_temporary_paths(root_result: HarnessResult)
     assert all(not directory.exists() for directory in root_result.created_dirs), 'successful execution must remove both temporary directories'
 
 
-@pytest.mark.parametrize("fail_command", ["root-run", "make"])
+@pytest.mark.parametrize("fail_command", ["archive-dir", "root-run", "make"])
 def test_root_step_cleans_up_when_a_command_fails(
     tmp_path: Path, fail_command: str
 ) -> None:
-    """A failed root or doctest command still runs the EXIT cleanup trap."""
+    """A failed allocation, root run or doctest still runs the EXIT cleanup trap."""
     result = run_root_script(_ROOT_SCRIPT, tmp_path, fail_command=fail_command)
     assert result.completed.returncode != 0, 'the injected command failure must fail the script'
     assert result.created_dirs, "the script must have created staging directories"
-    assert all(not directory.exists() for directory in result.created_dirs), 'failed execution must still remove both temporary directories'
+    assert all(not directory.exists() for directory in result.created_dirs), 'failed execution must remove every allocated directory'
 
 
 def test_a_cleanup_failure_after_a_command_error_is_visible(tmp_path: Path) -> None:

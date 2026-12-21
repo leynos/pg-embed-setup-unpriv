@@ -26,6 +26,8 @@ def record(event):
 
 _MKTEMP = """
 args = sys.argv[1:]
+if args == ["-d"] and os.environ.get("STUB_FAIL_COMMAND") == "archive-dir":
+    sys.exit(1)
 root = Path(os.environ["STUB_ROOT"])
 root.mkdir(parents=True, exist_ok=True)
 created = Path(tempfile.mkdtemp(prefix="mktemp-", dir=str(root)))
