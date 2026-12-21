@@ -8,27 +8,43 @@ quotes, which determine whether Bash expands variables.
 
 from __future__ import annotations
 
+import shlex
+
 from root_archive_fixture import _ROOT_SCRIPT
 
 ROOT_STEP = "Build and run nextest archives (root)"
 
 
-def _invocations(script: str) -> list[str]:
-    """Preserve shell syntax, including the quotes around forwarded arguments."""
-    commands = []
-    continued = False
-    for raw in script.splitlines():
-        line = raw.lstrip()
-        standalone_comment = not line or line.startswith("#")
-        if continued or not standalone_comment:
-            commands.append(line)
-            continued = line.endswith("\\")
-    return commands
+def _command(line: str) -> list[str]:
+    """Parse arguments and compare file modes by their octal value."""
+    args = shlex.split(line, comments=True)
+    match args:
+        case ["chmod", mode, path]:
+            return ["chmod", oct(int(mode, 8)), path]
+        case ["install", "-m", mode, *paths]:
+            return ["install", "-m", oct(int(mode, 8)), *paths]
+        case ["sudo", *rest]:
+            # shlex alone cannot distinguish literal from expanded arguments.
+            if not line.rstrip().endswith('"$@"'):
+                raise ValueError("sudo must forward the original argument vector")
+            return ["sudo", *rest]
+        case _:
+            return args
+
+
+def _invocations(script: str) -> list[list[str]]:
+    """Fold shell continuations before parsing each logical command."""
+    logical = script.replace("\\\n", "")
+    return [args for line in logical.splitlines() if (args := _command(line))]
 
 
 def _sequence_faults(script: str) -> list[str]:
     """Reject commands outside the reviewed sequence, including reordered doctests."""
-    if _invocations(script) == _invocations(_ROOT_SCRIPT):
+    try:
+        actual = _invocations(script)
+    except ValueError as error:
+        return [f"invalid shell invocation: {error}"]
+    if actual == _invocations(_ROOT_SCRIPT):
         return []
     return [
         "does not follow the permitted runner builds, staging and root archive runs; "

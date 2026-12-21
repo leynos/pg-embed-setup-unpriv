@@ -279,3 +279,17 @@ def test_command_reindentation_preserves_the_sequence(line_index: int, indent: s
     lines[line_index] = indent + lines[line_index].lstrip()
     faults = root_faults({"run": "\n".join(lines)})
     assert not faults, (line_index, faults)
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("chmod 755", "chmod 0755"),
+        ("install -m 755", "install -m 0755"),
+        ("cargo build", "cargo   build"),
+    ],
+)
+def test_equivalent_invocations_are_accepted(old: str, new: str) -> None:
+    """Mode spelling and argument spacing do not change the invocation."""
+    faults = _faults_for(_changed(old, new))
+    assert not faults, faults

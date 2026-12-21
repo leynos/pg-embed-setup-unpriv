@@ -4,8 +4,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from root_archive_fixture import _ROOT_SCRIPT, _changed
+from root_archive_fixture import _changed
 from root_archive_harness import HarnessResult, remove_created, run_root_script
+from root_archive_judge import ROOT_STEP, root_faults
+from workflow_reader import Workflow
 
 
 def _commands(result: HarnessResult, command: str) -> list[dict[str, Any]]:
@@ -13,10 +15,22 @@ def _commands(result: HarnessResult, command: str) -> list[dict[str, Any]]:
     return [record for record in result.commands if record["cmd"] == command]
 
 
+@pytest.fixture(scope="module")
+def live_script() -> str:
+    """Read the real step and check its invocation shape before recording it."""
+    path = ".github/workflows/ci.yml"
+    text = (Path(__file__).resolve().parents[2] / path).read_text(encoding="utf-8")
+    workflow = Workflow.parse(path, text)
+    step = next(step for _, step in workflow.steps() if step.get("name") == ROOT_STEP)
+    faults = root_faults(step)
+    assert not faults, faults
+    return str(step["run"])
+
+
 @pytest.fixture
-def root_result(tmp_path: Path) -> HarnessResult:
+def root_result(tmp_path: Path, live_script: str) -> HarnessResult:
     """Run the permitted script once for each independent boundary assertion."""
-    result = run_root_script(_ROOT_SCRIPT, tmp_path)
+    result = run_root_script(live_script, tmp_path)
     assert result.completed.returncode == 0, result.completed.stderr
     assert not any(record.get("problems") for record in result.commands), result.commands
     return result
@@ -113,10 +127,10 @@ def test_successful_root_step_cleans_temporary_paths(root_result: HarnessResult)
 
 @pytest.mark.parametrize("fail_command", ["archive-dir", "root-run", "make"])
 def test_root_step_cleans_up_when_a_command_fails(
-    tmp_path: Path, fail_command: str
+    tmp_path: Path, fail_command: str, live_script: str
 ) -> None:
     """A failed allocation, root run or doctest still runs the EXIT cleanup trap."""
-    result = run_root_script(_ROOT_SCRIPT, tmp_path, fail_command=fail_command)
+    result = run_root_script(live_script, tmp_path, fail_command=fail_command)
     assert result.completed.returncode != 0, 'the injected command failure must fail the script'
     assert result.created_dirs, "the script must have created staging directories"
     assert all(not directory.exists() for directory in result.created_dirs), 'failed execution must remove every allocated directory'
