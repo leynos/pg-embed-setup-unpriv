@@ -85,5 +85,6 @@ sudo awk -F '"' '/execve\(/ && / = 0$/ {print $2}' "$archive_dir"/trace-* | sort
 grep -E '/(pg_worker|pg_worker_hang|pgtestkit|root_playbook_cluster_bin)$' "$archive_dir/paths"
 if grep -E '/(rustc|rustdoc|clang|gcc|cc)$' "$archive_dir/paths"; then exit 1; fi
 echo 'Both isolated root suites passed without compiler execution'
+sudo chown -R "$(id -u):$(id -g)" target
 mv target "$archive_dir/scratch"
 mv "$archive_dir/hidden" target
