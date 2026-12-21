@@ -226,16 +226,15 @@ def test_continued_command_cannot_be_interrupted(interruption: str) -> None:
     assert any(ROOT_STEP in fault for fault in faults), faults
 
 
-def test_doctests_must_follow_both_archive_runs() -> None:
-    """A runner-side doctest run before the archive runs is out of order."""
-    without_doctest = _changed("RUSTFLAGS='' PG_EMBED_REQUIRE_LIVE=1 make test-doc\n", "")
-    first_run = "run_as_root cargo nextest run \\\n"
-    assert first_run in without_doctest, "missing first archive run"
-    before = without_doctest.replace(
-        first_run,
-        "RUSTFLAGS='' PG_EMBED_REQUIRE_LIVE=1 make test-doc\n" + first_run,
-        1,
-    )
+@pytest.mark.parametrize("run_index", [0, 1], ids=["before-first", "between-runs"])
+def test_doctests_must_follow_both_archive_runs(run_index: int) -> None:
+    """Running doctests before either privileged archive finishes is a fault."""
+    doctest = "RUSTFLAGS='' PG_EMBED_REQUIRE_LIVE=1 make test-doc\n"
+    lines = _changed(doctest, "").splitlines(keepends=True)
+    runs = [i for i, line in enumerate(lines) if line.startswith("run_as_root cargo nextest run")]
+    assert len(runs) == 2, "the reference must contain both archive runs"
+    lines.insert(runs[run_index], doctest)
+    before = "".join(lines)
     faults = wrapper_faults(_workflow(before))
     assert any("before both archive runs finish" in fault for fault in faults), faults
     assert all(ROOT_STEP in fault for fault in faults), faults
@@ -268,3 +267,15 @@ def test_only_the_original_privilege_sequence_is_permitted(order: list[str]) -> 
     }
     script = _ROOT_SCRIPT[:offsets[0]] + "".join(blocks[stage] for stage in order)
     assert bool(root_faults({"run": script})) == (list(order) != stages), order
+
+
+@given(
+    line_index=st.integers(min_value=0, max_value=len(_ROOT_SCRIPT.splitlines()) - 1),
+    indent=st.text(alphabet=" \t", max_size=16),
+)
+def test_command_reindentation_preserves_the_sequence(line_index: int, indent: str) -> None:
+    """Changing leading whitespace on an existing line preserves the judgement."""
+    lines = _ROOT_SCRIPT.splitlines()
+    lines[line_index] = indent + lines[line_index].lstrip()
+    faults = root_faults({"run": "\n".join(lines)})
+    assert not faults, (line_index, faults)
