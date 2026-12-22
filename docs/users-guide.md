@@ -148,7 +148,7 @@ use pgtestkit::{PgEnvCfg, TestBootstrapConfig, TestCluster};
 fn main() -> pgtestkit::BootstrapResult<()> {
     let config = TestBootstrapConfig::new(PgEnvCfg::default())
         .with_worker_binary("/usr/local/bin/pg_worker");
-    let cluster = TestCluster::new_with_config(config)?;
+    let cluster = TestCluster::new_with(config)?;
     drop(cluster);
     Ok(())
 }
