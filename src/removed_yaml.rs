@@ -28,8 +28,12 @@ pub(crate) fn unread_yaml(env: Arc<dyn EnvSource>) -> Option<PathBuf> {
         match load_config_file(&candidate) {
             Ok(Some(_)) => return None,
             Err(_) if has_extension(&candidate, &["yaml", "yml"]) => return Some(candidate),
-            // The `json5` feature governs these, and 0.9.0 read them first.
-            Err(_) if has_extension(&candidate, &["json", "json5"]) => return None,
+            // With its parser off, a JSON or JSON5 file cannot be judged, and
+            // 0.9.0 would have read a valid one first, so stay quiet. With the
+            // parser on the file is unparsable, which 0.9.0 passed over.
+            Err(_) if !cfg!(feature = "json5") && has_extension(&candidate, &["json", "json5"]) => {
+                return None;
+            }
             // No such file, or one that 0.9.0 passed over as unparsable.
             Ok(None) | Err(_) => {}
         }

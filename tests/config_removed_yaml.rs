@@ -94,3 +94,28 @@ fn an_unrelated_yaml_file_is_ignored(empty: TempDir, #[case] name: &str) -> Resu
     ensure!(cfg.port.is_none(), "expected no settings: {cfg:?}");
     Ok(())
 }
+
+/// 0.9.0 passed over an unparsable file, so it loaded the YAML file behind it.
+#[cfg(feature = "json5")]
+#[rstest]
+#[case::json("config.json")]
+#[case::json5("config.json5")]
+fn a_malformed_json_file_does_not_hide_the_yaml_file(
+    empty: TempDir,
+    #[case] malformed: &str,
+) -> Result<()> {
+    write_config(&empty, &format!("pg/{malformed}"), "{ port: ")?;
+    write_config(&empty, "pg/config.yaml", "port: 5550\n")?;
+    assert_refused(isolated_environment(empty.path()), "config.yaml")
+}
+
+/// A valid JSON5 file outranks the YAML file, as it did in 0.9.0.
+#[cfg(feature = "json5")]
+#[rstest]
+fn a_yaml_file_behind_a_valid_json5_file_is_ignored(empty: TempDir) -> Result<()> {
+    write_config(&empty, "pg/config.json5", "{ port: 5551 }")?;
+    write_config(&empty, "pg/config.yaml", "port: 5550\n")?;
+    let cfg = load(isolated_environment(empty.path())).map_err(|report| eyre!("{report}"))?;
+    ensure!(cfg.port == Some(5551), "expected the JSON5 port: {cfg:?}");
+    Ok(())
+}
