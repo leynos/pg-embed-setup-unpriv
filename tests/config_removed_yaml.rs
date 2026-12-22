@@ -83,3 +83,14 @@ fn a_yaml_file_beside_a_selected_toml_file_is_ignored(empty: TempDir) -> Result<
     );
     Ok(())
 }
+
+/// 0.9.0 never looked for these names, so they break nothing.
+#[rstest]
+#[case::outside_the_pg_directory("config.yaml")]
+#[case::other_stem("pg/other.yaml")]
+fn an_unrelated_yaml_file_is_ignored(empty: TempDir, #[case] name: &str) -> Result<()> {
+    write_config(&empty, name, "port: 5550\n")?;
+    let cfg = load(isolated_environment(empty.path())).map_err(|report| eyre!("{report}"))?;
+    ensure!(cfg.port.is_none(), "expected no settings: {cfg:?}");
+    Ok(())
+}
