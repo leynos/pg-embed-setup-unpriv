@@ -12,6 +12,7 @@ use super::{
     bootstrap_retry::{RetryPolicy, retry_transient},
     environment::injected_env,
     shared_config::{ensure_compatible, record_origin},
+    shared_env::{CapturedEnv, RecordingEnv},
     shared_singleton_core::{SharedInitState, get_or_try_init_shared},
 };
 use crate::{
@@ -41,6 +42,7 @@ static SHARED_CLUSTER_HANDLE: OnceLock<Mutex<SharedHandleState>> = OnceLock::new
 struct SharedHandleState {
     state: SharedInitState<&'static ClusterHandle, Arc<BootstrapError>>,
     origin: Option<ConfigSource>,
+    captured: Option<CapturedEnv>,
 }
 
 impl SharedHandleState {
@@ -48,6 +50,7 @@ impl SharedHandleState {
         Self {
             state: SharedInitState::Uninitialized,
             origin: None,
+            captured: None,
         }
     }
 }
@@ -108,7 +111,7 @@ pub fn shared_cluster_handle() -> BootstrapResult<&'static ClusterHandle> {
               initialisation call and never stores it"
 )]
 pub fn shared_cluster_handle_in(env: MapEnv) -> BootstrapResult<&'static ClusterHandle> {
-    shared_cluster_handle_with_origin(&ConfigSource::Ambient, &env)
+    shared_cluster_handle_with_origin(&ConfigSource::Ambient, &env, EnvCheck::Skip)
 }
 
 /// Returns a reference to the shared cluster handle built from `config`.
@@ -154,12 +157,37 @@ pub fn shared_cluster_handle_with_config_in(
     config: impl Into<TestBootstrapConfig>,
     env: MapEnv,
 ) -> BootstrapResult<&'static ClusterHandle> {
-    shared_cluster_handle_with_origin(&ConfigSource::Explicit(Box::new(config.into())), &env)
+    shared_cluster_handle_with_origin(
+        &ConfigSource::Explicit(Box::new(config.into())),
+        &env,
+        EnvCheck::Skip,
+    )
+}
+
+/// Backs the `fixtures` `*_in` helpers: the cached result is returned only if
+/// `env` matches what the first initialization read. `config` is `None` when
+/// the settings come from `env` as well.
+pub(crate) fn matching_shared_cluster_handle(
+    config: Option<TestBootstrapConfig>,
+    env: &MapEnv,
+) -> BootstrapResult<&'static ClusterHandle> {
+    let requested = config.map_or(ConfigSource::Ambient, |explicit| {
+        ConfigSource::Explicit(Box::new(explicit))
+    });
+    shared_cluster_handle_with_origin(&requested, env, EnvCheck::Match)
+}
+
+/// Whether a later call's environment is compared with the first one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EnvCheck {
+    Skip,
+    Match,
 }
 
 fn shared_cluster_handle_with_origin(
     requested: &ConfigSource,
     env: &MapEnv,
+    check: EnvCheck,
 ) -> BootstrapResult<&'static ClusterHandle> {
     let mutex =
         SHARED_CLUSTER_HANDLE.get_or_init(|| Mutex::new(SharedHandleState::uninitialized()));
@@ -167,21 +195,44 @@ fn shared_cluster_handle_with_origin(
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     ensure_compatible(guard.origin.as_ref(), requested)?;
+    ensure_environment_matches(&guard, requested, env, check)?;
 
-    let result = initialize_shared_handle_once(&mut guard.state, requested, env);
+    let recorder = Arc::new(RecordingEnv::new(env.clone()));
+    let result = initialize_shared_handle_once(&mut guard.state, requested, &recorder);
     // An initializer that panics unwinds past this point, leaving the origin
     // unset so a later call can still take over the uninitialized singleton.
     if guard.origin.is_none() {
         record_origin(&mut guard.origin, requested);
+        let worker = result
+            .as_ref()
+            .ok()
+            .and_then(|handle| handle.bootstrap().worker_binary.as_ref());
+        guard.captured = Some(CapturedEnv::new(requested, &recorder, worker));
     }
     result
+}
+
+/// Rejects a comparing caller whose environment differs from the captured one.
+fn ensure_environment_matches(
+    cached: &SharedHandleState,
+    requested: &ConfigSource,
+    env: &MapEnv,
+    check: EnvCheck,
+) -> BootstrapResult<()> {
+    match (check, cached.captured.as_ref()) {
+        (EnvCheck::Match, Some(captured)) => {
+            let failed = matches!(cached.state, SharedInitState::Failed(_));
+            captured.ensure_matches(requested, env, failed)
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Initializes the singleton state from `requested`, at most once.
 fn initialize_shared_handle_once(
     state: &mut SharedInitState<&'static ClusterHandle, Arc<BootstrapError>>,
     requested: &ConfigSource,
-    env: &MapEnv,
+    env: &Arc<RecordingEnv>,
 ) -> BootstrapResult<&'static ClusterHandle> {
     match requested {
         ConfigSource::Ambient => get_or_try_init_shared(
@@ -198,18 +249,18 @@ fn initialize_shared_handle_once(
 }
 
 fn initialize_shared_cluster_handle(
-    env: &MapEnv,
+    env: &Arc<RecordingEnv>,
 ) -> Result<&'static ClusterHandle, (Arc<BootstrapError>, BootstrapError)> {
     finish_shared_handle(retry_transient(
         RetryPolicy::SHARED_CLUSTER,
-        || TestCluster::new_split_with_env(Arc::new(env.clone())),
+        || TestCluster::new_split_with_env(Arc::clone(env)),
         std::thread::sleep,
     ))
 }
 
 fn initialize_shared_cluster_handle_with(
     config: &TestBootstrapConfig,
-    env: &MapEnv,
+    env: &RecordingEnv,
 ) -> Result<&'static ClusterHandle, (Arc<BootstrapError>, BootstrapError)> {
     // The explicit path supplies its own worker binary (or relies on PATH
     // discovery), so it must not read or mutate `PG_EMBEDDED_WORKER`.
@@ -322,45 +373,5 @@ fn log_cached_shared_handle_error(original_err: &Arc<BootstrapError>) {
 }
 
 #[cfg(test)]
-mod tests {
-    //! Tests for shared singleton lifecycle helpers.
-
-    use std::sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    };
-
-    use super::*;
-    use crate::{ExecutionPrivileges, test_support::dummy_settings};
-
-    struct DropProbe(Arc<AtomicBool>);
-
-    impl Drop for DropProbe {
-        fn drop(&mut self) { self.0.store(true, Ordering::SeqCst); }
-    }
-
-    #[test]
-    fn registration_failure_drops_guard_instead_of_leaking_shared_handle() {
-        let was_dropped = Arc::new(AtomicBool::new(false));
-        let handle = ClusterHandle::from(dummy_settings(ExecutionPrivileges::Unprivileged));
-        let guarded = DropProbe(Arc::clone(&was_dropped));
-
-        let result = leak_shared_handle_after_shutdown_hook(handle, guarded, |_| {
-            Err(BootstrapError::from(color_eyre::eyre::eyre!(
-                "injected shutdown hook failure"
-            )))
-        });
-
-        assert!(
-            result.is_err(),
-            "shared-handle initialization should fail when shutdown hook registration fails"
-        );
-        assert!(
-            was_dropped.load(Ordering::SeqCst),
-            concat!(
-                "guard must drop on registration failure so postmaster.pid is removed ",
-                "and no orphaned PostgreSQL process remains"
-            )
-        );
-    }
-}
+#[path = "shared_singleton_tests.rs"]
+mod tests;

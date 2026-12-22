@@ -35,6 +35,7 @@ first three sections in order; everything after that stands alone.
 | Prepare a cluster from a shell or a CI step | [Prepare a cluster from the command line](#prepare-a-cluster-from-the-command-line)            |
 | Keep a flaky network from failing a CI run  | [Transient bootstrap failures in CI](#transient-bootstrap-failures-in-ci)                      |
 | Work out why a bootstrap failed             | [Troubleshooting](#troubleshooting)                                                            |
+| Move an existing project from 0.9.0         | [v0.9.1 upgrade note](v0-9-1-migration-guide.md)                                               |
 | Move an existing project from 0.8.0         | [v0.9.0 migration guide](v0-9-0-migration-guide.md)                                            |
 
 _Table 1: Goals and the sections that serve them._
@@ -51,8 +52,10 @@ to its absolute path. A library dependency alone does not install the worker.
   privilege-dropping path and the unprivileged path; macOS and Windows support
   the unprivileged path.
 - Rust 1.94 or newer for a project that depends on the crate. The change log
-  records the requirement of each earlier release. Working on the crate itself
-  uses the toolchain pinned in `rust-toolchain.toml`.
+  records the requirement of each earlier release. The requirement covers every
+  feature except the internal `loom-tests`, which exists for this crate's own
+  tests. Working on the crate itself uses the toolchain pinned in
+  `rust-toolchain.toml`.
 - Outbound network access to crates.io and the PostgreSQL binary archive.
 - System timezone database where required. On Unix-like systems, this package is
   usually named `tzdata`; Windows uses the platform timezone database.
@@ -831,11 +834,22 @@ load even when a valid `.pg.toml` is also discoverable. An unset or empty
 selected file and automatic candidates sit below `PG_*` environment variables
 in precedence, so a variable overrides a file value.
 
-TOML is always enabled. This crate also enables the JSON5 and YAML formats, so
-a selected file may use any of the three. A file may name a parent with
-`extends`; one chain may contain at most 64 files, counting the file that
-starts it. A deeper chain fails instead of loading without a bound. The failure
-reaches a caller wrapped in this crate's configuration error, with the message
+YAML configuration files are not read in 0.9.1; use TOML or JSON5. Where 0.9.0
+would have loaded a YAML file, the load fails and names it. YAML is due to
+return once `ortho_config` has a release with a newer parser. The
+[v0.9.1 upgrade note](v0-9-1-migration-guide.md) shows what to change.
+
+TOML is always enabled because `ortho_config` 0.12.0 requires it to compile. A
+selected file may use JSON5 through the default `json5` feature. A consumer
+that sets `default-features = false` turns it off, and then does not inherit
+the parser from `pgtestkit` on a shared `ortho_config` 0.12.0 (#531). Cargo
+features are additive, so another dependency can still enable either parser.
+When a parser is off, automatic discovery ignores the format's candidate files,
+and an explicit `PG_CONFIG_PATH` naming such a file fails closed with an error
+naming the file. A file may name a parent with `extends`; one chain may contain
+at most 64 files, counting the file that starts it. A deeper chain fails
+instead of loading without a bound. The failure reaches a caller wrapped in
+this crate's configuration error, with the message
 `extends chain exceeds the maximum depth of 64 files`; the underlying cause is
 `OrthoError::ExtendsDepthExceeded`.
 
@@ -1031,6 +1045,66 @@ fn main() -> pgtestkit::BootstrapResult<()> {
     Ok(())
 }
 ```
+
+### Shared clusters from a supplied environment
+
+Tests must not change the process environment, so a shared cluster that needs
+other values takes them as a source. `fixtures::shared_cluster_handle_in(env)`
+reads its settings from `env`, and
+`fixtures::shared_cluster_handle_with_config_in(config, env)` takes them from
+`config` and reads the remaining inputs from `env`.
+
+<!-- tested-example: guide-shared-injected-environment -->
+
+```rust,no_run
+use pgtestkit::fixtures::{injected_env_with, shared_cluster_handle_in};
+
+fn main() -> pgtestkit::BootstrapResult<()> {
+    let env = injected_env_with([("PG_MAX_CONNECTIONS", Some("40"))]);
+    let handle = shared_cluster_handle_in(env)?;
+    assert!(handle.database_exists("postgres")?);
+    Ok(())
+}
+```
+
+`fixtures::injected_env()` copies the process values, and
+`fixtures::injected_env_with()` also sets or, with `None`, removes some. Both
+stage the worker binary found for the test binary as `PG_EMBEDDED_WORKER`,
+unless an override names that variable. An empty `MapEnv` stages nothing.
+
+The two functions read different things:
+
+- `shared_cluster_handle_in` reads the `PgEnvCfg` settings, such as `PG_PORT`,
+  and `.pg.toml`. It takes the worker from `PG_EMBEDDED_WORKER`, then
+  `pg_worker` on `PATH`, and the shutdown timeout from
+  `PG_SHUTDOWN_TIMEOUT_SECS`. It also reads `PG_TEST_BACKEND`.
+- `shared_cluster_handle_with_config_in` reads none of those settings;
+  `config` supplies them and the shutdown timeout. It takes the worker from
+  `with_worker_binary`, then `pg_worker` on `PATH`.
+- Both read the home, cache and time zone locations, `PG_EMBED_DURABLE`,
+  `PG_EMBED_ORPHAN_WATCHER` and `PG_BINARY_CACHE_DIR`.
+
+With an explicit configuration, pass `injected_env().get("PG_EMBEDDED_WORKER")`
+to `with_worker_binary` to use the staged worker.
+
+Both functions share the singleton behind `shared_cluster_handle()`, which is
+separate from the one behind `shared_cluster()`. A singleton lasts for one
+process, and `cargo nextest` runs every test in its own process, so nothing is
+reused between nextest tests.
+
+The first initialization decides the cluster. A later call to either function
+reuses the result, success or failure, only if it would read the same values:
+
+- Variables bootstrap does not read, including `PG_*` names that are not
+  settings, never count. `PATH` counts only through the worker found on it.
+- A different value returns a configuration error that names the variables and
+  not their values. It also says so if the first attempt failed.
+- `shared_cluster_handle_with_config_in` also needs an equal configuration.
+- After an explicit configuration initializes the cluster,
+  `shared_cluster_handle_in` returns an error.
+
+`shared_cluster_handle()` and `shared_cluster_handle_with()` supply no
+environment, and behave as described above.
 
 ### Binary cache and release sources
 

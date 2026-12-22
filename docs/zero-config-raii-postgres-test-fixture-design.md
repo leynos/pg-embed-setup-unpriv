@@ -1249,3 +1249,25 @@ shared-cluster helpers (`shared_cluster`, `shared_cluster_handle`,
 
 The maintainer guidance lives in
 [`docs/developers-guide.md`](developers-guide.md#the-supported-fixtures-surface-and-the-hidden-test_support-module).
+
+## Implementation update (2026-12-22): injected environments for shared clusters
+
+`fixtures` exports `shared_cluster_handle_in`,
+`shared_cluster_handle_with_config_in`, `injected_env` and `injected_env_with`.
+They use the existing handle singleton.
+
+- **First initializer decides.** A later comparing call reuses its result,
+  success or cached failure, only if it would read the same values. A silent
+  reuse would hand a caller a cluster built from another environment.
+- **The reads define compatibility.** The singleton records the lookups made
+  through the first source rather than consulting a list, which would drift
+  from the code. `PG_*` settings are compared as the loaded `PgEnvCfg`, so
+  unrecognized names do not count, and `PATH` is compared through the worker
+  bootstrap chose.
+- **Errors reuse the configuration error.** They name variables, never values,
+  and say when the first attempt failed. No error type or variant was added.
+- **Existing callers are unaffected.** `shared_cluster_handle`,
+  `shared_cluster_handle_with` and the `test_support` functions supply no
+  environment to compare, and keep their behaviour.
+- **Limit.** A first attempt that fails early records only what it read by
+  then. A later difference in an unread variable replays the cached failure.

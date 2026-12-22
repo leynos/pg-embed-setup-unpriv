@@ -21,6 +21,7 @@ pub const DOCUMENTS: &[&str] = &[
     "README.md",
     "docs/users-guide.md",
     "docs/v0-9-0-migration-guide.md",
+    "docs/v0-9-1-migration-guide.md",
 ];
 
 const MARKER_PREFIX: &str = "<!-- tested-example:";
