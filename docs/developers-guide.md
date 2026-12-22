@@ -1089,6 +1089,11 @@ extracts hard links, which is why the MSRV is 1.94 and the pin is gone.
 for named zones, so a regression in extraction fails there and not in a
 downstream project.
 
+A cache filled before 0.7.0 is covered separately. `make test-stale-cache`
+installs `PostgreSQL` outside any test's time limit, then starts clusters over
+copies of that tree with the zone names removed. Run it after changing cache
+lookup, population, copying or the startup checks. `make test` does not run it.
+
 ## Path resolution
 
 `bootstrap()` resolves the installation and data directories once, in

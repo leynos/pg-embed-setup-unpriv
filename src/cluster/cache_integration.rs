@@ -186,21 +186,14 @@ pub(super) fn try_use_binary_cache(
     }
 }
 
-/// Attempts to populate the cache with binaries from the installation directory.
-///
-/// This is called after a successful setup to cache the downloaded binaries for future use.
-pub(super) fn try_populate_binary_cache(
-    config: &BinaryCacheConfig,
-    settings: &Settings,
-    origin: InstallOrigin,
-) {
-    // Find the actual installed version directory
+/// Finds the installed version directory and the version it holds.
+fn locate_installed_version(settings: &Settings) -> Option<(std::path::PathBuf, String)> {
     let Some(installed_dir) = installation::resolve_installed_dir(settings) else {
         debug!(
             target: LOG_TARGET,
             "no installed directory found, skipping cache population"
         );
-        return;
+        return None;
     };
 
     // Extract version from the installed directory name
@@ -210,6 +203,20 @@ pub(super) fn try_populate_binary_cache(
             path = %installed_dir.display(),
             "could not extract version from path, skipping cache population"
         );
+        return None;
+    };
+    Some((installed_dir, version))
+}
+
+/// Attempts to populate the cache with binaries from the installation directory.
+///
+/// This is called after a successful setup to cache the downloaded binaries for future use.
+pub(super) fn try_populate_binary_cache(
+    config: &BinaryCacheConfig,
+    settings: &Settings,
+    origin: InstallOrigin,
+) {
+    let Some((installed_dir, version)) = locate_installed_version(settings) else {
         return;
     };
 

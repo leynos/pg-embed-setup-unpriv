@@ -36,9 +36,10 @@ pub(crate) fn missing_timezone_file(tree: &Utf8Path) -> Option<&'static str> {
         .find(|zone| !zones.join(zone).is_file())
 }
 
-/// Builds the trees the admission check is tested against.
 #[cfg(test)]
 pub(crate) mod test_trees {
+    //! Writes mock trees with a chosen set of zone files.
+
     use std::{fs, io};
 
     use camino::Utf8Path;
