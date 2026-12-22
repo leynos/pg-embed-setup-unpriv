@@ -14,7 +14,8 @@ All notable changes to this crate are recorded here. The format follows
   parser on the shared `ortho_config` instance. A consumer no longer inherits
   JSON5 and YAML parsers from `pgtestkit` just by depending on it, including
   through a test-only helper (#531). Enable the matching format feature to keep
-  loading `.json`/`.json5` or `.yaml`/`.yml` configuration files.
+  loading `.json`/`.json5` or `.yaml`/`.yml` configuration files. See the
+  [v0.10.0 migration guide](docs/v0-10-0-migration-guide.md).
 
 ## 0.9.0
 

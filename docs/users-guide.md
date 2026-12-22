@@ -35,6 +35,7 @@ first three sections in order; everything after that stands alone.
 | Prepare a cluster from a shell or a CI step | [Prepare a cluster from the command line](#prepare-a-cluster-from-the-command-line)            |
 | Keep a flaky network from failing a CI run  | [Transient bootstrap failures in CI](#transient-bootstrap-failures-in-ci)                      |
 | Work out why a bootstrap failed             | [Troubleshooting](#troubleshooting)                                                            |
+| Move an existing project from 0.9.0         | [v0.10.0 migration guide](v0-10-0-migration-guide.md)                                          |
 | Move an existing project from 0.8.0         | [v0.9.0 migration guide](v0-9-0-migration-guide.md)                                            |
 
 _Table 1: Goals and the sections that serve them._
@@ -830,6 +831,9 @@ load even when a valid `.pg.toml` is also discoverable. An unset or empty
 `PG_CONFIG_PATH` selects nothing and leaves automatic discovery in effect. The
 selected file and automatic candidates sit below `PG_*` environment variables
 in precedence, so a variable overrides a file value.
+
+For Cargo examples showing how to retain JSON5 and YAML support, see the
+[v0.10.0 migration guide](v0-10-0-migration-guide.md).
 
 TOML is always enabled because `ortho_config` 0.12.0 requires it to compile. A
 selected file may use JSON5 or YAML when the consuming crate enables the
