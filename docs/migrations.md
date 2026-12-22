@@ -11,6 +11,7 @@ repeats the obligations of an earlier one.
 | 0.6.x | 0.7.0 | [v0.7.0 migration guide](v0-7-0-migration-guide.md) |
 | 0.7.0 | 0.8.0 | [v0.8.0 migration guide](v0-8-0-migration-guide.md) |
 | 0.8.0 | 0.9.0 | [v0.9.0 migration guide](v0-9-0-migration-guide.md) |
+| 0.9.0 | 0.9.1 | [v0.9.1 upgrade note](v0-9-1-migration-guide.md)    |
 
 _Table 1: Migration guides in the order to apply them._
 

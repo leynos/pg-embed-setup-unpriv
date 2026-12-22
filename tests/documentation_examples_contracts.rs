@@ -221,11 +221,19 @@ fn assert_features_exist(example: &DocumentedExample, entry: &toml::Value) -> Re
     Ok(())
 }
 
+/// The release the format migration guide leads to; the manifest is bumped when
+/// that release is prepared.
+const FORMAT_MIGRATION_VERSION: &str = "0.9.1";
+
 /// The version a dependency snippet must state for `name`.
 fn expected_version(example: &DocumentedExample, name: &str) -> Result<String> {
     let is_before = example.id.ends_with("-before");
     let manifest = manifest()?;
     match name {
+        "pgtestkit" if example.id == "migration-format-features-before" => Ok("0.9.0".to_owned()),
+        "pgtestkit" if example.id == "migration-format-features-after" => {
+            Ok(FORMAT_MIGRATION_VERSION.to_owned())
+        }
         _ if name == PREDECESSOR_PACKAGE && is_before => Ok(PREDECESSOR_VERSION.to_owned()),
         _ if name == env!("CARGO_PKG_NAME") => Ok(env!("CARGO_PKG_VERSION").to_owned()),
         "ortho_config" if is_before => Ok(PREDECESSOR_ORTHO_CONFIG.to_owned()),
@@ -242,6 +250,7 @@ fn assert_dependency_snippet(example: &DocumentedExample) -> Result<()> {
         "readme-dependencies" | "guide-first-test-dependencies" => {
             &[env!("CARGO_PKG_NAME"), "rstest"]
         }
+        "migration-format-features-before" | "migration-format-features-after" => &["pgtestkit"],
         "guide-bdd-dependencies" => &["rstest-bdd", "rstest-bdd-macros"],
         _ => &[],
     };

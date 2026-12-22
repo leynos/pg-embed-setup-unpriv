@@ -5,6 +5,23 @@ All notable changes to this crate are recorded here. The format follows
 
 ## Unreleased
 
+### Configuration formats
+
+- Fix: YAML support could not be built on the declared Rust 1.94: its parser can
+  resolve, for a consumer on Cargo resolver 2, to a release that needs a newer
+  compiler. YAML configuration files are no longer read; use TOML or JSON5.
+  Loading fails, naming the file, where 0.9.0 would have loaded one. YAML is
+  due to return once `ortho_config` has a release with a newer parser. The
+  `yaml` feature name remains, empty, so that manifests naming it still
+  resolve. The YAML items are also gone from the `pgtestkit::ortho_config`
+  re-export.
+- The `json5` and `toml` Cargo features now control the matching `ortho_config`
+  format features. `json5` is a default feature, and TOML stays enabled because
+  `ortho_config` 0.12.0 requires it, so a consumer can turn JSON5 off with
+  `default-features = false` (#531). **A project that already sets
+  `default-features = false` and loads `.json` or `.json5` files must now ask
+  for `json5`.** See the [v0.9.1 upgrade note](docs/v0-9-1-migration-guide.md).
+
 ### Supplied environments
 
 - `fixtures::shared_cluster_handle_in` and

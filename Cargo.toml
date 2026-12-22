@@ -181,7 +181,12 @@ serde = { version = "1", features = ["derive"] }
 serde_with = "3"
 diesel = { version = "2", default-features = false, features = ["postgres"], optional = true }
 postgres = "0.19"
-ortho_config = { version = "0.12.0", features = ["json5", "yaml", "toml"] }
+# `serde_json` and `toml` are required for ortho_config 0.12.0 to compile:
+# the derive expansion and file parser use both unconditionally. JSON5 is
+# enabled through this crate's default `json5` feature, so that a consumer can
+# turn it off on the shared ortho_config. ortho_config's YAML feature is not
+# enabled at all: its parser can resolve to a release above our rust-version.
+ortho_config = { version = "0.12.0", default-features = false, features = ["serde_json", "toml"] }
 clap = { version = "4", features = ["derive"] }
 figment = { version = "0.10", features = ["env"] }
 uncased = "0.9"
@@ -214,14 +219,22 @@ fs4 = { version = "1.1.0", default-features = false, features = ["sync"] }
 nix = { version = "0.31.3", default-features = false, features = ["user", "fs", "signal"] }
 
 [features]
-toml = []
-json5 = []
+# JSON5 is on by default, as it was in 0.9.0. TOML remains always available
+# because ortho_config 0.12.0 requires its `toml` feature to compile.
+default = ["json5"]
+toml = ["ortho_config/toml"]
+json5 = ["ortho_config/json5"]
+# Empty on purpose: do not remove. 0.9.0 declared it, and without the name Cargo
+# would resolve a consumer that asks for `yaml` to 0.9.0, which does not build on
+# our rust-version. YAML is due to return once ortho_config has a newer parser.
 yaml = []
 async-api = []
 privileged-tests = []
 cluster-unit-tests = ["dep:tracing-subscriber"]
 dev-worker = ["dep:tracing-subscriber"]
 diesel-support = ["dep:diesel", "dep:pq-sys"]
+# For this crate's own concurrency models only, and the one exception to
+# rust-version: loom's `generator` dependency needs a newer compiler.
 loom-tests = ["dep:loom"]
 
 [lints.rust]
@@ -314,6 +327,7 @@ serial_test = { version = "3.4.0", features = ["file_locks"] }
 tracing-subscriber = { version = "0.3", features = ["fmt"] }
 mockall = "0.15"
 insta = "1"
+serde-saphyr = "0.0.6"
 toml = "1.1.8"
 
 # The development footprint (concordat rule `rust-dev-build-footprint`): no
