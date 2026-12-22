@@ -120,9 +120,9 @@ returns.
 `ortho_config` is declared with `default-features = false` and only
 `serde_json` and `toml`, because 0.12.0 needs both to compile. The `json5` and
 `toml` Cargo features on this crate forward to the matching `ortho_config`
-features; `yaml` is an empty name kept from 0.9.0. Do not enable
-`ortho_config`'s `json5` or `yaml` features directly in a dependency or
-dev-dependency, because Cargo unifies them across the graph and a
+features; `json5` is in `default`, and `yaml` is an empty name kept from 0.9.0.
+Do not enable `ortho_config`'s `json5` or `yaml` features directly in a
+dependency or dev-dependency, because Cargo unifies them across the graph and a
 dev-dependency would mask the downstream check. Test-only YAML parsing for
 documented CI recipes uses the `serde-saphyr` dev-dependency, not
 `ortho_config`'s YAML re-export, so parsing those recipes does not enable

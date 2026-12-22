@@ -14,7 +14,7 @@
 //! valid one at the same location, so a rejection cannot pass merely because
 //! discovery never reached the file.
 //!
-//! JSON5 is opt-in through this crate's `json5` feature (#531). Its enabled
+//! JSON5 comes from this crate's default `json5` feature (#531). Its enabled
 //! tests run in the `--all-features` lane and its disabled tests in the
 //! `--no-default-features` lane. YAML, which no feature reads, is covered by
 //! `config_removed_yaml.rs`.

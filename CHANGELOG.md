@@ -5,21 +5,20 @@ All notable changes to this crate are recorded here. The format follows
 
 ## Unreleased
 
-### Breaking changes for configuration formats
+### Configuration formats
 
-- **YAML configuration files are no longer read in 0.9.1.** Move the settings to
-  TOML, or to JSON5 with the `json5` feature. Loading fails, naming the file,
-  where 0.9.0 would have loaded a YAML file. The parser behind YAML support can
-  resolve to a release that needs a newer compiler than the declared Rust 1.94.
-  YAML is due to return once `ortho_config` has a release with a newer parser.
-  The `yaml` feature name remains, and does nothing.
+- Fix: YAML support could not be built on the declared Rust 1.94: its parser can
+  resolve, for a consumer on Cargo resolver 2, to a release that needs a newer
+  compiler. YAML configuration files are no longer read; use TOML or JSON5.
+  Loading fails, naming the file, where 0.9.0 would have loaded one. YAML is
+  due to return once `ortho_config` has a release with a newer parser. The
+  `yaml` feature name remains, empty, so that manifests naming it still resolve.
 - The `json5` and `toml` Cargo features now control the matching `ortho_config`
-  format features instead of being empty declarations. TOML remains enabled
-  because `ortho_config` 0.12.0 requires it to compile. JSON5 is off by
-  default, so a consumer no longer inherits its parser from `pgtestkit` just by
-  depending on it, including through a test-only helper (#531). Enable `json5`
-  to keep loading `.json` or `.json5` configuration files. See the
-  [v0.9.1 migration guide](docs/v0-9-1-migration-guide.md).
+  format features. `json5` is a default feature, and TOML stays enabled because
+  `ortho_config` 0.12.0 requires it, so a consumer can turn JSON5 off with
+  `default-features = false` (#531). **A project that already sets
+  `default-features = false` and loads `.json` or `.json5` files must now ask
+  for `json5`.** See the [v0.9.1 upgrade note](docs/v0-9-1-migration-guide.md).
 
 ## 0.9.0
 
