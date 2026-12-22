@@ -1,5 +1,8 @@
 # v0.5.0 migration guide (from v0.4.0)
 
+Upgrading across several releases? Apply each guide in turn; see the
+[migration guide index](migrations.md).
+
 This guide covers migration from tag `v0.4.0` to current `HEAD` (`34b86ac`) and
 is prioritized for:
 

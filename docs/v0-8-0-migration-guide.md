@@ -1,5 +1,8 @@
 # Migration guide: v0.7.0 to v0.8.0
 
+Upgrading across several releases? Apply each guide in turn; see the
+[migration guide index](migrations.md).
+
 ## Who should read this
 
 Read this guide if you depend on `pg-embed-setup-unpriv` 0.7.0 and move to

@@ -94,10 +94,12 @@ fn missing_worker_error() -> BootstrapError {
     BootstrapError::new(
         crate::error::BootstrapErrorKind::WorkerBinaryMissing,
         eyre!(concat!(
-            "pg_worker binary not found. Install it with 'cargo install --path . --bin pg_worker' ",
-            "and ensure it is in PATH, or set PG_EMBEDDED_WORKER to its absolute path. ",
-            "Bootstrap preparation can succeed without a worker, but every cluster lifecycle ",
-            "operation requires one."
+            "pg_worker binary not found. Install it with 'cargo binstall pgtestkit@",
+            env!("CARGO_PKG_VERSION"),
+            "' (or, from a source checkout, 'cargo install --path . --bin pg_worker') ",
+            "and keep it in PATH, set PG_EMBEDDED_WORKER, or call ",
+            "TestBootstrapConfig::with_worker_binary. Preparation can succeed without a ",
+            "worker, but every cluster lifecycle operation requires one."
         )),
     )
 }

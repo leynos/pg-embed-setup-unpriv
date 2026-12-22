@@ -1,5 +1,8 @@
 # v0.7.0 migration guide
 
+Upgrading across several releases? Apply each guide in turn; see the
+[migration guide index](migrations.md).
+
 This guide covers migration from `v0.6.x` to `v0.7.0`. It is organized by the
 change a consumer has to make. One change can break a build: the minimum
 supported Rust version rises to 1.94. The rest need nothing from a consumer

@@ -3,6 +3,36 @@
 All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Changed messages
+
+- The missing-worker error now says how to install `pg_worker` with
+  `cargo binstall`, as well as from source, and names
+  `TestBootstrapConfig::with_worker_binary`.
+
+### Cleanup fixes
+
+- `TemporaryDatabase::drop_database` and `force_drop` clean up once. The
+  consumed guard no longer tries again, which logged a spurious warning (#542).
+
+### Platform support
+
+- Ubuntu 26.04 is supported according to the PostgreSQL archive version; the
+  users' guide records which archives need host libraries (#534).
+
+### Documentation
+
+- The users' guide explains how to name `pg_worker` for test launchers that do
+  not inherit `PATH` (#520), and that the `pgtestkit` command needs it (#526).
+- The v0.9.0 migration guide and this change log list every removed public item
+  (#521).
+- A [migration guide index](docs/migrations.md) covers upgrades across several
+  releases (#524).
+- The users' guide corrects how far a shared cluster is shared under
+  `cargo nextest`, distinguishes the two shared clusters, and shows cloning a
+  template through a handle and keeping the source of a migration error (#553).
+
 ## 0.9.0
 
 The v0.9.0 release targets both `pg-embed-setup-unpriv` and `pgtestkit`, with
@@ -31,8 +61,11 @@ releases use only `pgtestkit`.
   its path with `TestBootstrapConfig::with_worker_binary`.
 - The library no longer changes the caller's process environment. The prepared
   `HOME`, XDG, `PGPASSFILE`, `TZ`, and `TZDIR` values travel to the worker in
-  the request payload. `ScopedEnv`, `test_support::scoped_env`, and
-  `TestCluster::with_worker_guard` are removed.
+  the request payload. `ScopedEnv`, `test_support::scoped_env`,
+  `test_support::ensure_worker_env`, `ClusterGuard::with_worker_guard`, and
+  `TestCluster::with_worker_guard` are removed. In place of
+  `ensure_worker_env`, name the worker with `PG_EMBEDDED_WORKER`, `PATH`, or
+  `TestBootstrapConfig::with_worker_binary`.
 - Environment-aware entry points are added: `run_with_env`,
   `bootstrap_for_tests_with_env`, `bootstrap_for_tests_with_config_and_env`, the
   `TestCluster` `*_with_env` and `*_with_config_and_env` constructors, and

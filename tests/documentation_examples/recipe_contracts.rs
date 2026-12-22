@@ -83,3 +83,51 @@ pub(super) fn assert_ci_example(example: &DocumentedExample) -> Result<()> {
     );
     Ok(())
 }
+
+/// An absolute `PG_EMBEDDED_WORKER` naming the worker executable.
+fn assert_worker_path(example: &DocumentedExample, value: Option<&str>) -> Result<()> {
+    let path = std::path::Path::new(value.context("PG_EMBEDDED_WORKER should be set")?);
+    // The examples use POSIX paths, which Windows does not call absolute.
+    ensure!(
+        path.has_root() && path.file_name().is_some_and(|name| name == "pg_worker"),
+        "{} should give the absolute path of pg_worker",
+        example.id
+    );
+    Ok(())
+}
+
+/// The Cargo configuration example sets the worker path in `[env]`.
+pub(super) fn assert_worker_cargo_config(example: &DocumentedExample) -> Result<()> {
+    assert_known_variables(example)?;
+    let table: toml::Table = example.body.parse().context("valid TOML")?;
+    assert_worker_path(
+        example,
+        table
+            .get("env")
+            .and_then(|env| env.get("PG_EMBEDDED_WORKER"))
+            .and_then(toml::Value::as_str),
+    )
+}
+
+/// A CI step that names the worker for the tests it runs.
+#[derive(serde::Deserialize)]
+struct WorkerStep {
+    run: String,
+    env: std::collections::BTreeMap<String, String>,
+}
+
+/// The CI example sets the worker path on the step that runs the tests.
+pub(super) fn assert_worker_ci_step(example: &DocumentedExample) -> Result<()> {
+    assert_known_variables(example)?;
+    let [step]: [WorkerStep; 1] = ortho_config::serde_saphyr::from_str(&example.body)
+        .context("expected one step with an env block")?;
+    ensure!(
+        step.run == "cargo nextest run",
+        "{} should run the tests",
+        example.id
+    );
+    assert_worker_path(
+        example,
+        step.env.get("PG_EMBEDDED_WORKER").map(String::as_str),
+    )
+}

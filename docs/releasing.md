@@ -90,6 +90,42 @@ directory.
 5. Run `make package-crates` and `make publish-check`.
 6. Merge the change to `main`.
 
+## Finding removed public items
+
+A migration guide must list every public item the release removes or changes.
+Compare the public APIs of the previous release and the candidate; reading the
+diff of the source misses items. Items marked `#[doc(hidden)]`, such as those in
+`test_support`, are still public and consumers use them, so include them.
+
+1. Check out both revisions with `git donkey`.
+2. In each checkout, write the rustdoc JSON with hidden items:
+
+   ```bash
+   cargo rustdoc --lib --all-features --locked -- \
+     -Z unstable-options --output-format json --document-hidden-items
+   ```
+
+3. Turn each file into a list of items with
+   [`cargo public-api`](https://github.com/cargo-public-api/cargo-public-api),
+   and print the lines present only in the old list:
+
+   ```bash
+   cargo public-api -ss --rustdoc-json <old>.json | LC_ALL=C sort -u > old.txt
+   cargo public-api -ss --rustdoc-json <new>.json | LC_ALL=C sort -u > new.txt
+   LC_ALL=C comm -23 old.txt new.txt
+   ```
+
+   When the crate was renamed between the two, rewrite the old crate path in
+   `old.txt` before comparing.
+
+4. Document every remaining line, with its replacement, in the change log and
+   the migration guide. A line is also printed when a signature changed.
+
+For 0.8.0 against 0.9.0 (nightly-2026-12-02, `cargo public-api` 0.53.0), the
+removed items were `ScopedEnv`, `test_support::scoped_env`,
+`test_support::ensure_worker_env`, `ClusterGuard::with_worker_guard` and
+`TestCluster::with_worker_guard`.
+
 ## Publishing
 
 Push an annotated tag for the release merge commit. Its name is `v` followed by
