@@ -1,0 +1,194 @@
+//! Records what the shared cluster's bootstrap read from its environment.
+//!
+//! The supported `fixtures::*_in` helpers promise never to hand back a cluster
+//! built from different values. Rather than keep a list of the variables
+//! bootstrap reads, which could drift from the code, the singleton wraps the
+//! first initialization's environment and notes each lookup made through it.
+//!
+//! Recorded values can be secret, so nothing here prints them: errors name
+//! variables only, and no type that holds values derives `Debug`.
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    ffi::OsString,
+    fmt,
+    path::PathBuf,
+    sync::{Arc, Mutex, PoisonError},
+};
+
+use camino::Utf8PathBuf;
+use ortho_config::{EnvSource, MapEnv, ScanEnvSource};
+
+use crate::{
+    PgEnvCfg,
+    bootstrap::{ConfigSource, discover_worker_from_path_with_env},
+    error::{BootstrapError, BootstrapResult},
+};
+
+/// Compared through the worker it resolves to, not through its text.
+const SEARCH_PATH: &str = "PATH";
+
+/// An environment source that remembers each lookup and the value it returned.
+pub(super) struct RecordingEnv {
+    inner: MapEnv,
+    reads: Mutex<BTreeMap<String, Option<OsString>>>,
+}
+
+impl RecordingEnv {
+    pub(super) const fn new(inner: MapEnv) -> Self {
+        Self {
+            inner,
+            reads: Mutex::new(BTreeMap::new()),
+        }
+    }
+}
+
+impl fmt::Debug for RecordingEnv {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("RecordingEnv { .. }")
+    }
+}
+
+impl EnvSource for RecordingEnv {
+    fn get(&self, key: &str) -> Option<OsString> {
+        let value = self.inner.get(key);
+        self.reads
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(key.to_owned())
+            .or_insert_with(|| value.clone());
+        value
+    }
+
+    fn home_fallback(&self) -> Option<PathBuf> { self.inner.home_fallback() }
+
+    fn current_dir(&self) -> std::io::Result<PathBuf> { self.inner.current_dir() }
+
+    fn config_dir_fallback(&self) -> Option<PathBuf> { self.inner.config_dir_fallback() }
+}
+
+impl ScanEnvSource for RecordingEnv {
+    // The scan feeds `PgEnvCfg`, which is compared as loaded instead: that
+    // counts only the `PG_*` settings bootstrap recognizes.
+    fn scan(&self) -> Vec<(OsString, OsString)> { self.inner.scan() }
+}
+
+/// What the first initialization took from its environment.
+pub(super) struct CapturedEnv {
+    reads: BTreeMap<String, Option<OsString>>,
+    /// The `PG_*` configuration, for a first call that loaded it from the
+    /// environment. `None` when the first call supplied an explicit one.
+    config: Option<Result<PgEnvCfg, String>>,
+    /// The worker found on `PATH`, if bootstrap searched it.
+    discovered_worker: Option<Utf8PathBuf>,
+}
+
+impl CapturedEnv {
+    /// Captures what `recorder` saw whilst initializing from `source`.
+    pub(super) fn new(source: &ConfigSource, recorder: &RecordingEnv) -> Self {
+        let reads = recorder
+            .reads
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        Self {
+            reads,
+            config: matches!(source, ConfigSource::Ambient).then(|| load_config(&recorder.inner)),
+            discovered_worker: discover_worker(&recorder.inner),
+        }
+    }
+
+    /// Rejects `env` if bootstrap would have read something different from it.
+    ///
+    /// `failed` says whether the cached result is a failure, so that a conflict
+    /// does not hide it.
+    pub(super) fn ensure_matches(
+        &self,
+        requested: &ConfigSource,
+        env: &MapEnv,
+        failed: bool,
+    ) -> BootstrapResult<()> {
+        let complaint = if matches!(requested, ConfigSource::Ambient) && self.config.is_none() {
+            "shared cluster was initialized from an explicit configuration; pass that \
+             configuration to shared_cluster_handle_with_config_in, or use a separate process"
+                .to_owned()
+        } else {
+            let names = self.differences(env);
+            if names.is_empty() {
+                return Ok(());
+            }
+            format!(
+                "shared cluster was already initialized with different environment values for {}; \
+                 pass the same values or use a separate process",
+                Vec::from_iter(names).join(", ")
+            )
+        };
+        let history = if failed {
+            "; the first initialization attempt failed"
+        } else {
+            ""
+        };
+        Err(BootstrapError::from(color_eyre::eyre::eyre!(
+            "{complaint}{history}"
+        )))
+    }
+
+    /// Names the variables whose effect in `env` differs from the capture.
+    fn differences(&self, env: &MapEnv) -> BTreeSet<String> {
+        let mut names: BTreeSet<String> = self
+            .reads
+            .iter()
+            .filter(|(key, value)| {
+                if key.as_str() == SEARCH_PATH {
+                    discover_worker(env) != self.discovered_worker
+                } else {
+                    env.get(key) != **value
+                }
+            })
+            .map(|(key, _)| key.clone())
+            .collect();
+        if let Some(captured) = &self.config {
+            names.extend(config_differences(captured, &load_config(env)));
+        }
+        names
+    }
+}
+
+fn load_config(env: &MapEnv) -> Result<PgEnvCfg, String> {
+    PgEnvCfg::load_with_env(Arc::new(env.clone())).map_err(|err| format!("{err:?}"))
+}
+
+fn discover_worker(env: &MapEnv) -> Option<Utf8PathBuf> {
+    // An unusable `PATH` finds no worker, which is all the comparison needs.
+    discover_worker_from_path_with_env(env).ok().flatten()
+}
+
+/// Names the `PG_*` settings that differ between two loaded configurations.
+fn config_differences(
+    captured: &Result<PgEnvCfg, String>,
+    requested: &Result<PgEnvCfg, String>,
+) -> Vec<String> {
+    if captured == requested {
+        return Vec::new();
+    }
+    let fields = |loaded: &Result<PgEnvCfg, String>| {
+        loaded
+            .as_ref()
+            .ok()
+            .and_then(|config| serde_json::to_value(config).ok())
+            .and_then(|value| value.as_object().cloned())
+    };
+    match (fields(captured), fields(requested)) {
+        (Some(before), Some(after)) => before
+            .iter()
+            .filter(|(name, value)| after.get(*name) != Some(*value))
+            .map(|(name, _)| format!("PG_{}", name.to_ascii_uppercase()))
+            .collect(),
+        // One side did not load, so no single setting can be named.
+        _ => vec!["the PG_* configuration".to_owned()],
+    }
+}
+
+#[cfg(test)]
+#[path = "shared_env_tests.rs"]
+mod tests;

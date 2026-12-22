@@ -1032,6 +1032,61 @@ fn main() -> pgtestkit::BootstrapResult<()> {
 }
 ```
 
+### Shared clusters from a supplied environment
+
+Tests must not change the process environment, so a shared cluster that needs
+other values takes them as a source. `fixtures::shared_cluster_handle_in(env)`
+reads its settings from `env`, and
+`fixtures::shared_cluster_handle_with_config_in(config, env)` takes them from
+`config` and reads the remaining inputs from `env`.
+
+<!-- tested-example: guide-shared-injected-environment -->
+
+```rust,no_run
+use pgtestkit::fixtures::{injected_env_with, shared_cluster_handle_in};
+
+fn main() -> pgtestkit::BootstrapResult<()> {
+    let env = injected_env_with([("PG_MAX_CONNECTIONS", Some("40"))]);
+    let handle = shared_cluster_handle_in(env)?;
+    assert!(handle.database_exists("postgres")?);
+    Ok(())
+}
+```
+
+`fixtures::injected_env()` copies the process values, and
+`fixtures::injected_env_with()` also sets or, with `None`, removes some. Both
+stage the worker binary found for the test binary as `PG_EMBEDDED_WORKER`,
+unless an override names that variable. An empty `MapEnv` stages nothing.
+
+The two functions read different things:
+
+| Input                                                                | `shared_cluster_handle_in`                       | `shared_cluster_handle_with_config_in`           |
+| -------------------------------------------------------------------- | ------------------------------------------------ | ------------------------------------------------ |
+| `PgEnvCfg` settings, such as `PG_PORT`, and `.pg.toml`               | Read                                             | Not read; `config` supplies them                 |
+| `PG_EMBED_DURABLE`, `PG_EMBED_ORPHAN_WATCHER`, `PG_BINARY_CACHE_DIR` | Read                                             | Read                                             |
+| `PG_TEST_BACKEND`                                                    | Read                                             | Not read                                         |
+| Worker binary                                                        | `PG_EMBEDDED_WORKER`, then `pg_worker` on `PATH` | `with_worker_binary`, then `pg_worker` on `PATH` |
+| Shutdown timeout                                                     | `PG_SHUTDOWN_TIMEOUT_SECS`                       | `config`                                         |
+| Home, cache and time zone                                            | Read                                             | Read                                             |
+
+With an explicit configuration, pass `injected_env().get("PG_EMBEDDED_WORKER")`
+to `with_worker_binary` to use the staged worker.
+
+The cluster is the same process-wide singleton as before, and the first
+initialization decides it. A later call to either function reuses the result,
+success or failure, only if it would read the same values:
+
+- Variables bootstrap does not read, including `PG_*` names that are not
+  settings, never count. `PATH` counts only through the worker found on it.
+- A different value returns a configuration error that names the variables and
+  not their values. It also says so if the first attempt failed.
+- `shared_cluster_handle_with_config_in` also needs an equal configuration.
+- After an explicit configuration initializes the cluster,
+  `shared_cluster_handle_in` returns an error.
+
+`shared_cluster_handle()` and `shared_cluster_handle_with()` supply no
+environment, and behave as described above.
+
 ### Binary cache and release sources
 
 The binary cache is keyed by the resolved `PostgreSQL` version inside

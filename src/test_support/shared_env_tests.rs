@@ -1,0 +1,86 @@
+//! Tests for comparing a later environment with the captured one.
+
+use ortho_config::{EnvSource, MapEnv};
+use rstest::rstest;
+
+use super::*;
+use crate::test_support::{injected_env, injected_env_with};
+
+/// Captures `env` as if bootstrap had read `keys` from it.
+fn captured(source: &ConfigSource, env: MapEnv, keys: &[&str]) -> CapturedEnv {
+    let recorder = RecordingEnv::new(env);
+    for key in keys {
+        drop(recorder.get(key));
+    }
+    CapturedEnv::new(source, &recorder)
+}
+
+fn explicit() -> ConfigSource {
+    ConfigSource::Explicit(Box::new(crate::TestBootstrapConfig::new(
+        PgEnvCfg::default(),
+    )))
+}
+
+const KEYS: [&str; 4] = ["PG_EMBEDDED_WORKER", "PATH", "HOME", "TZDIR"];
+
+#[rstest]
+fn two_injected_environments_always_match() {
+    let first = captured(&ConfigSource::Ambient, injected_env(), &KEYS);
+
+    first
+        .ensure_matches(&ConfigSource::Ambient, &injected_env(), false)
+        .expect("two calls to injected_env() must count as the same");
+}
+
+#[rstest]
+#[case::unrelated_variable("UNRELATED", "changed")]
+#[case::unrecognized_setting("PG_FOO", "changed")]
+#[case::search_path_finding_the_same_worker("PATH", "/nonexistent/elsewhere")]
+fn differences_bootstrap_does_not_see_are_accepted(#[case] key: &str, #[case] value: &str) {
+    let env = MapEnv::new().with_var("PATH", "/nonexistent/first");
+    let first = captured(&ConfigSource::Ambient, env.clone(), &KEYS);
+
+    first
+        .ensure_matches(&ConfigSource::Ambient, &env.with_var(key, value), false)
+        .expect("the difference should not count");
+}
+
+#[rstest]
+#[case::read_variable("TZDIR")]
+#[case::setting_added_later("PG_PASSWORD")]
+fn a_difference_names_the_variable_and_not_its_value(#[case] key: &str) {
+    let env = MapEnv::new();
+    let first = captured(&ConfigSource::Ambient, env.clone(), &KEYS);
+    let changed = env.with_var(key, "s3cret-value");
+
+    let message = first
+        .ensure_matches(&ConfigSource::Ambient, &changed, false)
+        .expect_err("the difference should count")
+        .to_string();
+
+    assert!(message.contains(key), "should name {key}: {message}");
+    assert!(!message.contains("s3cret"), "leaked a value: {message}");
+    assert!(!message.contains("attempt failed"), "{message}");
+}
+
+#[rstest]
+fn an_explicit_capture_ignores_settings_it_never_read() {
+    let first = captured(&explicit(), MapEnv::new(), &["TZDIR"]);
+
+    first
+        .ensure_matches(&explicit(), &MapEnv::new().with_var("PG_PORT", "1"), false)
+        .expect("the explicit path does not read PG_PORT");
+}
+
+#[rstest]
+fn an_environment_call_cannot_reuse_an_explicit_capture() {
+    let first = captured(&explicit(), injected_env_with([("TZ", None::<&str>)]), &[]);
+
+    let message = first
+        .ensure_matches(&ConfigSource::Ambient, &injected_env(), true)
+        .expect_err("the cluster came from an explicit configuration")
+        .to_string();
+
+    assert!(message.contains("explicit configuration"), "{message}");
+    assert!(message.contains("attempt failed"), "{message}");
+}
