@@ -78,9 +78,18 @@ pub(super) struct CapturedEnv {
     reads: BTreeMap<String, Option<OsString>>,
     /// The `PG_*` configuration, for a first call that loaded it from the
     /// environment. `None` when the first call supplied an explicit one.
-    config: Option<Result<PgEnvCfg, String>>,
+    config: Option<LoadedConfig>,
     /// What searching `PATH` gave, for when bootstrap read it.
     search: PathSearch,
+}
+
+/// The outcome of loading the `PG_*` configuration.
+#[derive(PartialEq)]
+enum LoadedConfig {
+    Loaded(Box<PgEnvCfg>),
+    /// The load failed. The settings it was given are kept, because different
+    /// values can fail with the same message.
+    Failed(BTreeMap<String, OsString>),
 }
 
 /// The outcome of looking for a worker on a source's `PATH`.
@@ -196,10 +205,32 @@ impl CapturedEnv {
     }
 }
 
-/// Loads the `PG_*` configuration, keeping a failure as its message. The
-/// message has no backtrace, so two identical failures compare equal.
-fn load_config(env: &MapEnv) -> Result<PgEnvCfg, String> {
-    PgEnvCfg::load_with_env(Arc::new(env.clone())).map_err(|err| err.to_string())
+fn load_config(env: &MapEnv) -> LoadedConfig {
+    PgEnvCfg::load_with_env(Arc::new(env.clone())).map_or_else(
+        |_| LoadedConfig::Failed(setting_inputs(env)),
+        |config| LoadedConfig::Loaded(Box::new(config)),
+    )
+}
+
+/// The values `env` gives for the names `PgEnvCfg` recognizes.
+fn setting_inputs(env: &MapEnv) -> BTreeMap<String, OsString> {
+    let recognized = settings_of(&PgEnvCfg::default());
+    env.scan()
+        .into_iter()
+        .filter_map(|(name, value)| Some((name.into_string().ok()?.to_ascii_uppercase(), value)))
+        .filter(|(name, _)| recognized.contains_key(name))
+        .collect()
+}
+
+/// The configuration's fields, under the names of their variables.
+fn settings_of(config: &PgEnvCfg) -> BTreeMap<String, serde_json::Value> {
+    serde_json::to_value(config)
+        .ok()
+        .and_then(|value| value.as_object().cloned())
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(field, value)| (format!("PG_{}", field.to_ascii_uppercase()), value))
+        .collect()
 }
 
 fn search_path(env: &MapEnv) -> PathSearch {
@@ -211,31 +242,38 @@ fn search_path(env: &MapEnv) -> PathSearch {
 
 /// Adds the `PG_*` settings that differ between two loaded configurations.
 fn compare_configs(
-    captured: &Result<PgEnvCfg, String>,
-    requested: &Result<PgEnvCfg, String>,
+    captured: &LoadedConfig,
+    requested: &LoadedConfig,
     differences: &mut Differences,
 ) {
     if captured == requested {
         return;
     }
-    let fields = |loaded: &Result<PgEnvCfg, String>| {
-        loaded
-            .as_ref()
-            .ok()
-            .and_then(|config| serde_json::to_value(config).ok())
-            .and_then(|value| value.as_object().cloned())
-    };
-    let names: Vec<String> = match (fields(captured), fields(requested)) {
-        (Some(before), Some(after)) => before
-            .iter()
-            .filter(|(name, value)| after.get(*name) != Some(*value))
-            .map(|(name, _)| format!("PG_{}", name.to_ascii_uppercase()))
-            .collect(),
+    let names = match (captured, requested) {
+        (LoadedConfig::Loaded(before), LoadedConfig::Loaded(after)) => {
+            differing_names(&settings_of(before), &settings_of(after))
+        }
+        (LoadedConfig::Failed(before), LoadedConfig::Failed(after)) => {
+            differing_names(before, after)
+        }
         _ => Vec::new(),
     };
     // The loads differ, so finding nothing to name must never read as a match.
     differences.loads = names.is_empty();
     differences.names.extend(names);
+}
+
+/// The names whose values differ, including those only one side has.
+fn differing_names<V: PartialEq>(
+    before: &BTreeMap<String, V>,
+    after: &BTreeMap<String, V>,
+) -> Vec<String> {
+    before
+        .keys()
+        .chain(after.keys())
+        .filter(|name| before.get(*name) != after.get(*name))
+        .cloned()
+        .collect()
 }
 
 #[cfg(test)]

@@ -96,8 +96,8 @@ fn loads_that_differ_without_a_nameable_setting_still_differ() {
     let mut differences = Differences::default();
 
     compare_configs(
-        &Err("first".to_owned()),
-        &Err("second".to_owned()),
+        &LoadedConfig::Failed(BTreeMap::new()),
+        &LoadedConfig::Loaded(Box::default()),
         &mut differences,
     );
 
@@ -153,6 +153,27 @@ fn a_search_path_finding_another_worker_is_a_difference() {
         !message.contains(leaked.as_ref()),
         "leaked a value: {message}"
     );
+}
+
+/// Two inputs can fail with one message, which must not make them match.
+#[rstest]
+fn distinct_inputs_that_fail_alike_do_not_match() {
+    let broken = |port: &str| MapEnv::new().with_var("PG_PORT", port);
+    let first = captured(&ConfigSource::Ambient, broken("[1]"), &[]);
+
+    first
+        .ensure_matches(
+            &ConfigSource::Ambient,
+            &broken("[1]").with_var("PG_FOO", "1"),
+            true,
+        )
+        .expect("an unrecognized name must not count beside a failed load");
+    let message = first
+        .ensure_matches(&ConfigSource::Ambient, &broken("[2]"), true)
+        .expect_err("another invalid value differs")
+        .to_string();
+    assert!(message.contains("PG_PORT"), "{message}");
+    assert!(!message.contains("[2]"), "leaked a value: {message}");
 }
 
 #[cfg(unix)]
