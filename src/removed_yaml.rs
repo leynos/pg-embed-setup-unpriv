@@ -11,8 +11,6 @@ use std::{
 
 use ortho_config::{ConfigDiscovery, EnvSource, load_config_file};
 
-use crate::observability::LOG_TARGET;
-
 /// The names 0.9.0 tried beside `pg/config.toml`, in its order.
 const VARIANTS: [&str; 4] = ["json", "json5", "yaml", "yml"];
 
@@ -20,10 +18,6 @@ const VARIANTS: [&str; 4] = ["json", "json5", "yaml", "yml"];
 ///
 /// `None` when 0.9.0 would have loaded no file or another one, and when another
 /// dependency has enabled the YAML parser, so that the file is read after all.
-///
-/// A file that fails to load is passed over with a debug event and no error:
-/// this only asks which file 0.9.0 would have read. The real loader runs next
-/// and applies its own rules for which failures to report.
 pub(crate) fn unread_yaml(env: Arc<dyn EnvSource>) -> Option<PathBuf> {
     let discovery = ConfigDiscovery::builder("pg")
         .env_var("PG_CONFIG_PATH")
@@ -40,14 +34,8 @@ pub(crate) fn unread_yaml(env: Arc<dyn EnvSource>) -> Option<PathBuf> {
             Err(_) if !cfg!(feature = "json5") && has_extension(&candidate, &["json", "json5"]) => {
                 return None;
             }
-            // 0.9.0 passed over an unparsable file too.
-            Err(error) => tracing::debug!(
-                target: LOG_TARGET,
-                path = %candidate.display(),
-                %error,
-                "passed over a configuration file while looking for YAML"
-            ),
-            Ok(None) => {}
+            // No such file, or one that 0.9.0 passed over as unparsable.
+            Ok(None) | Err(_) => {}
         }
     }
     None

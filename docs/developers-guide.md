@@ -1062,6 +1062,10 @@ newest releases, so building from it proves nothing about that promise: 0.6.1
 declared 1.85 while a direct `postgresql_archive` requirement resolved to a
 release that needs 1.94, and a project on 1.93 could not build it.
 
+The one exception is the internal `loom-tests` feature, which exists for this
+crate's own concurrency models: `loom`'s `generator` dependency can resolve to
+a release that needs a newer compiler.
+
 `make msrv` closes that gap, and CI runs it as the `msrv` job. It runs
 `scripts/msrv_check.py`, which installs the declared toolchain, resolves a
 lockfile with Cargo's rust-version-aware resolver
@@ -1498,6 +1502,16 @@ or removes individual keys. A test that genuinely must write the process
 environment runs its body through `test_support::in_child_process`. Shared
 clusters take the source explicitly through the `*_in` entry points, such as
 `shared_cluster_handle_in` and `shared_cluster_handle_with_config_in`.
+
+The `fixtures` functions of those two names also compare environments. The
+singleton wraps the first initialization's source in a private `RecordingEnv`
+(`src/test_support/shared_env.rs`), which notes every lookup bootstrap makes.
+There is no list of variables to maintain: a new `env.get` in bootstrap is
+compared from the day it lands, provided it goes through the supplied
+`EnvSource`. `PG_*` settings arrive through a scan, so they are compared as a
+loaded `PgEnvCfg`, and `PATH` is compared through the worker found on it. The
+`test_support` functions skip the comparison. Recorded values may be secret, so
+they are never logged and nothing that holds them derives `Debug`.
 
 ## Windows shutdown hook
 

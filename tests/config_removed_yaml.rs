@@ -49,39 +49,30 @@ fn a_discovered_yaml_file_that_would_have_loaded_is_refused(
     assert_refused(isolated_environment(empty.path()), name)
 }
 
-/// A TOML file outranks the YAML file, as it did in 0.9.0.
+/// A file that outranked the YAML file in 0.9.0 still does. With the JSON5
+/// parser off, a JSON5 file cannot be judged, so nothing is refused and
+/// discovery skips both files.
 #[rstest]
-fn an_outranked_yaml_file_is_ignored(empty: TempDir) -> Result<()> {
+#[case::dotfile(".pg.toml", "port = 5543\n", Some(5543))]
+#[case::config_toml("pg/config.toml", "port = 5545\n", Some(5545))]
+#[cfg_attr(
+    feature = "json5",
+    case::json5("pg/config.json5", "{ port: 5551 }", Some(5551))
+)]
+#[cfg_attr(
+    not(feature = "json5"),
+    case::json5_without_its_parser("pg/config.json5", "{ port: 5551 }", None)
+)]
+fn an_outranked_yaml_file_is_ignored(
+    empty: TempDir,
+    #[case] name: &str,
+    #[case] contents: &str,
+    #[case] port: Option<u16>,
+) -> Result<()> {
     write_config(&empty, "pg/config.yaml", "port: 5550\n")?;
-    write_pg_toml(&empty, "port = 5543\n")?;
+    write_config(&empty, name, contents)?;
     let cfg = load(isolated_environment(empty.path())).map_err(|report| eyre!("{report}"))?;
-    ensure!(cfg.port == Some(5543), "expected the TOML port: {cfg:?}");
-    Ok(())
-}
-
-/// `pg/config.toml` outranks the YAML file beside it.
-#[rstest]
-fn a_yaml_file_beside_config_toml_is_ignored(empty: TempDir) -> Result<()> {
-    write_config(&empty, "pg/config.yaml", "port: 5550\n")?;
-    write_config(&empty, "pg/config.toml", "port = 5545\n")?;
-    let cfg = load(isolated_environment(empty.path())).map_err(|report| eyre!("{report}"))?;
-    ensure!(
-        cfg.port == Some(5545),
-        "expected the config.toml port: {cfg:?}"
-    );
-    Ok(())
-}
-
-/// With the JSON5 parser off, a JSON5 file ahead of the YAML file cannot be
-/// judged, so nothing is refused and discovery skips both, as it does any
-/// format it cannot read.
-#[cfg(not(feature = "json5"))]
-#[rstest]
-fn without_json5_a_yaml_file_behind_a_json5_file_is_ignored(empty: TempDir) -> Result<()> {
-    write_config(&empty, "pg/config.json5", "{ port: 5551 }")?;
-    write_config(&empty, "pg/config.yaml", "port: 5550\n")?;
-    let cfg = load(isolated_environment(empty.path())).map_err(|report| eyre!("{report}"))?;
-    ensure!(cfg.port.is_none(), "expected no settings: {cfg:?}");
+    ensure!(cfg.port == port, "expected port {port:?}: {cfg:?}");
     Ok(())
 }
 
