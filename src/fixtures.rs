@@ -78,7 +78,7 @@ use crate::{ClusterHandle, TestBootstrapConfig, error::BootstrapResult, test_sup
     reason = "callers build an owned environment inline, as for the other constructors"
 )]
 pub fn shared_cluster_handle_in(env: MapEnv) -> BootstrapResult<&'static ClusterHandle> {
-    test_support::matching_shared_cluster_handle_in(&env)
+    test_support::matching_shared_cluster_handle(None, &env)
 }
 
 /// Returns the shared cluster handle, built from `config` and `env`.
@@ -120,5 +120,5 @@ pub fn shared_cluster_handle_with_config_in(
     config: impl Into<TestBootstrapConfig>,
     env: MapEnv,
 ) -> BootstrapResult<&'static ClusterHandle> {
-    test_support::matching_shared_cluster_handle_with_config_in(config.into(), &env)
+    test_support::matching_shared_cluster_handle(Some(config.into()), &env)
 }

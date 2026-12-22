@@ -164,24 +164,17 @@ pub fn shared_cluster_handle_with_config_in(
     )
 }
 
-/// Backs `fixtures::shared_cluster_handle_in`: the cached result is returned
-/// only if `env` matches what the first initialization read.
-pub(crate) fn matching_shared_cluster_handle_in(
+/// Backs the `fixtures` `*_in` helpers: the cached result is returned only if
+/// `env` matches what the first initialization read. `config` is `None` when
+/// the settings come from `env` as well.
+pub(crate) fn matching_shared_cluster_handle(
+    config: Option<TestBootstrapConfig>,
     env: &MapEnv,
 ) -> BootstrapResult<&'static ClusterHandle> {
-    shared_cluster_handle_with_origin(&ConfigSource::Ambient, env, EnvCheck::Match)
-}
-
-/// Backs `fixtures::shared_cluster_handle_with_config_in`.
-pub(crate) fn matching_shared_cluster_handle_with_config_in(
-    config: TestBootstrapConfig,
-    env: &MapEnv,
-) -> BootstrapResult<&'static ClusterHandle> {
-    shared_cluster_handle_with_origin(
-        &ConfigSource::Explicit(Box::new(config)),
-        env,
-        EnvCheck::Match,
-    )
+    let requested = config.map_or(ConfigSource::Ambient, |explicit| {
+        ConfigSource::Explicit(Box::new(explicit))
+    });
+    shared_cluster_handle_with_origin(&requested, env, EnvCheck::Match)
 }
 
 /// Whether a later call's environment is compared with the first one.

@@ -5,17 +5,33 @@
 //! test.
 #![cfg(unix)]
 
-use ortho_config::MapEnv;
+use camino::Utf8PathBuf;
+use ortho_config::{EnvSource, MapEnv};
 use pgtestkit::{
     PgEnvCfg,
     TestBootstrapConfig,
-    fixtures::{injected_env_with, shared_cluster_handle_in, shared_cluster_handle_with_config_in},
+    fixtures::{
+        injected_env,
+        injected_env_with,
+        shared_cluster_handle_in,
+        shared_cluster_handle_with_config_in,
+    },
 };
 
 /// Fails bootstrap quickly on a time zone directory that does not exist.
 fn environment(tzdir: &str) -> MapEnv { injected_env_with([("TZDIR", Some(tzdir)), ("TZ", None)]) }
 
-fn config() -> TestBootstrapConfig { TestBootstrapConfig::new(PgEnvCfg::default()) }
+/// Names the staged worker, without which a root run fails before it reads the
+/// time zone, leaving that difference nothing to be compared with.
+fn config() -> TestBootstrapConfig {
+    let config = TestBootstrapConfig::new(PgEnvCfg::default());
+    match injected_env().get("PG_EMBEDDED_WORKER") {
+        Some(worker) => config.with_worker_binary(
+            Utf8PathBuf::from_path_buf(worker.into()).expect("the worker path should be UTF-8"),
+        ),
+        None => config,
+    }
+}
 
 #[test]
 fn an_explicit_first_call_governs_later_environments() {
@@ -23,6 +39,11 @@ fn an_explicit_first_call_governs_later_environments() {
         shared_cluster_handle_with_config_in(config(), environment("/nonexistent/first-zones"))
             .expect_err("an invalid TZDIR must fail")
             .to_string();
+
+    assert!(
+        first.contains("time zone database not found"),
+        "the priming call must get as far as the time zone: {first}"
+    );
 
     let replayed =
         shared_cluster_handle_with_config_in(config(), environment("/nonexistent/first-zones"))

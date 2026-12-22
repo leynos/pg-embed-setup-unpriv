@@ -76,10 +76,7 @@ pub use logging::{
 pub use panic::panic_payload_to_string;
 #[cfg(any(doc, test, feature = "cluster-unit-tests", feature = "dev-worker"))]
 pub use partial_data_dir::create_partial_data_dir;
-pub(crate) use shared_singleton::{
-    matching_shared_cluster_handle_in,
-    matching_shared_cluster_handle_with_config_in,
-};
+pub(crate) use shared_singleton::matching_shared_cluster_handle;
 pub use shared_singleton::{shared_cluster_handle_in, shared_cluster_handle_with_config_in};
 pub use worker_env::worker_binary_for_tests;
 
