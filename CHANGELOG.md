@@ -3,17 +3,6 @@
 All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased
-
-### Shared-cluster environments
-
-- `fixtures::shared_cluster_handle_in` and
-  `fixtures::shared_cluster_handle_with_config_in` build the shared cluster
-  from a supplied environment. A later call whose environment differs in a
-  value bootstrap read returns a configuration error that names the variables.
-- `fixtures::injected_env` and `fixtures::injected_env_with` build those
-  environments from the process values and stage the worker binary.
-
 ## 0.9.0
 
 The v0.9.0 release targets both `pg-embed-setup-unpriv` and `pgtestkit`, with

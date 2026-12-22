@@ -178,15 +178,20 @@ fn config_differences(
             .and_then(|config| serde_json::to_value(config).ok())
             .and_then(|value| value.as_object().cloned())
     };
-    match (fields(captured), fields(requested)) {
+    let names: Vec<String> = match (fields(captured), fields(requested)) {
         (Some(before), Some(after)) => before
             .iter()
             .filter(|(name, value)| after.get(*name) != Some(*value))
             .map(|(name, _)| format!("PG_{}", name.to_ascii_uppercase()))
             .collect(),
-        // One side did not load, so no single setting can be named.
-        _ => vec!["the PG_* configuration".to_owned()],
+        _ => Vec::new(),
+    };
+    // The loads differ, so an empty list must never read as a match: one side
+    // may not have loaded, or a setting may not show in the serialized form.
+    if names.is_empty() {
+        return vec!["the PG_* configuration".to_owned()];
     }
+    names
 }
 
 #[cfg(test)]

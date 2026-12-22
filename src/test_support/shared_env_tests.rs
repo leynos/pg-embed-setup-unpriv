@@ -84,3 +84,10 @@ fn an_environment_call_cannot_reuse_an_explicit_capture() {
     assert!(message.contains("explicit configuration"), "{message}");
     assert!(message.contains("attempt failed"), "{message}");
 }
+
+#[rstest]
+fn loads_that_differ_without_a_nameable_setting_still_differ() {
+    let names = config_differences(&Err("first".to_owned()), &Err("second".to_owned()));
+
+    assert_eq!(names, ["the PG_* configuration"]);
+}
