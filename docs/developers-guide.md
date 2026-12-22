@@ -325,6 +325,15 @@ runs-on: >-
   && 'ubuntu-24.04' || 'ubicloud-standard-2-ubuntu-2404' }}
 ```
 
+`ci.yml`'s `non-rust-gates` job (`Non-Rust gates`) runs on `ubuntu-24.04` with
+no Rust cache. It holds the gates that read the repository and never compile
+Rust: Markdown lint, spelling, the script and CodeScene contract tests,
+`make yamllint actionlint` and `make nixie`. `build-test` keeps the gates that
+need the Rust toolchain, and runs `make lint-clippy lint-whitaker` rather than
+`make lint`. `scripts/tests/test_lint_gate_union_contract.py` fails when a
+prerequisite of `lint` is run by neither job, so name a new non-Rust goal in
+`non-rust-gates`.
+
 `ci.yml`'s `msrv` job ("Build at the declared rust-version") runs on
 `ubuntu-24.04`: it is not a required check, nothing waits on it, and no
 Ubicloud job restores a cache it writes, so it left Ubicloud when the
@@ -487,9 +496,9 @@ result, never inside `assert!`. The `resume_unwind` helper in
 typed error, and the joining test re-raises a genuine panic while surfacing an
 orderly failure.
 
-CI installs the pinned `interrogate==1.7.0` uv tool before running `make lint`.
-Keep the Makefile and workflow versions aligned when updating the
-docstring-coverage policy.
+CI installs the pinned `interrogate==1.7.0` uv tool before running
+`make lint-clippy`. Keep the Makefile and workflow versions aligned when
+updating the docstring-coverage policy.
 
 The Whitaker suite itself is installed by the shared `install-whitaker` action,
 pinned to a commit SHA, which resolves a checksum-verified release archive for
@@ -2356,6 +2365,6 @@ Install the tools locally at the versions CI uses:
 `uv tool install yamllint==1.38.0`, and the `actionlint` 1.7.12 and
 `shellcheck` 0.11.0 release binaries (a package manager's builds can differ and
 change what the lint reports). CI installs the same pinned versions with the
-`install-yaml-lint` action of `leynos/shared-actions` before it runs
-`make lint`. The `YAMLLINT` and `ACTIONLINT` variables name the commands when
-they are not on `PATH`.
+`install-yaml-lint` action of `leynos/shared-actions` before its
+`non-rust-gates` job runs `make yamllint actionlint`. The `YAMLLINT` and
+`ACTIONLINT` variables name the commands when they are not on `PATH`.
