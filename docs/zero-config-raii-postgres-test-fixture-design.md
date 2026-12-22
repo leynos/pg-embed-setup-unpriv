@@ -1271,3 +1271,11 @@ They use the existing handle singleton.
   environment to compare, and keep their behaviour.
 - **Limit.** A first attempt that fails early records only what it read by
   then. A later difference in an unread variable replays the cached failure.
+
+## Implementation update (2026-12-22): configuration formats in v0.9.1
+
+YAML configuration files are no longer read, because the YAML parser cannot be
+resolved reliably on the declared Rust version. Loading refuses a YAML file
+only where 0.9.0 would have loaded it. `json5` is a default feature, and the
+`yaml` feature remains but is inert. See the [users' guide](users-guide.md) and
+the [v0.9.1 upgrade note](v0-9-1-migration-guide.md).
