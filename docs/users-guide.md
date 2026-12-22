@@ -1072,9 +1072,13 @@ The two functions read different things:
 With an explicit configuration, pass `injected_env().get("PG_EMBEDDED_WORKER")`
 to `with_worker_binary` to use the staged worker.
 
-The cluster is the same process-wide singleton as before, and the first
-initialization decides it. A later call to either function reuses the result,
-success or failure, only if it would read the same values:
+Both functions share the singleton behind `shared_cluster_handle()`, which is
+separate from the one behind `shared_cluster()`. A singleton lasts for one
+process, and `cargo nextest` runs every test in its own process, so nothing is
+reused between nextest tests.
+
+The first initialization decides the cluster. A later call to either function
+reuses the result, success or failure, only if it would read the same values:
 
 - Variables bootstrap does not read, including `PG_*` names that are not
   settings, never count. `PATH` counts only through the worker found on it.
