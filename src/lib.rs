@@ -485,8 +485,11 @@ impl PgEnvCfg {
     {
         if let Some(path) = removed_yaml::unread_yaml(Arc::<E>::clone(&env)) {
             return Err(ConfigError::from(eyre!(
-                "{} is a YAML configuration file, which pgtestkit does not read. Use TOML or \
-                 JSON5; YAML is due to return once ortho_config releases a newer parser",
+                concat!(
+                    "{} is a YAML configuration file, which pgtestkit does not read. ",
+                    "Use TOML or JSON5; YAML is due to return once ortho_config releases ",
+                    "a newer parser",
+                ),
                 path.display()
             )));
         }

@@ -59,6 +59,32 @@ fn an_outranked_yaml_file_is_ignored(empty: TempDir) -> Result<()> {
     Ok(())
 }
 
+/// `pg/config.toml` outranks the YAML file beside it.
+#[rstest]
+fn a_yaml_file_beside_config_toml_is_ignored(empty: TempDir) -> Result<()> {
+    write_config(&empty, "pg/config.yaml", "port: 5550\n")?;
+    write_config(&empty, "pg/config.toml", "port = 5545\n")?;
+    let cfg = load(isolated_environment(empty.path())).map_err(|report| eyre!("{report}"))?;
+    ensure!(
+        cfg.port == Some(5545),
+        "expected the config.toml port: {cfg:?}"
+    );
+    Ok(())
+}
+
+/// With the JSON5 parser off, a JSON5 file ahead of the YAML file cannot be
+/// judged, so nothing is refused and discovery skips both, as it does any
+/// format it cannot read.
+#[cfg(not(feature = "json5"))]
+#[rstest]
+fn without_json5_a_yaml_file_behind_a_json5_file_is_ignored(empty: TempDir) -> Result<()> {
+    write_config(&empty, "pg/config.json5", "{ port: 5551 }")?;
+    write_config(&empty, "pg/config.yaml", "port: 5550\n")?;
+    let cfg = load(isolated_environment(empty.path())).map_err(|report| eyre!("{report}"))?;
+    ensure!(cfg.port.is_none(), "expected no settings: {cfg:?}");
+    Ok(())
+}
+
 /// Selecting a YAML file fails even though a TOML file is available.
 #[rstest]
 fn a_selected_yaml_file_is_refused(empty: TempDir) -> Result<()> {
