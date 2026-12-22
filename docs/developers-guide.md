@@ -1479,6 +1479,16 @@ environment runs its body through `test_support::in_child_process`. Shared
 clusters take the source explicitly through the `*_in` entry points, such as
 `shared_cluster_handle_in` and `shared_cluster_handle_with_config_in`.
 
+The `fixtures` functions of those two names also compare environments. The
+singleton wraps the first initialization's source in a private `RecordingEnv`
+(`src/test_support/shared_env.rs`), which notes every lookup bootstrap makes.
+There is no list of variables to maintain: a new `env.get` in bootstrap is
+compared from the day it lands, provided it goes through the supplied
+`EnvSource`. `PG_*` settings arrive through a scan, so they are compared as a
+loaded `PgEnvCfg`, and `PATH` is compared through the worker found on it. The
+`test_support` functions skip the comparison. Recorded values may be secret, so
+they are never logged and nothing that holds them derives `Debug`.
+
 ## Windows shutdown hook
 
 Windows shared-cluster cleanup uses a platform-specific shutdown hook rather

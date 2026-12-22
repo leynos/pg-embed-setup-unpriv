@@ -1032,6 +1032,66 @@ fn main() -> pgtestkit::BootstrapResult<()> {
 }
 ```
 
+### Shared clusters from a supplied environment
+
+Tests must not change the process environment, so a shared cluster that needs
+other values takes them as a source. `fixtures::shared_cluster_handle_in(env)`
+reads its settings from `env`, and
+`fixtures::shared_cluster_handle_with_config_in(config, env)` takes them from
+`config` and reads the remaining inputs from `env`.
+
+<!-- tested-example: guide-shared-injected-environment -->
+
+```rust,no_run
+use pgtestkit::fixtures::{injected_env_with, shared_cluster_handle_in};
+
+fn main() -> pgtestkit::BootstrapResult<()> {
+    let env = injected_env_with([("PG_MAX_CONNECTIONS", Some("40"))]);
+    let handle = shared_cluster_handle_in(env)?;
+    assert!(handle.database_exists("postgres")?);
+    Ok(())
+}
+```
+
+`fixtures::injected_env()` copies the process values, and
+`fixtures::injected_env_with()` also sets or, with `None`, removes some. Both
+stage the worker binary found for the test binary as `PG_EMBEDDED_WORKER`,
+unless an override names that variable. An empty `MapEnv` stages nothing.
+
+The two functions read different things:
+
+- `shared_cluster_handle_in` reads the `PgEnvCfg` settings, such as `PG_PORT`,
+  and `.pg.toml`. It takes the worker from `PG_EMBEDDED_WORKER`, then
+  `pg_worker` on `PATH`, and the shutdown timeout from
+  `PG_SHUTDOWN_TIMEOUT_SECS`. It also reads `PG_TEST_BACKEND`.
+- `shared_cluster_handle_with_config_in` reads none of those settings;
+  `config` supplies them and the shutdown timeout. It takes the worker from
+  `with_worker_binary`, then `pg_worker` on `PATH`.
+- Both read the home, cache and time zone locations, `PG_EMBED_DURABLE`,
+  `PG_EMBED_ORPHAN_WATCHER` and `PG_BINARY_CACHE_DIR`.
+
+With an explicit configuration, pass `injected_env().get("PG_EMBEDDED_WORKER")`
+to `with_worker_binary` to use the staged worker.
+
+Both functions share the singleton behind `shared_cluster_handle()`, which is
+separate from the one behind `shared_cluster()`. A singleton lasts for one
+process, and `cargo nextest` runs every test in its own process, so nothing is
+reused between nextest tests.
+
+The first initialization decides the cluster. A later call to either function
+reuses the result, success or failure, only if it would read the same values:
+
+- Variables bootstrap does not read, including `PG_*` names that are not
+  settings, never count. `PATH` counts only through the worker found on it.
+- A different value returns a configuration error that names the variables and
+  not their values. It also says so if the first attempt failed.
+- `shared_cluster_handle_with_config_in` also needs an equal configuration.
+- After an explicit configuration initializes the cluster,
+  `shared_cluster_handle_in` returns an error.
+
+`shared_cluster_handle()` and `shared_cluster_handle_with()` supply no
+environment, and behave as described above.
+
 ### Binary cache and release sources
 
 The binary cache is keyed by the resolved `PostgreSQL` version inside

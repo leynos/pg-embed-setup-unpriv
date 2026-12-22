@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 pub use config::TestBootstrapConfig;
+pub(crate) use env::discover_worker_from_path_with_env;
 pub use env::{TestBootstrapEnvironment, find_timezone_dir};
 pub use env_api::{
     bootstrap_for_tests,
