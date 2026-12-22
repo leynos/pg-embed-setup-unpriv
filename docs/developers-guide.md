@@ -101,29 +101,32 @@ records the permission limitation by returning early.
 
 `tests/config_source_formats.rs` pins the other half of the empty-source
 policy: a supplied file that cannot be used is an error, never the defaults. It
-supplies JSON5 and YAML both through automatic discovery (the `pg/config.<ext>`
-variants beside `pg/config.toml`) and through the required `PG_CONFIG_PATH`
-selector, and covers a malformed document and an explicit top-level `null`.
-Each unusable document is paired with a valid one at the same location, so a
-rejection cannot pass because discovery never reached the file. The `null` case
-also proves first that the same isolated environment yields the defaults with
-no file, which is what makes "supplied but unusable" distinct from "absent".
-The enabled-format cases are gated on this crate's `json5` and `yaml` features
-and run in the `--all-features` lane; the disabled-format cases run in the
-existing `--no-default-features` lane and check that automatic discovery
-ignores a disabled format's candidates while an explicit selector still fails
-closed with the disabled-feature diagnostic (#531).
+supplies JSON5 both through automatic discovery (the `pg/config.<ext>` variants
+beside `pg/config.toml`) and through the required `PG_CONFIG_PATH` selector,
+and covers a malformed document and an explicit top-level `null`. Each unusable
+document is paired with a valid one at the same location, so a rejection cannot
+pass because discovery never reached the file. The `null` case also proves
+first that the same isolated environment yields the defaults with no file,
+which is what makes "supplied but unusable" distinct from "absent". The
+enabled-format cases are gated on this crate's `json5` feature and run in the
+`--all-features` lane; the disabled JSON5 cases run in the existing
+`--no-default-features` lane.
+
+No feature of this crate reads YAML. `src/removed_yaml.rs` walks the discovery
+candidates in the order 0.9.0 used and fails the load where it would have taken
+a YAML file; `tests/config_removed_yaml.rs` pins that. Delete both when YAML
+returns.
 
 `ortho_config` is declared with `default-features = false` and only
-`serde_json` and `toml`, because 0.12.0 needs both to compile. The `json5`,
-`yaml`, and `toml` Cargo features on this crate forward to the matching
-`ortho_config` features; do not enable `ortho_config`'s `json5` or `yaml`
-features directly in a dependency or dev-dependency, because Cargo unifies them
-across the graph and a dev-dependency would mask the downstream check. The
-`yaml` feature also enables `ortho_config/serde_json`, as upstream requires.
-Test-only YAML parsing for documented CI recipes uses the `serde-saphyr`
-dev-dependency, not `ortho_config`'s YAML re-export, so parsing those recipes
-does not enable `ortho_config`'s `yaml` feature in the test graph.
+`serde_json` and `toml`, because 0.12.0 needs both to compile. The `json5` and
+`toml` Cargo features on this crate forward to the matching `ortho_config`
+features; `yaml` is an empty name kept from 0.9.0. Do not enable
+`ortho_config`'s `json5` or `yaml` features directly in a dependency or
+dev-dependency, because Cargo unifies them across the graph and a
+dev-dependency would mask the downstream check. Test-only YAML parsing for
+documented CI recipes uses the `serde-saphyr` dev-dependency, not
+`ortho_config`'s YAML re-export, so parsing those recipes does not enable
+`ortho_config`'s `yaml` feature in the test graph.
 
 ### Root playbook password guard tests
 

@@ -182,21 +182,20 @@ fn conditional_compilation_cannot_hide_examples(
     Ok(())
 }
 
-/// The migration promises both parsers even though Cargo permits omitting them.
+/// The migration opts in to JSON5 and no longer offers a YAML parser.
 #[test]
-fn migration_enables_both_parsers() -> Result<()> {
+fn migration_enables_only_the_json5_parser() -> Result<()> {
     let example = documented_example("migration-format-features-after")?;
     let dependencies = super::snippet_dependencies(&example)?;
     let features = dependencies
         .get("pgtestkit")
         .and_then(|entry| entry.get("features"))
         .and_then(toml::Value::as_array)
-        .context("the migration must opt in to both parsers")?;
-    for parser in ["json5", "yaml"] {
-        ensure!(
-            features.iter().any(|value| value.as_str() == Some(parser)),
-            "the migration must enable {parser}"
-        );
-    }
+        .context("the migration must opt in to the JSON5 parser")?;
+    let names: Vec<_> = features.iter().filter_map(toml::Value::as_str).collect();
+    ensure!(
+        names == ["json5"],
+        "the migration must enable json5 alone, got {names:?}"
+    );
     Ok(())
 }

@@ -173,9 +173,10 @@ serde_with = "3"
 diesel = { version = "2", default-features = false, features = ["postgres"], optional = true }
 postgres = "0.19"
 # `serde_json` and `toml` are required for ortho_config 0.12.0 to compile:
-# the derive expansion and file parser use both unconditionally. JSON5 and
-# YAML stay behind this crate's own features so a downstream crate sharing
-# ortho_config 0.12.0 does not inherit them.
+# the derive expansion and file parser use both unconditionally. JSON5 stays
+# behind this crate's own `json5` feature so a downstream crate sharing
+# ortho_config 0.12.0 does not inherit it. ortho_config's YAML feature is not
+# enabled at all: its parser can resolve to a release above our rust-version.
 ortho_config = { version = "0.12.0", default-features = false, features = ["serde_json", "toml"] }
 clap = { version = "4", features = ["derive"] }
 figment = { version = "0.10", features = ["env"] }
@@ -210,12 +211,13 @@ nix = { version = "0.31.3", default-features = false, features = ["user", "fs", 
 
 [features]
 # TOML remains always available because ortho_config 0.12.0 requires its
-# `toml` feature to compile. JSON5 and YAML are opt-in through these features
-# so enabling them adds the matching ortho_config format feature only when the
-# consuming crate asks for it.
+# `toml` feature to compile. JSON5 is opt-in through `json5`. `yaml` is empty:
+# it was declared in 0.9.0, and dropping the name would make Cargo resolve a
+# consumer that asks for it to 0.9.0. YAML is due to return once ortho_config
+# releases a newer parser.
 toml = ["ortho_config/toml"]
 json5 = ["ortho_config/json5"]
-yaml = ["ortho_config/yaml"]
+yaml = []
 async-api = []
 privileged-tests = []
 cluster-unit-tests = ["dep:tracing-subscriber"]

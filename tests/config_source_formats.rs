@@ -8,17 +8,16 @@
 //!
 //! The existing coverage pinned malformed TOML and the zero-source default but
 //! not the other formats `ortho_config` 0.12 can parse (#507). These tests
-//! supply JSON5 and YAML through automatic discovery, which reads format
+//! supply JSON5 through automatic discovery, which reads format
 //! variants of `config.toml` beneath the application directory, and through the
 //! required `PG_CONFIG_PATH` selector. Every unusable document is paired with a
 //! valid one at the same location, so a rejection cannot pass merely because
 //! discovery never reached the file.
 //!
-//! JSON5 and YAML are opt-in through this crate's `json5` and `yaml` features
-//! (#531). The enabled-format tests run in the `--all-features` lane; the
-//! disabled-format tests run in the existing `--no-default-features` lane and
-//! assert that a format whose feature is off is neither discovered nor loaded
-//! through an explicit selector.
+//! JSON5 is opt-in through this crate's `json5` feature (#531). Its enabled
+//! tests run in the `--all-features` lane and its disabled tests in the
+//! `--no-default-features` lane. YAML, which no feature reads, is covered by
+//! `config_removed_yaml.rs`.
 
 use std::sync::Arc;
 
@@ -37,8 +36,6 @@ use ortho_env::{empty, isolated_environment, write_config, write_pg_toml};
 enum SuppliedFormat {
     /// A JSON5 document, parsed by the `json5` feature.
     Json5,
-    /// A YAML document, parsed by the `yaml` feature.
-    Yaml,
 }
 
 impl SuppliedFormat {
@@ -47,20 +44,18 @@ impl SuppliedFormat {
     /// `ortho_config` 0.12 adds one candidate per enabled format extension
     /// beside the canonical `config.toml`, so either name supplies the same
     /// configuration a TOML file would.
-    #[cfg(any(feature = "json5", feature = "yaml"))]
+    #[cfg(feature = "json5")]
     const fn candidate_path(self) -> &'static str {
         match self {
             Self::Json5 => "pg/config.json5",
-            Self::Yaml => "pg/config.yaml",
         }
     }
 
     /// The file extension the parser dispatches on.
-    #[cfg(any(feature = "json5", feature = "yaml"))]
+    #[cfg(feature = "json5")]
     const fn extension(self) -> &'static str {
         match self {
             Self::Json5 => "json5",
-            Self::Yaml => "yaml",
         }
     }
 
@@ -69,29 +64,27 @@ impl SuppliedFormat {
     /// Only the final component is compared: the loader reports the
     /// canonicalised path, whose directory spelling a Windows runner may
     /// expand into its 8.3 short form.
-    #[cfg(any(feature = "json5", feature = "yaml"))]
+    #[cfg(feature = "json5")]
     fn file_name(self) -> String { format!("config.{}", self.extension()) }
 
     /// A document in this format that loads a distinct port.
     fn valid_document(self, port: u16) -> String {
         match self {
             Self::Json5 => format!("{{ port: {port} }}"),
-            Self::Yaml => format!("port: {port}\n"),
         }
     }
 
     /// The name of the feature that enables this format's parser.
-    #[cfg(any(not(feature = "json5"), not(feature = "yaml")))]
+    #[cfg(not(feature = "json5"))]
     const fn feature_name(self) -> &'static str {
         match self {
             Self::Json5 => "json5",
-            Self::Yaml => "yaml",
         }
     }
 }
 
 /// A supplied document that carries no usable configuration.
-#[cfg(any(feature = "json5", feature = "yaml"))]
+#[cfg(feature = "json5")]
 #[derive(Clone, Copy, Debug)]
 enum UnusableDocument {
     /// Text the format's parser rejects.
@@ -101,16 +94,14 @@ enum UnusableDocument {
     Null,
 }
 
-#[cfg(any(feature = "json5", feature = "yaml"))]
+#[cfg(feature = "json5")]
 impl UnusableDocument {
     /// The contents of this document in `format`.
     const fn contents(self, format: SuppliedFormat) -> &'static str {
         match (self, format) {
             (Self::Null, _) => "null\n",
-            // An object whose brace is never closed, and a flow sequence that
-            // is never closed.
-            (Self::Malformed, SuppliedFormat::Json5) => "{ port: 5543\n",
-            (Self::Malformed, SuppliedFormat::Yaml) => "port: [5543\n",
+            // An object whose brace is never closed.
+            (Self::Malformed, _) => "{ port: 5543\n",
         }
     }
 }
@@ -122,7 +113,7 @@ fn load(empty: &TempDir) -> std::result::Result<PgEnvCfg, String> {
 }
 
 /// Assert that loading `empty` fails and the error names `file_name`.
-#[cfg(any(feature = "json5", feature = "yaml"))]
+#[cfg(feature = "json5")]
 fn assert_rejected(empty: &TempDir, file_name: &str) -> Result<()> {
     match load(empty) {
         Ok(cfg) => Err(eyre!(
@@ -144,8 +135,7 @@ fn assert_rejected(empty: &TempDir, file_name: &str) -> Result<()> {
 /// rejection here proves the file was read and refused rather than missed.
 #[rstest]
 #[cfg_attr(feature = "json5", case::json5(SuppliedFormat::Json5))]
-#[cfg_attr(feature = "yaml", case::yaml(SuppliedFormat::Yaml))]
-#[cfg(any(feature = "json5", feature = "yaml"))]
+#[cfg(feature = "json5")]
 fn malformed_supplied_document_fails(empty: TempDir, #[case] format: SuppliedFormat) -> Result<()> {
     let contents = UnusableDocument::Malformed.contents(format);
     write_config(&empty, format.candidate_path(), contents)?;
@@ -160,8 +150,7 @@ fn malformed_supplied_document_fails(empty: TempDir, #[case] format: SuppliedFor
 /// absent source unless the loader reports it.
 #[rstest]
 #[cfg_attr(feature = "json5", case::json5(SuppliedFormat::Json5))]
-#[cfg_attr(feature = "yaml", case::yaml(SuppliedFormat::Yaml))]
-#[cfg(any(feature = "json5", feature = "yaml"))]
+#[cfg(feature = "json5")]
 fn explicit_null_is_not_an_absent_source(
     empty: TempDir,
     #[case] format: SuppliedFormat,
@@ -183,8 +172,7 @@ fn explicit_null_is_not_an_absent_source(
 /// defaults, which leave `port` unset.
 #[rstest]
 #[cfg_attr(feature = "json5", case::json5(SuppliedFormat::Json5, 5546))]
-#[cfg_attr(feature = "yaml", case::yaml(SuppliedFormat::Yaml, 5547))]
-#[cfg(any(feature = "json5", feature = "yaml"))]
+#[cfg(feature = "json5")]
 fn valid_supplied_document_loads(
     empty: TempDir,
     #[case] format: SuppliedFormat,
@@ -216,15 +204,7 @@ fn valid_supplied_document_loads(
     feature = "json5",
     case::json5_null(SuppliedFormat::Json5, UnusableDocument::Null)
 )]
-#[cfg_attr(
-    feature = "yaml",
-    case::yaml_malformed(SuppliedFormat::Yaml, UnusableDocument::Malformed)
-)]
-#[cfg_attr(
-    feature = "yaml",
-    case::yaml_null(SuppliedFormat::Yaml, UnusableDocument::Null)
-)]
-#[cfg(any(feature = "json5", feature = "yaml"))]
+#[cfg(feature = "json5")]
 fn explicit_selector_rejects_an_unusable_document(
     empty: TempDir,
     #[case] format: SuppliedFormat,
@@ -253,8 +233,7 @@ fn explicit_selector_rejects_an_unusable_document(
 /// A valid document loaded through the required selector supplies its port.
 #[rstest]
 #[cfg_attr(feature = "json5", case::json5(SuppliedFormat::Json5, 5548))]
-#[cfg_attr(feature = "yaml", case::yaml(SuppliedFormat::Yaml, 5549))]
-#[cfg(any(feature = "json5", feature = "yaml"))]
+#[cfg(feature = "json5")]
 fn explicit_selector_loads_a_valid_document(
     empty: TempDir,
     #[case] format: SuppliedFormat,
@@ -280,9 +259,7 @@ fn explicit_selector_loads_a_valid_document(
 #[rstest]
 #[cfg_attr(not(feature = "json5"), case::json(SuppliedFormat::Json5, "json"))]
 #[cfg_attr(not(feature = "json5"), case::json5(SuppliedFormat::Json5, "json5"))]
-#[cfg_attr(not(feature = "yaml"), case::yaml(SuppliedFormat::Yaml, "yaml"))]
-#[cfg_attr(not(feature = "yaml"), case::yml(SuppliedFormat::Yaml, "yml"))]
-#[cfg(any(not(feature = "json5"), not(feature = "yaml")))]
+#[cfg(not(feature = "json5"))]
 fn disabled_format_requires_an_enabled_parser(
     empty: TempDir,
     #[case] format: SuppliedFormat,

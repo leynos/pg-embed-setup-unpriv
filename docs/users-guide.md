@@ -35,7 +35,7 @@ first three sections in order; everything after that stands alone.
 | Prepare a cluster from a shell or a CI step | [Prepare a cluster from the command line](#prepare-a-cluster-from-the-command-line)            |
 | Keep a flaky network from failing a CI run  | [Transient bootstrap failures in CI](#transient-bootstrap-failures-in-ci)                      |
 | Work out why a bootstrap failed             | [Troubleshooting](#troubleshooting)                                                            |
-| Move an existing project from 0.9.0         | [v0.10.0 migration guide](v0-10-0-migration-guide.md)                                          |
+| Move an existing project from 0.9.0         | [v0.9.1 migration guide](v0-9-1-migration-guide.md)                                            |
 | Move an existing project from 0.8.0         | [v0.9.0 migration guide](v0-9-0-migration-guide.md)                                            |
 
 _Table 1: Goals and the sections that serve them._
@@ -832,22 +832,22 @@ load even when a valid `.pg.toml` is also discoverable. An unset or empty
 selected file and automatic candidates sit below `PG_*` environment variables
 in precedence, so a variable overrides a file value.
 
-For Cargo examples showing how to retain JSON5 and YAML support, see the
-[v0.10.0 migration guide](v0-10-0-migration-guide.md).
+YAML configuration files are not read in 0.9.1; use TOML or JSON5. Where 0.9.0
+would have loaded a YAML file, the load fails and names it. YAML is due to
+return once `ortho_config` has a release with a newer parser. The
+[v0.9.1 migration guide](v0-9-1-migration-guide.md) shows what to change.
 
 TOML is always enabled because `ortho_config` 0.12.0 requires it to compile. A
-selected file may use JSON5 or YAML when the consuming crate enables the
-matching `json5` or `yaml` feature; those two formats are off by default, so a
-downstream crate sharing `ortho_config` 0.12.0 does not inherit their parsers
-from `pgtestkit` merely by depending on it (#531). Cargo features are additive,
-so another dependency can still enable either parser. When a parser is off,
-automatic discovery ignores the format's `config.json`/`config.json5` or
-`config.yaml`/`config.yml` candidates, and an explicit `PG_CONFIG_PATH` naming
-such a file fails closed with an error naming the file and the disabled
-feature. A file may name a parent with `extends`; one chain may contain at most
-64 files, counting the file that starts it. A deeper chain fails instead of
-loading without a bound. The failure reaches a caller wrapped in this crate's
-configuration error, with the message
+selected file may use JSON5 when the consuming crate enables the `json5`
+feature; it is off by default, so a downstream crate sharing `ortho_config`
+0.12.0 does not inherit the parser from `pgtestkit` merely by depending on it
+(#531). Cargo features are additive, so another dependency can still enable
+either parser. When a parser is off, automatic discovery ignores the format's
+candidate files, and an explicit `PG_CONFIG_PATH` naming such a file fails
+closed with an error naming the file. A file may name a parent with `extends`;
+one chain may contain at most 64 files, counting the file that starts it. A
+deeper chain fails instead of loading without a bound. The failure reaches a
+caller wrapped in this crate's configuration error, with the message
 `extends chain exceeds the maximum depth of 64 files`; the underlying cause is
 `OrthoError::ExtendsDepthExceeded`.
 

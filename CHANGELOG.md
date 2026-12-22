@@ -7,15 +7,19 @@ All notable changes to this crate are recorded here. The format follows
 
 ### Breaking changes for configuration formats
 
-- The `json5`, `yaml`, and `toml` Cargo features now control the matching
-  `ortho_config` format features instead of being empty declarations. TOML
-  remains enabled because `ortho_config` 0.12.0 requires it to compile. JSON5
-  and YAML are off by default. Other dependencies can still enable either
-  parser on the shared `ortho_config` instance. A consumer no longer inherits
-  JSON5 and YAML parsers from `pgtestkit` just by depending on it, including
-  through a test-only helper (#531). Enable the matching format feature to keep
-  loading `.json`/`.json5` or `.yaml`/`.yml` configuration files. See the
-  [v0.10.0 migration guide](docs/v0-10-0-migration-guide.md).
+- **YAML configuration files are no longer read in 0.9.1.** Move the settings to
+  TOML, or to JSON5 with the `json5` feature. Loading fails, naming the file,
+  where 0.9.0 would have loaded a YAML file. The parser behind YAML support can
+  resolve to a release that needs a newer compiler than the declared Rust 1.94.
+  YAML is due to return once `ortho_config` has a release with a newer parser.
+  The `yaml` feature name remains, and does nothing.
+- The `json5` and `toml` Cargo features now control the matching `ortho_config`
+  format features instead of being empty declarations. TOML remains enabled
+  because `ortho_config` 0.12.0 requires it to compile. JSON5 is off by
+  default, so a consumer no longer inherits its parser from `pgtestkit` just by
+  depending on it, including through a test-only helper (#531). Enable `json5`
+  to keep loading `.json` or `.json5` configuration files. See the
+  [v0.9.1 migration guide](docs/v0-9-1-migration-guide.md).
 
 ## 0.9.0
 

@@ -30,6 +30,7 @@ pub mod observability;
     ),
 ))]
 mod privileges;
+mod removed_yaml;
 mod runtime_check;
 #[doc(hidden)]
 pub mod test_support;
@@ -57,7 +58,7 @@ mod documentation_doctests {
     #[doc = include_str!("../docs/v0-9-0-migration-guide.md")]
     struct MigrationGuide;
 
-    #[doc = include_str!("../docs/v0-10-0-migration-guide.md")]
+    #[doc = include_str!("../docs/v0-9-1-migration-guide.md")]
     struct FormatMigrationGuide;
 }
 
@@ -482,6 +483,13 @@ impl PgEnvCfg {
     where
         E: EnvSource + ScanEnvSource + 'static,
     {
+        if let Some(path) = removed_yaml::unread_yaml(Arc::<E>::clone(&env)) {
+            return Err(ConfigError::from(eyre!(
+                "{} is a YAML configuration file, which pgtestkit 0.9.1 does not read. Use TOML \
+                 or JSON5; YAML is due to return once ortho_config releases a newer parser",
+                path.display()
+            )));
+        }
         let args = [OsString::from("pgtestkit")];
         if composed_no_source(Self::compose_layers_from_iter_with_env(
             args.clone(),
