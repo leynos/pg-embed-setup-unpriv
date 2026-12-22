@@ -48,6 +48,7 @@ SCRIPT_PY_TESTS := scripts/tests/test_cluster_sources_loader_contract.py \
 	scripts/tests/test_cluster_tier_coverage_contract.py \
 	scripts/tests/test_github_release_script.py \
 	scripts/tests/test_lading_config_contract.py \
+	scripts/tests/test_lint_gate_union_contract.py \
 	scripts/tests/test_loom_cli.py \
 	scripts/tests/test_loom_contracts.py \
 	scripts/tests/test_loom_discovery.py \

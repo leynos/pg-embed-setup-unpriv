@@ -16,9 +16,10 @@ jobs:
     # Ubicloud coverage-upload writes the cache scope this reads. standard-4,
     # not standard-2: the unprivileged leg ran out of disk on standard-2
     # (`No space left on device`, run 36565376334).
-    # The hosted fallback is ubuntu-24.04, not ubuntu-latest: the prebuilt
-    # PostgreSQL archives need libxml2.so.2, which ubuntu-latest (26.04) lacks
-    # (#427). The Ubicloud label names 24.04 explicitly, as documented at
+    # The hosted fallback is ubuntu-24.04, not ubuntu-latest: prebuilt
+    # PostgreSQL archives such as 17.11.0 need libxml2.so.2, which ubuntu-latest
+    # (26.04) lacks (#427); 18.6.1 and 19.0.0 bundle it. The
+    # Ubicloud label names 24.04 explicitly, as documented at
     # https://ubicloud.com/docs/github-actions-integration/runner-types, so a
     # change of Ubicloud's default image cannot move this lane. Dependabot pull requests run on the hosted pool too (free on a public
     # repository). The author is tested, not the actor, which changes when
@@ -45,7 +46,6 @@ jobs:
       CARGO_TERM_COLOR: always
       BUILD_PROFILE: debug
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      MERMAN_CLI_VERSION: '0.7.0'
       WHITAKER_INSTALLER_VERSION: '0.2.12'
       # Embedded-Postgres tests run slower under cold coverage
       # instrumentation than the default 600s cargo wall-clock cap.
@@ -55,7 +55,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Start CI telemetry
+        uses: leynos/shared-actions/.github/actions/ci-telemetry-start@46fdc6895e463f3b4eb6f015cdb983ba4b4e705f
       - name: Setup Rust
+        id: setup-rust
         uses: leynos/shared-actions/.github/actions/setup-rust@a84a9e93fef3e4698bc736833c0900e52a9fc3a1
         with:
           install-mold: 'true'
@@ -70,36 +73,11 @@ jobs:
       - name: Format
         if: ${{ matrix.privilege == 'unprivileged' }}
         run: make check-fmt
-      - name: Markdown lint
-        if: ${{ matrix.privilege == 'unprivileged' }}
-        # Glob-free, so the action and `make markdownlint` both read the
-        # selection from `.markdownlint-cli2.jsonc`. This commit bundles
-        # markdownlint-cli2 0.23.2; keep `MARKDOWNLINT_CLI2_VERSION` in the
-        # Makefile on that version.
-        uses: DavidAnson/markdownlint-cli2-action@21c1be1b93ad9ed58fa840aacc3f279cde2a72ff
-        with:
-          globs: ''
       - name: Setup uv
         if: ${{ matrix.privilege == 'unprivileged' }}
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
         with:
           enable-cache: false
-      - name: Enforce en-GB-oxendict spelling
-        if: ${{ matrix.privilege == 'unprivileged' }}
-        run: make spelling
-      - name: Release tooling tests
-        if: ${{ matrix.privilege == 'unprivileged' }}
-        run: make test-scripts
-      # The scripts that authorize and verify a crates.io release, on the
-      # Python 3.14 the release workflow runs them under. A release is rare, so
-      # a script broken since the last one must fail here, not on release day.
-      - name: Release script tests
-        if: ${{ matrix.privilege == 'unprivileged' }}
-        timeout-minutes: 5
-        run: make test-release-scripts
-      - name: Check the CV-005 contracts
-        if: ${{ matrix.privilege == 'unprivileged' }}
-        run: make test-workflow-contracts
       - name: Install interrogate
         if: ${{ matrix.privilege == 'unprivileged' }}
         run: uv tool install interrogate==1.7.0
@@ -112,22 +90,11 @@ jobs:
         uses: leynos/shared-actions/.github/actions/install-whitaker@0eabb6bc07148981de5da395e30cd78d83f5c7c2
         with:
           installer-version: ${{ env.WHITAKER_INSTALLER_VERSION }}
-      - name: Install the YAML lint tools
-        # Only the unprivileged leg runs `make lint`, which needs them.
-        if: ${{ matrix.privilege == 'unprivileged' }}
-        uses: leynos/shared-actions/.github/actions/install-yaml-lint@46fdc6895e463f3b4eb6f015cdb983ba4b4e705f
       - name: Lint
         if: ${{ matrix.privilege == 'unprivileged' }}
-        run: make lint
-      - name: Install Nixie and Merman
-        if: ${{ matrix.privilege == 'unprivileged' }}
-        uses: leynos/shared-actions/.github/actions/install-nixie@a84a9e93fef3e4698bc736833c0900e52a9fc3a1
-        with:
-          nixie-version: '1.1.0'
-          merman-version: ${{ env.MERMAN_CLI_VERSION }}
-      - name: Validate Mermaid diagrams
-        if: ${{ matrix.privilege == 'unprivileged' }}
-        run: make nixie
+        # `make lint` is these two targets plus `yamllint` and `actionlint`,
+        # which the `non-rust-gates` job runs.
+        run: make lint-clippy lint-whitaker
       - name: Fetch dependencies
         # Fetch once so the build below does not resolve dependencies while
         # holding the package-cache lock.
@@ -163,25 +130,6 @@ jobs:
           PG_EMBED_REQUIRE_LIVE=1
           RUSTFLAGS="-D warnings -Zthreads=8 -Clink-arg=-fuse-ld=mold"
           cargo nextest run --all-targets --all-features
-      # `root_playbook_example_e2e` builds the `root_playbook_cluster` example
-      # with `cargo build --example` inside its own 300 s allowance, and that
-      # nested build has no `--all-features`, so on a cold cache it can use the
-      # whole allowance (run 50232172950 timed out; a pull-request run took
-      # 159 s). This step pays for it before any test starts: it runs the helper's
-      # exact command under the same environment and target directory, so the
-      # test's own build is a no-op. No test runs here.
-      - name: Warm the example build the end-to-end test starts
-        if: ${{ github.event_name == 'pull_request' && matrix.privilege == 'unprivileged' }}
-        env:
-          # The coverage run's flags exactly, so the build is the one it reuses:
-          # a measurement stays off the parallel frontend and mold.
-          # Assigning RUSTFLAGS displaces every `rustflags` table in .cargo/config.toml.
-          RUSTFLAGS: -D warnings
-        run: |
-          # The version the generate-coverage action installs.
-          cargo binstall -y cargo-llvm-cov@0.9.0
-          eval "$(cargo llvm-cov show-env --sh)"
-          cargo build --example root_playbook_cluster
       - name: Test and Measure Coverage (unprivileged)
         if: ${{ github.event_name == 'pull_request' && matrix.privilege == 'unprivileged' }}
         env:
@@ -252,6 +200,70 @@ jobs:
           run_as_root cargo build --bin pg_worker
           install -m 755 "$PWD/target/debug/pg_worker" "$PG_EMBEDDED_WORKER"
           run_as_root make test
+      - name: Report CI telemetry
+        if: always()
+        uses: leynos/shared-actions/.github/actions/ci-telemetry-finish@46fdc6895e463f3b4eb6f015cdb983ba4b4e705f
+        with:
+          sccache-status: ${{ steps.setup-rust.outputs.sccache-status }}
+  non-rust-gates:
+    # The gates here read the repository and never compile Rust, so they run
+    # beside `build-test` on a GitHub-hosted runner (free on a public
+    # repository) rather than inside the Ubicloud build job. The job writes no
+    # cache. The Ubicloud-only toggle does not apply: it has no Rust to cache.
+    name: Non-Rust gates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      CARGO_TERM_COLOR: always
+      MERMAN_CLI_VERSION: '0.7.0'
+      # Outside the checkout: the install actions put tool directories on PATH,
+      # and a checkout-controlled directory there could supply `make`.
+      UV_TOOL_BIN_DIR: /tmp/uv-bin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Setup uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        with:
+          enable-cache: false
+      - name: Markdown lint
+        # Glob-free, so the action and `make markdownlint` both read the
+        # selection from `.markdownlint-cli2.jsonc`. This commit bundles
+        # markdownlint-cli2 0.23.2; keep `MARKDOWNLINT_CLI2_VERSION` in the
+        # Makefile on that version.
+        uses: DavidAnson/markdownlint-cli2-action@21c1be1b93ad9ed58fa840aacc3f279cde2a72ff
+        with:
+          globs: ''
+      - name: Enforce en-GB-oxendict spelling
+        run: make spelling
+      - name: Release tooling tests
+        run: make test-scripts
+      # The scripts that authorize and verify a crates.io release, on the
+      # Python 3.14 the release workflow runs them under. A release is rare, so
+      # a script broken since the last one must fail here, not on release day.
+      - name: Release script tests
+        timeout-minutes: 5
+        run: make test-release-scripts
+      - name: Check the CV-005 contracts
+        run: make test-workflow-contracts
+      - name: Install the YAML lint tools
+        uses: leynos/shared-actions/.github/actions/install-yaml-lint@46fdc6895e463f3b4eb6f015cdb983ba4b4e705f
+      - name: Lint the YAML and the workflows
+        # `make lint` is `lint-clippy lint-whitaker`, which `build-test` runs,
+        # plus these two targets.
+        run: /usr/bin/make yamllint actionlint
+      - name: Install Nixie and Merman
+        uses: leynos/shared-actions/.github/actions/install-nixie@a84a9e93fef3e4698bc736833c0900e52a9fc3a1
+        with:
+          nixie-version: '1.1.0'
+          merman-version: ${{ env.MERMAN_CLI_VERSION }}
+      - name: Validate Mermaid diagrams
+        run: make nixie
+
   msrv:
     name: Build at the declared rust-version
     # Not required and feeds no Ubicloud cache, so it runs on the hosted pool.

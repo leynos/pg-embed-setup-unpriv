@@ -161,16 +161,20 @@ exception these tests follow: root- and PostgreSQL-dependent recipes and
 illustrative fragments need a separate privileged harness, while every fence is
 still marked and parsed and the password handoffs run with stubs.
 
-`tests/root_playbook_example_e2e.rs` runs the built example against a real
-cluster in an isolated sandbox. Nextest does not build examples, so the test
-runs `cargo build --example` when the binary is absent, using Cargo's JSON
-messages to return the exact executable path. It authenticates with the
-supplied password, proves a wrong password is rejected, checks that the printed
-details omit the password, stops the example with Enter, and proves both the
-data and installation directories survive. A second run reuses the cluster,
-authenticates again with the reused password, and closes stdin to prove the
-documented error. Both runs redact the synthetic password before any captured
-stderr reaches a failure message, and both check every stream for it.
+`tests/root_playbook_example_e2e.rs` runs the example against a real cluster in
+an isolated sandbox. Nextest does not build examples, so the suite compiles the
+Cargo binary target `root_playbook_cluster_bin` from
+`examples/root_playbook_cluster.rs`, gated on the same `cluster-unit-tests` and
+`diesel-support` features as the test. The test resolves the suite-built
+executable through nextest's `NEXTEST_BIN_EXE_root_playbook_cluster_bin` or
+Cargo's `CARGO_BIN_EXE_root_playbook_cluster_bin`, never by starting a nested
+Cargo build. It authenticates with the supplied password, proves a wrong
+password is rejected, checks that the printed details omit the password, stops
+the example with Enter, and proves both the data and installation directories
+survive. A second run reuses the cluster, authenticates again with the reused
+password, and closes stdin to prove the documented error. Both runs redact the
+synthetic password before any captured stderr reaches a failure message, and
+both check every stream for it.
 
 A developer host without an embedded cluster soft-skips the test. The two
 required CI lanes set `PG_EMBED_REQUIRE_LIVE=1`, which turns that skip into a
@@ -323,9 +327,11 @@ duplicate keys and says nothing.
 `coverage-main.yml`'s `coverage-upload`, main's only cache writer, on
 `ubicloud-standard-2-ubuntu-2404`. The `-ubuntu-2404` suffix pins the image, so
 the PostgreSQL lanes that run the runtime preflight see the same runtime
-libraries on every run (issue 436). The pin matters because `ubuntu-latest` now
-resolves to Ubuntu 26.04, which lacks `libxml2.so.2`, a library the PostgreSQL
-archives need; see the
+libraries on every run (issue 436). Ubuntu 26.04 has no package providing
+`libxml2.so.2`. The bare `ubuntu:26.04` image also lacked
+`libgssapi_krb5.so.2`, which can be installed with `libgssapi-krb5-2`. The
+17.11.0 and 18.6.0 archives need both libraries from the host, while 18.6.1 and
+19.0.0 bundle them. See the
 [Ubuntu 26.04 known gap](users-guide.md#known-gap-ubuntu-2604). `runs-on`
 selects the class with the runner-selection expression, shown here for
 `standard-2`:
@@ -337,6 +343,15 @@ runs-on: >-
   || github.event.pull_request.user.login == 'dependabot[bot]')
   && 'ubuntu-24.04' || 'ubicloud-standard-2-ubuntu-2404' }}
 ```
+
+`ci.yml`'s `non-rust-gates` job (`Non-Rust gates`) runs on `ubuntu-24.04` with
+no Rust cache. It holds the gates that read the repository and never compile
+Rust: Markdown lint, spelling, the script and CodeScene contract tests,
+`make yamllint actionlint` and `make nixie`. `build-test` keeps the gates that
+need the Rust toolchain, and runs `make lint-clippy lint-whitaker` rather than
+`make lint`. `scripts/tests/test_lint_gate_union_contract.py` fails when a
+prerequisite of `lint` is run by neither job, so name a new non-Rust goal in
+`non-rust-gates`.
 
 `ci.yml`'s `msrv` job ("Build at the declared rust-version") runs on
 `ubuntu-24.04`: it is not a required check, nothing waits on it, and no
@@ -358,6 +373,12 @@ The writer sits on Ubicloud because Ubicloud's cache proxy is scoped by ref. A
 pull request's Ubicloud lane reads a warm main scope only when a main job on
 Ubicloud writes it, so a lane can move to Ubicloud only after its main writer
 has.
+
+Both `build-test` legs record their processor, memory and disk use: the
+shared-actions `ci-telemetry-start` step follows the checkout, and
+`ci-telemetry-finish` runs last, under `if: always()`, printing one
+`DF12_CI_TELEMETRY` line in the job log. The record informs runner sizing and
+never fails the job.
 
 An Ubicloud runner is a self-hosted just-in-time runner, so GitHub's six-hour
 cap for hosted jobs does not bound it and a hung job would hold a billable
@@ -500,9 +521,9 @@ result, never inside `assert!`. The `resume_unwind` helper in
 typed error, and the joining test re-raises a genuine panic while surfacing an
 orderly failure.
 
-CI installs the pinned `interrogate==1.7.0` uv tool before running `make lint`.
-Keep the Makefile and workflow versions aligned when updating the
-docstring-coverage policy.
+CI installs the pinned `interrogate==1.7.0` uv tool before running
+`make lint-clippy`. Keep the Makefile and workflow versions aligned when
+updating the docstring-coverage policy.
 
 The Whitaker suite itself is installed by the shared `install-whitaker` action,
 pinned to a commit SHA, which resolves a checksum-verified release archive for
@@ -975,7 +996,7 @@ archive packager and the workflow contract tests:
 - `test_lading_config_contract.py` holds `lading.toml` to the package the
   manifest declares, and the lading pin to one hash-locked commit.
 - `test_release_scripts_lane_contract.py` keeps `make test-release-scripts` in
-  CI and in `make all`.
+  `make all`.
 
 These contracts read the workflows through `release_workflows.py`, which uses
 the strict `workflow_reader.py` loader.
@@ -1072,7 +1093,9 @@ would add unused dependencies. Upstream `al8n/fs4` is actively maintained;
 `PgEnvCfg::apply_version` in `src/lib.rs` sets `Settings::version` from the
 configured `version_req`, supplied by `PG_VERSION_REQ` or another configuration
 source. If none supplies a requirement, the settings keep their default,
-`VersionReq::STAR`, so upstream's newest listed release wins.
+`VersionReq::STAR`. A matching binary-cache entry or an existing installation
+can supply an older release. Only when the helper consults upstream does the
+newest listed release win.
 
 Development builds between 0.6.3 and 0.7.0 held that back with a default of
 `=18.6.0`, which never shipped in a release. The `TimeZone` failure reached
@@ -2368,6 +2391,6 @@ Install the tools locally at the versions CI uses:
 `uv tool install yamllint==1.38.0`, and the `actionlint` 1.7.12 and
 `shellcheck` 0.11.0 release binaries (a package manager's builds can differ and
 change what the lint reports). CI installs the same pinned versions with the
-`install-yaml-lint` action of `leynos/shared-actions` before it runs
-`make lint`. The `YAMLLINT` and `ACTIONLINT` variables name the commands when
-they are not on `PATH`.
+`install-yaml-lint` action of `leynos/shared-actions` before its
+`non-rust-gates` job runs `make yamllint actionlint`. The `YAMLLINT` and
+`ACTIONLINT` variables name the commands when they are not on `PATH`.

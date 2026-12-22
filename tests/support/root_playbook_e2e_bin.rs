@@ -1,70 +1,207 @@
-//! Resolves the `root_playbook_cluster` example binary for the e2e test.
+//! Resolves the suite-built `root_playbook_cluster_bin` binary for the e2e test.
 //!
-//! `cargo nextest run --all-targets` runs tests but does not build examples, so
-//! a test run alone leaves no example binary. Building once per test process
-//! through Cargo and returning the executable it reports keeps the binary
-//! fresh: an existing-but-stale file from an earlier build is rebuilt through
-//! Cargo, which is a no-op when the source is unchanged.
+//! The binary is a Cargo target compiled from
+//! `examples/root_playbook_cluster.rs` under this test's feature selection, so
+//! the suite builds it before any test runs. Nextest exposes its runtime path
+//! through `NEXTEST_BIN_EXE_root_playbook_cluster_bin`, and Cargo exposes a
+//! compile-time fallback through `CARGO_BIN_EXE_root_playbook_cluster_bin`.
+//! This module never invokes Cargo; a missing executable is reported as a test
+//! failure carrying its path.
 
-use std::{
-    path::PathBuf,
-    process::{Command, Stdio},
-    sync::OnceLock,
-};
+use std::{env, ffi::OsString, fmt, path::PathBuf};
 
-/// The example this test drives.
-const EXAMPLE: &str = "root_playbook_cluster";
+/// The binary target that runs the root-playbook example.
+const BINARY: &str = "root_playbook_cluster_bin";
 
-/// The built example path, resolved once per test process.
-static EXAMPLE_BINARY: OnceLock<PathBuf> = OnceLock::new();
+/// Nextest's runtime path to the binary target.
+const NEXTEST_BIN_EXE: &str = "NEXTEST_BIN_EXE_root_playbook_cluster_bin";
 
-/// Returns the example binary, building it once per process through Cargo.
-pub(crate) fn example_binary() -> PathBuf { EXAMPLE_BINARY.get_or_init(build_example).clone() }
+/// Cargo's compile-time path to the binary target.
+const CARGO_BIN_EXE: &str = "CARGO_BIN_EXE_root_playbook_cluster_bin";
 
-/// Builds the example and returns the executable path Cargo reports.
-fn build_example() -> PathBuf {
-    let output = Command::new(env!("CARGO"))
-        .args(["build", "--example", EXAMPLE, "--message-format=json"])
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .stderr(Stdio::inherit())
-        .output()
-        .expect("run cargo build --example root_playbook_cluster");
-    assert!(
-        output.status.success(),
-        "cargo build --example root_playbook_cluster failed ({:?})",
-        output.status,
-    );
-    example_executable(&String::from_utf8_lossy(&output.stdout))
-        .expect("cargo reported the example executable")
+/// A failure to locate the suite-built example binary.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ExampleBinaryError {
+    /// Neither nextest nor Cargo supplied a path.
+    Unset,
+    /// The selected path does not name an existing file.
+    Missing {
+        /// The path that was expected to contain the binary.
+        path: PathBuf,
+        /// The environment variable that supplied the path.
+        variable: &'static str,
+    },
 }
 
-/// Returns the `root_playbook_cluster` executable from Cargo's JSON messages.
-fn example_executable(messages: &str) -> Option<PathBuf> {
-    messages.lines().find_map(|line| {
-        let message: serde_json::Value = serde_json::from_str(line).ok()?;
-        if !is_example_artifact(&message) {
-            return None;
+impl fmt::Display for ExampleBinaryError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unset => write!(
+                formatter,
+                "no suite-built {BINARY} binary: neither {NEXTEST_BIN_EXE} nor {CARGO_BIN_EXE} is \
+                 set",
+            ),
+            Self::Missing { path, variable } => write!(
+                formatter,
+                "the suite-built {BINARY} binary from {variable} is missing at {}",
+                path.display(),
+            ),
         }
-        message
-            .get("executable")
-            .and_then(serde_json::Value::as_str)
-            .map(PathBuf::from)
-    })
+    }
 }
 
-/// Returns whether `message` is the compiled `root_playbook_cluster` example.
-fn is_example_artifact(message: &serde_json::Value) -> bool {
-    let Some(target) = message.get("target") else {
-        return false;
+impl std::error::Error for ExampleBinaryError {}
+
+/// Returns the suite-built example binary.
+///
+/// Nextest's runtime path takes precedence over Cargo's compile-time path. The
+/// selected path must exist as a file; otherwise the returned error names the
+/// path so the end-to-end test fails with a useful diagnostic.
+///
+/// # Errors
+///
+/// Returns [`ExampleBinaryError`] when neither environment variable is set or
+/// when the selected path does not name an existing file.
+pub(crate) fn example_binary() -> Result<PathBuf, ExampleBinaryError> {
+    resolve_example_binary(
+        env::var_os(NEXTEST_BIN_EXE),
+        option_env!("CARGO_BIN_EXE_root_playbook_cluster_bin").map(OsString::from),
+    )
+}
+
+/// Selects a binary path from the runner-provided candidates.
+fn resolve_example_binary(
+    nextest: Option<OsString>,
+    cargo: Option<OsString>,
+) -> Result<PathBuf, ExampleBinaryError> {
+    let (value, variable) = nextest
+        .filter(|value| !value.is_empty())
+        .map(|value| (value, NEXTEST_BIN_EXE))
+        .or_else(|| {
+            cargo
+                .filter(|value| !value.is_empty())
+                .map(|value| (value, CARGO_BIN_EXE))
+        })
+        .ok_or(ExampleBinaryError::Unset)?;
+    let path = PathBuf::from(value);
+    if path.is_file() {
+        Ok(path)
+    } else {
+        Err(ExampleBinaryError::Missing { path, variable })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! Check runner precedence and diagnostics for absent or missing binaries.
+
+    use std::{
+        ffi::OsString,
+        fs,
+        path::{Path, PathBuf},
     };
-    message.get("reason").and_then(serde_json::Value::as_str) == Some("compiler-artifact")
-        && target.get("name").and_then(serde_json::Value::as_str) == Some(EXAMPLE)
-        && target.get("kind").is_some_and(is_example_kind)
-}
 
-/// Returns whether a target `kind` list marks the artifact as an example.
-fn is_example_kind(kinds: &serde_json::Value) -> bool {
-    kinds
-        .as_array()
-        .is_some_and(|items| items.iter().any(|kind| kind == "example"))
+    use super::{
+        CARGO_BIN_EXE,
+        ExampleBinaryError,
+        NEXTEST_BIN_EXE,
+        example_binary,
+        resolve_example_binary,
+    };
+
+    /// Writes a placeholder file that stands in for the built binary.
+    fn placeholder(directory: &Path, name: &str) -> PathBuf {
+        let path = directory.join(name);
+        fs::write(&path, b"#!/bin/sh\n").expect("write placeholder binary");
+        path
+    }
+
+    #[test]
+    fn nextest_path_takes_precedence_over_cargo() {
+        let directory = tempfile::tempdir().expect("create tempdir");
+        let nextest = placeholder(directory.path(), "nextest-bin");
+        let cargo = placeholder(directory.path(), "cargo-bin");
+        let resolved = resolve_example_binary(
+            Some(nextest.clone().into_os_string()),
+            Some(cargo.into_os_string()),
+        )
+        .expect("resolve nextest binary");
+        assert_eq!(resolved, nextest);
+    }
+
+    #[test]
+    fn cargo_path_is_used_without_nextest() {
+        let directory = tempfile::tempdir().expect("create tempdir");
+        let cargo = placeholder(directory.path(), "cargo-bin");
+        let resolved = resolve_example_binary(None, Some(cargo.clone().into_os_string()))
+            .expect("resolve cargo binary");
+        assert_eq!(resolved, cargo);
+    }
+
+    #[rstest::rstest]
+    #[case::nextest(NEXTEST_BIN_EXE)]
+    #[case::cargo(CARGO_BIN_EXE)]
+    fn missing_binary_names_its_source_and_path(#[case] variable: &'static str) {
+        let directory = tempfile::tempdir().expect("create tempdir");
+        let missing = directory.path().join("missing-bin");
+        let (nextest, cargo) = if variable == NEXTEST_BIN_EXE {
+            // A stale runner path must fail even when Cargo has a valid binary.
+            (
+                Some(missing.as_os_str().to_owned()),
+                placeholder(directory.path(), "cargo-bin"),
+            )
+        } else {
+            (None, missing.clone())
+        };
+        let error = resolve_example_binary(nextest, Some(cargo.into_os_string()))
+            .expect_err("missing binary must fail");
+        assert_eq!(
+            error,
+            ExampleBinaryError::Missing {
+                path: missing.clone(),
+                variable,
+            },
+        );
+        let message = error.to_string();
+        assert!(message.contains(variable));
+        assert!(message.contains(&missing.display().to_string()));
+    }
+
+    #[test]
+    fn no_configured_path_is_reported() {
+        let error = resolve_example_binary(None, None).expect_err("unconfigured binary must fail");
+        assert_eq!(error, ExampleBinaryError::Unset);
+        let message = error.to_string();
+        assert!(
+            message.contains(NEXTEST_BIN_EXE) && message.contains(CARGO_BIN_EXE),
+            "unset error must name both variables: {message}",
+        );
+    }
+
+    #[test]
+    fn an_empty_nextest_value_falls_back_to_cargo() {
+        let directory = tempfile::tempdir().expect("create tempdir");
+        let cargo = placeholder(directory.path(), "cargo-bin");
+        let resolved =
+            resolve_example_binary(Some(OsString::new()), Some(cargo.clone().into_os_string()))
+                .expect("resolve cargo binary");
+        assert_eq!(resolved, cargo);
+    }
+
+    #[test]
+    fn empty_values_are_reported_as_unset() {
+        let error = resolve_example_binary(Some(OsString::new()), Some(OsString::new()))
+            .expect_err("empty binary paths must fail");
+        assert_eq!(error, ExampleBinaryError::Unset);
+    }
+
+    #[test]
+    fn the_suite_builds_the_example_binary() {
+        let path = example_binary().expect("resolve the suite-built example binary");
+        assert!(
+            path.is_file(),
+            "the suite-built example binary is missing at {}",
+            path.display(),
+        );
+    }
 }
