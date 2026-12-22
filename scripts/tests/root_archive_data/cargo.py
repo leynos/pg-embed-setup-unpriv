@@ -5,6 +5,11 @@ invocations can be checked and recorded without compiling Rust or requiring
 root-only paths. It validates runner-side sccache use, creates placeholder
 worker and archive files, and reports root-run archive arguments to the shared
 recorder.
+
+Root runs require sudo, an empty wrapper, live tests, a private archive,
+a checkout remap and an executable worker in a traversable directory.
+Invalid build arguments exit with status 2, recorded contract violations
+with 3 and an injected root-run failure with 5.
 """
 
 import argparse

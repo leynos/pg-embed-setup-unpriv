@@ -5,6 +5,8 @@ than changing the test process's privileges. It records the forwarded wrapper
 setting, applies the requested environment assignments, marks the child as
 running through sudo, and executes the command so other stand-ins can record
 the resulting root-side archive run.
+
+Invocations without the ``-E env`` prefix exit with status 2.
 """
 
 import os

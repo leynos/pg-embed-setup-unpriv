@@ -4,6 +4,9 @@ The root archive harness routes the workflow's doctest command through this
 module. It checks that doctests retain runner privileges, sccache and live-test
 enforcement, then sends the invocation and any contract failures to the shared
 recorder.
+
+Only ``make test-doc`` is accepted. Contract violations and injected
+failures exit with status 4.
 """
 
 import os

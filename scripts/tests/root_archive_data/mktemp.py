@@ -4,6 +4,9 @@ The harness routes the workflow's ``mktemp`` calls here so tests can observe
 the private archive and executable staging paths. This stand-in creates them
 under the harness-provided root, records their paths, and prints each path for
 the shell script to consume.
+
+Directories start with mode 0o700. The injected ``archive-dir`` failure
+exits with status 1 before creating or recording a directory for ``-d``.
 """
 
 import os

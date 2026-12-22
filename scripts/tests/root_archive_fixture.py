@@ -1,4 +1,9 @@
-"""Independent root-step fixture and guarded mutation helper."""
+"""Independent root-step fixture and guarded mutation helper.
+
+Load ``root_archive_data/root_step.sh`` as the independent reference
+sequence. Tests use ``_changed`` to vary one fragment at a time and fail
+immediately if the intended mutation no longer matches the fixture.
+"""
 
 from pathlib import Path
 
