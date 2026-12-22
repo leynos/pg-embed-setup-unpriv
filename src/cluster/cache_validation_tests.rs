@@ -180,19 +180,20 @@ fn readers_overlapping_a_repair_never_copy_a_partial_tree(
             .map(|reader| {
                 let (root_dir, cache_config, is_repaired) = (&root, &config, &repaired);
                 scope.spawn(move || {
-                    for attempt in 0.. {
+                    let mut attempt = 0_u32;
+                    loop {
+                        attempt += 1;
                         // Read first: a miss after the repair finished is a bug.
                         let was_repaired = is_repaired.load(Ordering::SeqCst);
                         let target = root_dir.join(format!("reader-{reader}-{attempt}"));
                         let mut bootstrap = settings_at(&target);
                         if try_use_binary_cache(cache_config, &exact(), &mut bootstrap) {
-                            return target.join(VERSION);
+                            break target.join(VERSION);
                         }
                         assert!(!was_repaired, "the repaired entry was missed");
                         // Paces the polling; the flag decides when to give up.
                         thread::sleep(Duration::from_millis(2));
                     }
-                    unreachable!("the attempts are unbounded")
                 })
             })
             .collect();

@@ -1117,6 +1117,8 @@ A cache filled before 0.7.0 is covered separately. `make test-stale-cache`
 installs `PostgreSQL` outside any test's time limit, then starts clusters over
 copies of that tree with the zone names removed. Run it after changing cache
 lookup, population, copying or the startup checks. `make test` does not run it.
+`PGTESTKIT_STALE_CACHE_SEED` names an existing tree instead of fetching one;
+the unprivileged Linux CI leg passes a cache entry its own suite left.
 
 ## Path resolution
 

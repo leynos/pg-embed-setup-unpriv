@@ -3,7 +3,7 @@
 	release-archive lint lint-clippy lint-whitaker fmt \
 	check-fmt markdownlint nixie spelling typecheck test-workflow-contracts \
 	package-crates install-lading publish-check publish-crates \
-	test-release-scripts test-stale-cache
+	test-release-scripts test-stale-cache stale-cache-seed
 
 APP ?= pgtestkit
 CARGO ?= cargo
@@ -208,18 +208,25 @@ test: fetch ## Run tests with warnings treated as errors
 	$(MAKE) test-doc
 
 # The stale-cache regressions start real clusters from a tree that already
-# holds PostgreSQL. It is fetched here, outside any test's time limit.
+# holds PostgreSQL. Name one, such as a complete binary cache entry, in
+# PGTESTKIT_STALE_CACHE_SEED; it is only read. Without one, a release is
+# fetched first, outside any test's time limit.
+PGTESTKIT_STALE_CACHE_SEED ?=
 STALE_CACHE_PG ?= 18.7.0
-STALE_CACHE_SEED = $(CURDIR)/target/stale-cache-seed
+STALE_CACHE_FETCH = $(CURDIR)/target/stale-cache-seed
+STALE_CACHE_NEXTEST ?= $(CARGO) nextest run
 
-test-stale-cache: fetch ## Start clusters over stale cache entries and installations
+test-stale-cache: fetch $(if $(PGTESTKIT_STALE_CACHE_SEED),,stale-cache-seed) ## Start clusters over stale cache entries
+	PGTESTKIT_STALE_CACHE_SEED="$(or $(PGTESTKIT_STALE_CACHE_SEED),$(STALE_CACHE_FETCH)/install/$(STALE_CACHE_PG))" \
+		$(STALE_CACHE_NEXTEST) --all-targets --all-features --run-ignored ignored-only \
+		-E 'binary(=timezone_regression)' $(BUILD_JOBS)
+
+stale-cache-seed: fetch ## Install PostgreSQL for the stale-cache regressions
 	$(CARGO) build --all-features --bins $(BUILD_JOBS)
-	PG_VERSION_REQ="=$(STALE_CACHE_PG)" PG_RUNTIME_DIR="$(STALE_CACHE_SEED)/install" \
-		PG_DATA_DIR="$(STALE_CACHE_SEED)/data" PG_BINARY_CACHE_DIR="$(STALE_CACHE_SEED)/cache" \
+	PG_VERSION_REQ="=$(STALE_CACHE_PG)" PG_RUNTIME_DIR="$(STALE_CACHE_FETCH)/install" \
+		PG_DATA_DIR="$(STALE_CACHE_FETCH)/data" PG_BINARY_CACHE_DIR="$(STALE_CACHE_FETCH)/cache" \
 		PG_PASSWORD=postgres PG_EMBEDDED_WORKER="$(CURDIR)/target/debug/pg_worker" \
 		$(CURDIR)/target/debug/pgtestkit
-	PGTESTKIT_STALE_CACHE_SEED="$(STALE_CACHE_SEED)/install/$(STALE_CACHE_PG)" \
-		$(CARGO) nextest run --all-features --test timezone_regression --run-ignored ignored-only $(BUILD_JOBS)
 
 # nextest cannot run documentation examples, so `make test` above never
 # compiled one: every `# Examples` block in this crate was unchecked prose

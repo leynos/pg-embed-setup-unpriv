@@ -163,6 +163,33 @@ jobs:
           # is the only way the boundary is observable here. `coverage-main.yml`
           # keeps the default and uploads.
           publish-artefact: 'false'
+      # Proves that a stale binary cache entry is repaired (#552), seeded from
+      # an entry the suite above left behind, so nothing is downloaded. The
+      # runner matches whichever step built the tests, so nothing is rebuilt.
+      - name: Test stale binary cache repair (unprivileged)
+        if: ${{ matrix.privilege == 'unprivileged' }}
+        env:
+          PG_EMBED_REQUIRE_LIVE: 1
+        run: |
+          binaries="${XDG_CACHE_HOME:-$HOME/.cache}/pg-embedded/binaries"
+          seed="$(for entry in "$binaries"/*; do
+            if [ -f "$entry/.complete" ] && [ -f "$entry/share/timezone/UTC" ] &&
+              [ -f "$entry/share/timezone/Etc/UTC" ]; then
+              echo "$entry"
+            fi
+          done | sort -V | tail -n 1)"
+          if [ -z "$seed" ]; then
+            echo "::error::no complete PostgreSQL entry with share/timezone under $binaries"
+            exit 1
+          fi
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            export RUSTFLAGS="-D warnings"
+            runner="cargo llvm-cov nextest --no-report --workspace"
+          else
+            export RUSTC_WRAPPER='' RUSTFLAGS="-D warnings -Zthreads=8 -Clink-arg=-fuse-ld=mold"
+            runner="cargo nextest run"
+          fi
+          make test-stale-cache PGTESTKIT_STALE_CACHE_SEED="$seed" STALE_CACHE_NEXTEST="$runner"
       - name: Install cargo-nextest and test (root)
         if: ${{ matrix.privilege == 'root' }}
         env:
