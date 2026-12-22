@@ -1,4 +1,7 @@
-//! Tests for shared singleton lifecycle helpers.
+//! Unit tests for the lifecycle helpers in `shared_singleton`.
+//!
+//! They check that a guard is dropped, not leaked, when the shutdown hook
+//! cannot be registered, without starting a cluster.
 
 use std::sync::{
     Arc,

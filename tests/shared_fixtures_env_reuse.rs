@@ -11,7 +11,10 @@ mod cluster_skip;
 mod skip;
 
 use cluster_skip::cluster_skip_message;
-use pgtestkit::fixtures::{injected_env, injected_env_with, shared_cluster_handle_in};
+use pgtestkit::{
+    PgEnvCfg,
+    fixtures::{injected_env, injected_env_with, shared_cluster_handle_in},
+};
 use tracing::warn;
 
 #[test]
@@ -38,8 +41,12 @@ fn separate_injected_environments_share_one_cluster() {
     }
     first.expect("the cluster should start");
 
-    // Whatever the process already sets, the override must differ from it.
-    let other = if std::env::var_os("PG_MAX_CONNECTIONS").is_some_and(|value| value == "41") {
+    // Whatever the process already sets, the override must differ from it. The
+    // loaded value is compared, because the loader trims what it reads.
+    let ambient_limit = PgEnvCfg::load()
+        .expect("load the ambient configuration")
+        .max_connections;
+    let other = if ambient_limit == Some(41) {
         "42"
     } else {
         "41"

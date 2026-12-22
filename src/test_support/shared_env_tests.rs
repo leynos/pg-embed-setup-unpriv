@@ -1,4 +1,9 @@
-//! Tests for comparing a later environment with the captured one.
+//! Unit and property tests for `shared_env::CapturedEnv`, which decides whether
+//! a later environment may reuse the shared cluster.
+//!
+//! They drive the recorder and the comparison directly, so no cluster is
+//! bootstrapped. The fresh-process tests in `tests/shared_fixtures_env_*.rs`
+//! cover the wiring into the singleton.
 
 use ortho_config::{EnvSource, MapEnv};
 use proptest::prelude::*;
@@ -88,9 +93,33 @@ fn an_environment_call_cannot_reuse_an_explicit_capture() {
 
 #[rstest]
 fn loads_that_differ_without_a_nameable_setting_still_differ() {
-    let names = config_differences(&Err("first".to_owned()), &Err("second".to_owned()));
+    let mut differences = Differences::default();
 
-    assert_eq!(names, ["the PG_* configuration"]);
+    compare_configs(
+        &Err("first".to_owned()),
+        &Err("second".to_owned()),
+        &mut differences,
+    );
+
+    assert!(differences.loads);
+    assert!(differences.names.is_empty());
+}
+
+#[rstest]
+fn a_failed_load_matches_itself_and_nothing_else() {
+    let broken = MapEnv::new().with_var("PG_PORT", "not-a-port");
+    let first = captured(&ConfigSource::Ambient, broken.clone(), &[]);
+
+    first
+        .ensure_matches(&ConfigSource::Ambient, &broken, true)
+        .expect("the same failing load must replay the failure");
+
+    let message = first
+        .ensure_matches(&ConfigSource::Ambient, &MapEnv::new(), true)
+        .expect_err("a load that now succeeds differs")
+        .to_string();
+    assert!(message.contains("loads differ"), "{message}");
+    assert!(!message.contains("not-a-port"), "leaked a value: {message}");
 }
 
 /// A directory holding an executable named as the worker is.
@@ -124,6 +153,44 @@ fn a_search_path_finding_another_worker_is_a_difference() {
         !message.contains(leaked.as_ref()),
         "leaked a value: {message}"
     );
+}
+
+#[cfg(unix)]
+#[rstest]
+fn the_worker_bootstrap_chose_is_retained() {
+    let (chosen_dir, searched_dir) = (directory_with_worker(), directory_with_worker());
+    let on_path = |directory: &tempfile::TempDir| MapEnv::new().with_var("PATH", directory.path());
+    let chosen = Utf8PathBuf::from_path_buf(chosen_dir.path().join("pg_worker"))
+        .expect("the temporary path should be UTF-8");
+    let recorder = RecordingEnv::new(on_path(&searched_dir));
+    drop(recorder.get("PATH"));
+
+    let first = CapturedEnv::new(&ConfigSource::Ambient, &recorder, Some(&chosen));
+
+    first
+        .ensure_matches(&ConfigSource::Ambient, &on_path(&chosen_dir), false)
+        .expect("a search finding the chosen worker matches");
+    first
+        .ensure_matches(&ConfigSource::Ambient, &on_path(&searched_dir), false)
+        .expect_err("the captured PATH finds another worker than the one chosen");
+}
+
+#[cfg(unix)]
+#[rstest]
+fn an_unusable_search_path_matches_only_itself() {
+    use std::os::unix::ffi::OsStringExt;
+
+    let unusable = MapEnv::new().with_var("PATH", OsString::from_vec(vec![0xff]));
+    let usable = MapEnv::new().with_var("PATH", "/nonexistent/first");
+
+    captured(&ConfigSource::Ambient, unusable.clone(), &KEYS)
+        .ensure_matches(&ConfigSource::Ambient, &unusable, true)
+        .expect("the same value must replay the failure");
+    let message = captured(&ConfigSource::Ambient, usable, &KEYS)
+        .ensure_matches(&ConfigSource::Ambient, &unusable, false)
+        .expect_err("a PATH that cannot be searched differs")
+        .to_string();
+    assert!(message.contains("PATH"), "{message}");
 }
 
 proptest! {

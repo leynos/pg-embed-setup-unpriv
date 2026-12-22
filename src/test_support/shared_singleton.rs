@@ -195,11 +195,7 @@ fn shared_cluster_handle_with_origin(
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     ensure_compatible(guard.origin.as_ref(), requested)?;
-
-    if let (EnvCheck::Match, Some(captured)) = (check, guard.captured.as_ref()) {
-        let failed = matches!(guard.state, SharedInitState::Failed(_));
-        captured.ensure_matches(requested, env, failed)?;
-    }
+    ensure_environment_matches(&guard, requested, env, check)?;
 
     let recorder = Arc::new(RecordingEnv::new(env.clone()));
     let result = initialize_shared_handle_once(&mut guard.state, requested, &recorder);
@@ -214,6 +210,22 @@ fn shared_cluster_handle_with_origin(
         guard.captured = Some(CapturedEnv::new(requested, &recorder, worker));
     }
     result
+}
+
+/// Rejects a comparing caller whose environment differs from the captured one.
+fn ensure_environment_matches(
+    cached: &SharedHandleState,
+    requested: &ConfigSource,
+    env: &MapEnv,
+    check: EnvCheck,
+) -> BootstrapResult<()> {
+    match (check, cached.captured.as_ref()) {
+        (EnvCheck::Match, Some(captured)) => {
+            let failed = matches!(cached.state, SharedInitState::Failed(_));
+            captured.ensure_matches(requested, env, failed)
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Initializes the singleton state from `requested`, at most once.

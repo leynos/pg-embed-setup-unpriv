@@ -79,8 +79,39 @@ pub(super) struct CapturedEnv {
     /// The `PG_*` configuration, for a first call that loaded it from the
     /// environment. `None` when the first call supplied an explicit one.
     config: Option<Result<PgEnvCfg, String>>,
-    /// The worker found on `PATH`, if bootstrap searched it.
-    discovered_worker: Option<Utf8PathBuf>,
+    /// What searching `PATH` gave, for when bootstrap read it.
+    search: PathSearch,
+}
+
+/// The outcome of looking for a worker on a source's `PATH`.
+#[derive(PartialEq, Eq)]
+enum PathSearch {
+    /// The search ran, finding a worker or none.
+    Ran(Option<Utf8PathBuf>),
+    /// `PATH` could not be searched. Its text is kept, so that only the same
+    /// unusable value counts as the same outcome.
+    Unusable(Option<OsString>),
+}
+
+/// How a later environment differs from the captured one.
+#[derive(Default)]
+struct Differences {
+    /// Variables with a different effect.
+    names: BTreeSet<String>,
+    /// The `PG_*` configuration loads differ with no setting to name, because
+    /// one of them failed.
+    loads: bool,
+}
+
+impl Differences {
+    /// Describes the differences for an error, or `None` if there are none.
+    fn describe(self) -> Option<String> {
+        let mut described = Vec::from_iter(self.names);
+        if self.loads {
+            described.push("the PG_* configuration (the loads differ)".to_owned());
+        }
+        (!described.is_empty()).then(|| described.join(", "))
+    }
 }
 
 impl CapturedEnv {
@@ -101,9 +132,10 @@ impl CapturedEnv {
         Self {
             reads,
             config: matches!(source, ConfigSource::Ambient).then(|| load_config(&recorder.inner)),
-            discovered_worker: selected_worker
-                .cloned()
-                .or_else(|| discover_worker(&recorder.inner)),
+            search: selected_worker.map_or_else(
+                || search_path(&recorder.inner),
+                |worker| PathSearch::Ran(Some(worker.clone())),
+            ),
         }
     }
 
@@ -122,14 +154,12 @@ impl CapturedEnv {
              configuration to shared_cluster_handle_with_config_in, or use a separate process"
                 .to_owned()
         } else {
-            let names = self.differences(env);
-            if names.is_empty() {
+            let Some(differences) = self.differences(env).describe() else {
                 return Ok(());
-            }
+            };
             format!(
-                "shared cluster was already initialized with different environment values for {}; \
-                 pass the same values or use a separate process",
-                Vec::from_iter(names).join(", ")
+                "shared cluster was already initialized with different environment values for \
+                 {differences}; pass the same values or use a separate process"
             )
         };
         let history = if failed {
@@ -142,43 +172,51 @@ impl CapturedEnv {
         )))
     }
 
-    /// Names the variables whose effect in `env` differs from the capture.
-    fn differences(&self, env: &MapEnv) -> BTreeSet<String> {
-        let mut names: BTreeSet<String> = self
-            .reads
-            .iter()
-            .filter(|(key, value)| {
-                if key.as_str() == SEARCH_PATH {
-                    discover_worker(env) != self.discovered_worker
-                } else {
-                    env.get(key) != **value
-                }
-            })
-            .map(|(key, _)| key.clone())
-            .collect();
+    /// Finds the variables whose effect in `env` differs from the capture.
+    fn differences(&self, env: &MapEnv) -> Differences {
+        let mut differences = Differences {
+            names: self
+                .reads
+                .iter()
+                .filter(|(key, value)| {
+                    if key.as_str() == SEARCH_PATH {
+                        search_path(env) != self.search
+                    } else {
+                        env.get(key) != **value
+                    }
+                })
+                .map(|(key, _)| key.clone())
+                .collect(),
+            loads: false,
+        };
         if let Some(captured) = &self.config {
-            names.extend(config_differences(captured, &load_config(env)));
+            compare_configs(captured, &load_config(env), &mut differences);
         }
-        names
+        differences
     }
 }
 
+/// Loads the `PG_*` configuration, keeping a failure as its message. The
+/// message has no backtrace, so two identical failures compare equal.
 fn load_config(env: &MapEnv) -> Result<PgEnvCfg, String> {
-    PgEnvCfg::load_with_env(Arc::new(env.clone())).map_err(|err| format!("{err:?}"))
+    PgEnvCfg::load_with_env(Arc::new(env.clone())).map_err(|err| err.to_string())
 }
 
-fn discover_worker(env: &MapEnv) -> Option<Utf8PathBuf> {
-    // An unusable `PATH` finds no worker, which is all the comparison needs.
-    discover_worker_from_path_with_env(env).ok().flatten()
+fn search_path(env: &MapEnv) -> PathSearch {
+    discover_worker_from_path_with_env(env).map_or_else(
+        |_| PathSearch::Unusable(env.get(SEARCH_PATH)),
+        PathSearch::Ran,
+    )
 }
 
-/// Names the `PG_*` settings that differ between two loaded configurations.
-fn config_differences(
+/// Adds the `PG_*` settings that differ between two loaded configurations.
+fn compare_configs(
     captured: &Result<PgEnvCfg, String>,
     requested: &Result<PgEnvCfg, String>,
-) -> Vec<String> {
+    differences: &mut Differences,
+) {
     if captured == requested {
-        return Vec::new();
+        return;
     }
     let fields = |loaded: &Result<PgEnvCfg, String>| {
         loaded
@@ -195,12 +233,9 @@ fn config_differences(
             .collect(),
         _ => Vec::new(),
     };
-    // The loads differ, so an empty list must never read as a match: one side
-    // may not have loaded, or a setting may not show in the serialized form.
-    if names.is_empty() {
-        return vec!["the PG_* configuration".to_owned()];
-    }
-    names
+    // The loads differ, so finding nothing to name must never read as a match.
+    differences.loads = names.is_empty();
+    differences.names.extend(names);
 }
 
 #[cfg(test)]
