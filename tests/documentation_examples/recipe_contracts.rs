@@ -67,7 +67,7 @@ pub(super) fn assert_ci_example(example: &DocumentedExample) -> Result<()> {
         .file_stem()
         .and_then(|stem| stem.to_str())
         .context("the setup binary has a UTF-8 name")?;
-    let [warm, test]: [CacheStep; 2] = ortho_config::serde_saphyr::from_str(&example.body)
+    let [warm, test]: [CacheStep; 2] = serde_saphyr::from_str(&example.body)
         .context("expected setup and test steps with explicit cache and version settings")?;
     ensure!(
         warm.run == binary && test.run == "cargo nextest run",

@@ -354,7 +354,6 @@ jobs:
         shell: bash
         run: >-
           cargo build
-          --no-default-features
           --features cluster-unit-tests,async-api
           --bins
       - name: Run CLI version smoke test
@@ -392,7 +391,6 @@ jobs:
           export PG_EMBEDDED_WORKER="$PWD/$worker"
           cargo nextest run \
             --all-targets \
-            --no-default-features \
             --features cluster-unit-tests,async-api
 
   binstall-packaging:

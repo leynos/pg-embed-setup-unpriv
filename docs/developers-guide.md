@@ -101,13 +101,32 @@ records the permission limitation by returning early.
 
 `tests/config_source_formats.rs` pins the other half of the empty-source
 policy: a supplied file that cannot be used is an error, never the defaults. It
-supplies JSON5 and YAML both through automatic discovery (the `pg/config.<ext>`
-variants beside `pg/config.toml`) and through the required `PG_CONFIG_PATH`
-selector, and covers a malformed document and an explicit top-level `null`.
-Each unusable document is paired with a valid one at the same location, so a
-rejection cannot pass because discovery never reached the file. The `null` case
-also proves first that the same isolated environment yields the defaults with
-no file, which is what makes "supplied but unusable" distinct from "absent".
+supplies JSON5 both through automatic discovery (the `pg/config.<ext>` variants
+beside `pg/config.toml`) and through the required `PG_CONFIG_PATH` selector,
+and covers a malformed document and an explicit top-level `null`. Each unusable
+document is paired with a valid one at the same location, so a rejection cannot
+pass because discovery never reached the file. The `null` case also proves
+first that the same isolated environment yields the defaults with no file,
+which is what makes "supplied but unusable" distinct from "absent". The
+enabled-format cases are gated on this crate's `json5` feature and run in the
+`--all-features` lane; the disabled JSON5 cases run in the existing
+`--no-default-features` lane.
+
+No feature of this crate reads YAML. `src/removed_yaml.rs` walks the discovery
+candidates in the order 0.9.0 used and fails the load where it would have taken
+a YAML file; `tests/config_removed_yaml.rs` pins that. Delete both when YAML
+returns.
+
+`ortho_config` is declared with `default-features = false` and only
+`serde_json` and `toml`, because 0.12.0 needs both to compile. The `json5` and
+`toml` Cargo features on this crate forward to the matching `ortho_config`
+features; `json5` is in `default`, and `yaml` is an empty name kept from 0.9.0.
+Do not enable `ortho_config`'s `json5` or `yaml` features directly in a
+dependency or dev-dependency, because Cargo unifies them across the graph and a
+dev-dependency would mask the downstream check. Test-only YAML parsing for
+documented CI recipes uses the `serde-saphyr` dev-dependency, not
+`ortho_config`'s YAML re-export, so parsing those recipes does not enable
+`ortho_config`'s `yaml` feature in the test graph.
 
 ### Root playbook password guard tests
 
@@ -649,10 +668,10 @@ diagram.
 
 ## Tested documentation examples
 
-Every fenced example in `README.md`, `docs/users-guide.md` and the current
-migration guide (`docs/v0-9-0-migration-guide.md`) is a contract. The approach
-follows `leynos/netsuke`: each fence is preceded by a marker comment carrying a
-stable identifier, and the tests read the published text, not a copied fixture.
+Every fenced example in `README.md`, `docs/users-guide.md` and the v0.9.0 and
+v0.9.1 migration guides is a contract. The approach follows `leynos/netsuke`:
+each fence is preceded by a marker comment carrying a stable identifier, and
+the tests read the published text, not a copied fixture.
 
 ```markdown
 <!-- tested-example: guide-first-test -->
@@ -684,8 +703,9 @@ Table: How each kind of example is tested.
 an example in a language with no contract fails the suite. Both first-test
 snippets must declare the package and `rstest`. The password guard test loads
 both shell fences by identifier. The recipe checks validate literal exports and
-parse the two CI steps with the `serde_saphyr` re-export from `ortho_config`.
-Each step must supply the same cache and version settings.
+parse the two CI steps with the `serde-saphyr` dev-dependency, so the YAML
+parser is test tooling rather than an `ortho_config` feature. Each step must
+supply the same cache and version settings.
 
 When adding an example, follow these rules.
 
@@ -1041,6 +1061,10 @@ this crate requires, need 1.94. The committed `Cargo.lock` resolves to the
 newest releases, so building from it proves nothing about that promise: 0.6.1
 declared 1.85 while a direct `postgresql_archive` requirement resolved to a
 release that needs 1.94, and a project on 1.93 could not build it.
+
+The one exception is the internal `loom-tests` feature, which exists for this
+crate's own concurrency models: `loom`'s `generator` dependency can resolve to
+a release that needs a newer compiler.
 
 `make msrv` closes that gap, and CI runs it as the `msrv` job. It runs
 `scripts/msrv_check.py`, which installs the declared toolchain, resolves a
@@ -1929,9 +1953,8 @@ that second bootstrap chose. Three things about it are deliberate.
 
 - It is gated on `cfg(all(unix, feature = "diesel-support"))`. Opening the
   connection needs diesel and therefore `libpq`, and the macOS and Windows
-  lanes build `--no-default-features --features cluster-unit-tests,async-api`
-  on runners with no `libpq`. The Linux lane runs `--all-features` and does
-  execute it.
+  lanes build `--features cluster-unit-tests,async-api` on runners with no
+  `libpq`. The Linux lane runs `--all-features` and does execute it.
 - It joins the `serial` group in `.config/nextest.toml`, alongside every other
   binary that takes the process lock directly. It takes that lock and starts a
   postmaster, so running it concurrently starves both itself and the tests
