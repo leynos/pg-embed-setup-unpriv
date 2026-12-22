@@ -3,11 +3,14 @@
 //! Provides methods to check and populate the shared `PostgreSQL` binary cache,
 //! avoiding repeated downloads across test runs.
 
-use camino::Utf8PathBuf;
+use camino::{Utf8Path, Utf8PathBuf};
 use postgresql_embedded::{Settings, VersionReq};
 use tracing::{debug, info, warn};
 
-use super::installation;
+use super::{
+    cache_validation::{InstallOrigin, accept_extracted_tree, warn_rejected_entry},
+    installation,
+};
 use crate::{
     TestBootstrapSettings,
     cache::{
@@ -163,6 +166,7 @@ pub(super) fn try_use_binary_cache(
     let Some((version, _source_dir)) = find_matching_cached_version(&config.cache_dir, version_req)
     else {
         log_no_matching_version(version_req);
+        warn_rejected_entry(&config.cache_dir, version_req);
         return false;
     };
 
@@ -185,7 +189,11 @@ pub(super) fn try_use_binary_cache(
 /// Attempts to populate the cache with binaries from the installation directory.
 ///
 /// This is called after a successful setup to cache the downloaded binaries for future use.
-pub(super) fn try_populate_binary_cache(config: &BinaryCacheConfig, settings: &Settings) {
+pub(super) fn try_populate_binary_cache(
+    config: &BinaryCacheConfig,
+    settings: &Settings,
+    origin: InstallOrigin,
+) {
     // Find the actual installed version directory
     let Some(installed_dir) = installation::resolve_installed_dir(settings) else {
         debug!(
@@ -204,6 +212,12 @@ pub(super) fn try_populate_binary_cache(config: &BinaryCacheConfig, settings: &S
         );
         return;
     };
+
+    if origin == InstallOrigin::Extracted
+        && let Some(dir) = Utf8Path::from_path(&installed_dir)
+    {
+        accept_extracted_tree(dir);
+    }
 
     // Check if already cached (avoid redundant work)
     if matches!(

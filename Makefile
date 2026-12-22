@@ -3,7 +3,7 @@
 	release-archive lint lint-clippy lint-whitaker fmt \
 	check-fmt markdownlint nixie spelling typecheck test-workflow-contracts \
 	package-crates install-lading publish-check publish-crates \
-	test-release-scripts
+	test-release-scripts test-stale-cache
 
 APP ?= pgtestkit
 CARGO ?= cargo
@@ -206,6 +206,20 @@ test: fetch ## Run tests with warnings treated as errors
 	RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }-D warnings $(STANDARD_RUSTFLAGS)" $(CARGO) nextest run --all-targets --all-features $(BUILD_JOBS)
 	RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }-D warnings $(STANDARD_RUSTFLAGS)" $(CARGO) nextest run --tests --workspace --no-default-features --features dev-worker $(BUILD_JOBS)
 	$(MAKE) test-doc
+
+# The stale-cache regressions start real clusters from a tree that already
+# holds PostgreSQL. It is fetched here, outside any test's time limit.
+STALE_CACHE_PG ?= 18.7.0
+STALE_CACHE_SEED = $(CURDIR)/target/stale-cache-seed
+
+test-stale-cache: fetch ## Start clusters over stale cache entries and installations
+	$(CARGO) build --all-features --bins $(BUILD_JOBS)
+	PG_VERSION_REQ="=$(STALE_CACHE_PG)" PG_RUNTIME_DIR="$(STALE_CACHE_SEED)/install" \
+		PG_DATA_DIR="$(STALE_CACHE_SEED)/data" PG_BINARY_CACHE_DIR="$(STALE_CACHE_SEED)/cache" \
+		PG_PASSWORD=postgres PG_EMBEDDED_WORKER="$(CURDIR)/target/debug/pg_worker" \
+		$(CURDIR)/target/debug/pgtestkit
+	PGTESTKIT_STALE_CACHE_SEED="$(STALE_CACHE_SEED)/install/$(STALE_CACHE_PG)" \
+		$(CARGO) nextest run --all-features --test timezone_regression --run-ignored ignored-only $(BUILD_JOBS)
 
 # nextest cannot run documentation examples, so `make test` above never
 # compiled one: every `# Examples` block in this crate was unchecked prose

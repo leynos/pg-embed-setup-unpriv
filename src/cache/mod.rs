@@ -26,6 +26,8 @@ mod operations;
 
 pub use config::{BinaryCacheConfig, resolve_cache_dir, resolve_cache_dir_with_env};
 pub use lock::CacheLock;
+#[cfg(test)]
+pub(crate) use operations::test_trees;
 pub use operations::{
     CacheLookupResult,
     check_cache,
@@ -34,4 +36,10 @@ pub use operations::{
     populate_cache,
     try_populate_cache,
     try_use_cache,
+};
+pub(crate) use operations::{
+    FRESH_EXTRACTION_MARKER,
+    RejectedEntry,
+    find_rejected_entry,
+    missing_timezone_file,
 };

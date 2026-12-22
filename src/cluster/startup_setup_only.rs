@@ -14,6 +14,7 @@ use super::{
     PostSetup,
     cache_config_from_bootstrap,
     cache_integration,
+    cache_validation,
     invoke_root_operation,
     log_lifecycle_start,
     run_post_setup,
@@ -67,13 +68,18 @@ pub(in crate::cluster) fn setup_lifecycle(
         cache_integration::try_use_binary_cache(cache_config, &version_req, &mut bootstrap);
 
     check_staged_executables(&bootstrap)?;
+    let origin = cache_validation::inspect_install(&bootstrap, cache_hit)?;
     setup_with_privileges(privileges, runtime, &mut bootstrap, env_vars)
-        .map_err(|err| explain_setup_failure(&bootstrap, err))?;
+        .map_err(|err| explain_setup_failure(&bootstrap, err))
+        .map_err(|err| {
+            cache_validation::note_rejected_entry(cache_config, &version_req, cache_hit, err)
+        })?;
     run_post_setup(
         &mut bootstrap,
         PostSetup {
             cache_config,
             cache_hit,
+            origin,
             install_lock: InstallLock::Held,
         },
     )?;

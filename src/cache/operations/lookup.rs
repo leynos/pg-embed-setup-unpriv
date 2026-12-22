@@ -8,7 +8,7 @@ use camino::{Utf8Path, Utf8PathBuf};
 use postgresql_embedded::{Version, VersionReq};
 use tracing::{debug, warn};
 
-use super::copy::copy_from_cache;
+use super::{copy::copy_from_cache, validate::missing_timezone_file};
 
 /// Marker file name indicating a complete cache entry.
 pub(crate) const COMPLETION_MARKER: &str = ".complete";
@@ -31,12 +31,42 @@ pub enum CacheLookupResult {
 
 /// Returns true if the cache entry at the given path is complete.
 ///
-/// A cache entry is complete if both the `.complete` marker and `bin/`
-/// directory exist.
+/// A cache entry is complete if the `.complete` marker and `bin/` directory
+/// exist and its time zone files resolve.
 fn is_cache_entry_complete(version_dir: &Utf8Path) -> bool {
-    let marker = version_dir.join(COMPLETION_MARKER);
-    let bin_dir = version_dir.join("bin");
-    marker.exists() && bin_dir.is_dir()
+    is_marked_complete(version_dir) && missing_timezone_file(version_dir).is_none()
+}
+
+/// Returns true if the entry claims to be complete.
+fn is_marked_complete(version_dir: &Utf8Path) -> bool {
+    version_dir.join(COMPLETION_MARKER).exists() && version_dir.join("bin").is_dir()
+}
+
+/// A cache entry that claims to be complete but failed the admission check.
+#[derive(Debug)]
+pub(crate) struct RejectedEntry {
+    /// The entry's directory.
+    pub(crate) path: Utf8PathBuf,
+    /// The missing file, relative to `share/timezone`.
+    pub(crate) missing: &'static str,
+}
+
+/// Finds the newest rejected entry that would have satisfied `version_req`.
+///
+/// Only misses and failures call this, to say why the cache was not used.
+pub(crate) fn find_rejected_entry(
+    cache_dir: &Utf8Path,
+    version_req: &VersionReq,
+) -> Option<RejectedEntry> {
+    read_cache_directory(cache_dir)?
+        .filter_map(Result::ok)
+        .filter_map(|entry| parse_marked_entry(&entry, version_req))
+        .filter_map(|(version, path)| {
+            let missing = missing_timezone_file(&path)?;
+            Some((version, RejectedEntry { path, missing }))
+        })
+        .max_by(|a, b| a.0.cmp(&b.0))
+        .map(|(_, rejected)| rejected)
 }
 
 /// Checks if the cache contains valid binaries for the given version.
@@ -45,6 +75,7 @@ fn is_cache_entry_complete(version_dir: &Utf8Path) -> bool {
 /// 1. The version directory exists
 /// 2. The `.complete` marker file is present
 /// 3. The `bin` subdirectory exists (indicating extracted binaries)
+/// 4. If it carries `share/timezone`, `UTC` and `Etc/UTC` resolve there
 ///
 /// # Arguments
 ///
@@ -95,6 +126,7 @@ fn log_cache_miss(version_dir: &Utf8Path, version: &str) {
         version = %version,
         marker_exists = marker.exists(),
         bin_exists = bin_dir.is_dir(),
+        missing_timezone_file = missing_timezone_file(version_dir),
         "cache miss"
     );
 }
@@ -173,6 +205,14 @@ fn try_parse_cache_entry(
     entry: &fs::DirEntry,
     version_req: &VersionReq,
 ) -> Option<(Version, Utf8PathBuf)> {
+    parse_marked_entry(entry, version_req).filter(|(_, path)| is_cache_entry_complete(path))
+}
+
+/// Parses a matching directory entry that claims to be complete.
+fn parse_marked_entry(
+    entry: &fs::DirEntry,
+    version_req: &VersionReq,
+) -> Option<(Version, Utf8PathBuf)> {
     let path = entry.path();
     let dir_name = path.file_name()?.to_str()?;
 
@@ -187,7 +227,7 @@ fn try_parse_cache_entry(
     }
 
     let utf8_path = Utf8PathBuf::from_path_buf(path).ok()?;
-    is_cache_entry_complete(&utf8_path).then_some((version, utf8_path))
+    is_marked_complete(&utf8_path).then_some((version, utf8_path))
 }
 
 /// Attempts to use the cache, falling back gracefully on errors.
@@ -205,6 +245,9 @@ fn try_parse_cache_entry(
 ///
 /// Returns `true` if binaries were successfully copied from cache, `false` if
 /// the cache was missed or an error occurred.
+///
+/// This takes no lock. A caller that shares the cache with other processes
+/// holds a shared [`CacheLock`](crate::cache::CacheLock) around the call.
 #[must_use]
 pub fn try_use_cache(cache_dir: &Utf8Path, version: &str, target: &Utf8Path) -> bool {
     let CacheLookupResult::Hit { source_dir } = check_cache(cache_dir, version) else {

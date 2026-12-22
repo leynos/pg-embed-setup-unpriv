@@ -50,6 +50,7 @@
 #[cfg(feature = "async-api")]
 mod async_api;
 mod cache_integration;
+mod cache_validation;
 mod cleanup;
 mod connection;
 mod delegation;

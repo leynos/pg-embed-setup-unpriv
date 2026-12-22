@@ -8,7 +8,12 @@
 use camino::Utf8PathBuf;
 use color_eyre::eyre::eyre;
 
-use super::{cache_integration, installation, setup_lock::InstallLock};
+use super::{
+    cache_integration,
+    cache_validation::InstallOrigin,
+    installation,
+    setup_lock::InstallLock,
+};
 #[cfg(feature = "async-api")]
 use crate::extensions::install_extensions_async;
 #[cfg(feature = "async-api")]
@@ -28,6 +33,8 @@ pub(super) struct PostSetup<'a> {
     pub(super) cache_config: &'a BinaryCacheConfig,
     /// Whether `Setup` reused cached binaries.
     pub(super) cache_hit: bool,
+    /// Whether `Setup` found a tree or had to extract one.
+    pub(super) origin: InstallOrigin,
     /// Whether the start still holds the install tree's setup lock.
     pub(super) install_lock: InstallLock<'a>,
 }
@@ -95,7 +102,11 @@ fn record_hook_outcome(result: BootstrapResult<()>) -> BootstrapResult<()> {
 /// Populates the binary cache after a successful setup on a cache miss.
 pub(super) fn populate_cache_on_miss(post: PostSetup<'_>, bootstrap: &TestBootstrapSettings) {
     if !post.cache_hit {
-        cache_integration::try_populate_binary_cache(post.cache_config, &bootstrap.settings);
+        cache_integration::try_populate_binary_cache(
+            post.cache_config,
+            &bootstrap.settings,
+            post.origin,
+        );
     }
 }
 

@@ -94,6 +94,7 @@ pub(crate) fn copy_dir_recursive(src: &Path, dst: &Path) -> io::Result<()> {
         let dst_path = dst.join(entry.file_name());
 
         if file_type.is_dir() {
+            remove_symlink(&dst_path)?;
             copy_dir_recursive(&src_path, &dst_path)?;
         } else if file_type.is_symlink() {
             copy_symlink(&src_path, &dst_path)?;
@@ -109,12 +110,22 @@ pub(crate) fn copy_dir_recursive(src: &Path, dst: &Path) -> io::Result<()> {
 
 /// Copies a file preserving its permissions, unless `dst` already holds it.
 fn copy_file_with_permissions(src: &Path, dst: &Path) -> io::Result<()> {
+    remove_symlink(dst)?;
     if is_already_installed(src, dst) {
         return Ok(());
     }
     fs::copy(src, dst)?;
     copy_permissions(src, dst);
     Ok(())
+}
+
+/// Removes `path` if it is a symlink, so that a copy replaces the entry itself
+/// instead of writing through it.
+fn remove_symlink(path: &Path) -> io::Result<()> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.file_type().is_symlink() => fs::remove_file(path),
+        _ => Ok(()),
+    }
 }
 
 /// Returns whether `dst` already holds a copy of `src`, judged by size.

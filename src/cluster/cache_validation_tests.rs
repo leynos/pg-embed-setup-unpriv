@@ -1,0 +1,199 @@
+//! Tests for what a bootstrap does about incomplete trees.
+
+use std::{fs, io, thread};
+
+use camino::{Utf8Path, Utf8PathBuf};
+use color_eyre::eyre::eyre;
+use postgresql_embedded::VersionReq;
+use rstest::{fixture, rstest};
+use tempfile::{TempDir, tempdir};
+
+use super::{InstallOrigin, accept_extracted_tree, inspect_install, note_rejected_entry};
+use crate::{
+    ExecutionPrivileges,
+    TestBootstrapSettings,
+    cache::{
+        BinaryCacheConfig,
+        missing_timezone_file,
+        test_trees::{write_entry, write_tree},
+    },
+    cluster::cache_integration::{try_populate_binary_cache, try_use_binary_cache},
+    error::BootstrapError,
+    test_support::dummy_settings,
+};
+
+const WHOLE: &[&str] = &["UTC", "Etc/UTC"];
+const VERSION: &str = "18.7.0";
+
+/// A temporary directory and its UTF-8 path.
+#[fixture]
+fn scratch() -> io::Result<(TempDir, Utf8PathBuf)> {
+    let temp = tempdir()?;
+    let path = Utf8PathBuf::from_path_buf(temp.path().to_path_buf())
+        .map_err(|path| io::Error::other(format!("non-UTF-8 path: {}", path.display())))?;
+    Ok((temp, path))
+}
+
+/// Settings pinned to [`VERSION`] that install under `install_dir`.
+fn settings_at(install_dir: &Utf8Path) -> TestBootstrapSettings {
+    let mut bootstrap = dummy_settings(ExecutionPrivileges::Unprivileged);
+    bootstrap.settings.installation_dir = install_dir.as_std_path().to_path_buf();
+    bootstrap.settings.version = exact();
+    bootstrap.settings.trust_installation_dir = false;
+    bootstrap
+}
+
+fn exact() -> VersionReq { VersionReq::parse("=18.7.0").expect("valid requirement") }
+
+#[rstest]
+fn a_stale_installation_is_refused_and_left_alone(scratch: io::Result<(TempDir, Utf8PathBuf)>) {
+    let (_temp, root) = scratch.expect("scratch directory");
+    let tree = root.join(VERSION);
+    write_tree(&tree, &["Etc/UTC"]).expect("write tree");
+
+    let err = inspect_install(&settings_at(&root), false).expect_err("a stale tree");
+
+    let text = format!("{err:?}");
+    assert!(text.contains(tree.as_str()), "{text}");
+    assert!(text.contains("share/timezone/UTC"), "{text}");
+    assert!(tree.join("bin/postgres").is_file());
+    assert!(tree.join("share/timezone/Etc/UTC").is_file());
+}
+
+#[rstest]
+#[case::nothing_installed(None, false, InstallOrigin::Extracted)]
+#[case::a_whole_tree(Some(WHOLE), false, InstallOrigin::Reused)]
+#[case::copied_from_the_cache(Some(WHOLE), true, InstallOrigin::Reused)]
+fn the_origin_of_the_installation_is_recorded(
+    scratch: io::Result<(TempDir, Utf8PathBuf)>,
+    #[case] zones: Option<&[&str]>,
+    #[case] cache_hit: bool,
+    #[case] expected: InstallOrigin,
+) {
+    let (_temp, root) = scratch.expect("scratch directory");
+    if let Some(present) = zones {
+        write_tree(&root.join(VERSION), present).expect("write tree");
+    }
+
+    let origin = inspect_install(&settings_at(&root), cache_hit).expect("acceptable");
+
+    assert_eq!(origin, expected);
+}
+
+/// An archive that lacks the files itself must not be fetched on every run.
+#[rstest]
+fn a_fresh_extraction_is_accepted_and_cached(scratch: io::Result<(TempDir, Utf8PathBuf)>) {
+    let (_temp, root) = scratch.expect("scratch directory");
+    let install = root.join("install");
+    let tree = install.join(VERSION);
+    write_tree(&tree, &[]).expect("write tree");
+    let config = BinaryCacheConfig::with_dir(root.join("cache"));
+
+    try_populate_binary_cache(
+        &config,
+        &settings_at(&install).settings,
+        InstallOrigin::Extracted,
+    );
+
+    let mut next = settings_at(&root.join("next"));
+    assert!(try_use_binary_cache(&config, &exact(), &mut next));
+    assert_eq!(missing_timezone_file(&tree), None);
+}
+
+#[rstest]
+fn a_reused_stale_tree_is_neither_accepted_nor_cached(scratch: io::Result<(TempDir, Utf8PathBuf)>) {
+    let (_temp, root) = scratch.expect("scratch directory");
+    let install = root.join("install");
+    write_tree(&install.join(VERSION), &[]).expect("write tree");
+    let config = BinaryCacheConfig::with_dir(root.join("cache"));
+
+    try_populate_binary_cache(
+        &config,
+        &settings_at(&install).settings,
+        InstallOrigin::Reused,
+    );
+
+    assert!(!root.join("cache").join(VERSION).join(".complete").exists());
+}
+
+#[rstest]
+fn accepting_a_whole_tree_records_nothing(scratch: io::Result<(TempDir, Utf8PathBuf)>) {
+    let (_temp, root) = scratch.expect("scratch directory");
+    write_tree(&root, WHOLE).expect("write tree");
+
+    accept_extracted_tree(&root);
+
+    assert!(!root.join(crate::cache::FRESH_EXTRACTION_MARKER).exists());
+}
+
+/// Without a network the download error alone would not say why the cache was
+/// passed over.
+#[rstest]
+#[case::after_a_miss(false, true)]
+#[case::after_a_hit(true, false)]
+fn a_failed_fetch_names_the_rejected_entry(
+    scratch: io::Result<(TempDir, Utf8PathBuf)>,
+    #[case] cache_hit: bool,
+    #[case] named: bool,
+) {
+    let (_temp, cache) = scratch.expect("scratch directory");
+    write_entry(&cache.join(VERSION), &["Etc/UTC"]).expect("write entry");
+    let config = BinaryCacheConfig::with_dir(cache.clone());
+    let offline = BootstrapError::from(eyre!("failed to resolve github.com"));
+
+    let err = note_rejected_entry(&config, &exact(), cache_hit, offline);
+
+    let text = format!("{err:?}");
+    assert!(text.contains("failed to resolve github.com"), "{text}");
+    assert_eq!(text.contains(cache.join(VERSION).as_str()), named, "{text}");
+    assert_eq!(text.contains("share/timezone/UTC"), named, "{text}");
+}
+
+/// Readers hold the shared lock while they copy, so one that overlaps a repair
+/// either misses or gets the whole tree.
+#[rstest]
+fn readers_overlapping_a_repair_never_copy_a_partial_tree(
+    scratch: io::Result<(TempDir, Utf8PathBuf)>,
+) {
+    let (_temp, root) = scratch.expect("scratch directory");
+    let fresh = root.join("fresh");
+    write_tree(&fresh.join(VERSION), WHOLE).expect("write fresh tree");
+    for index in 0..400 {
+        fs::write(fresh.join(VERSION).join(format!("bin/tool{index}")), "tool")
+            .expect("write filler");
+    }
+    let cache = root.join("cache");
+    write_entry(&cache.join(VERSION), &["Etc/UTC"]).expect("write stale entry");
+    let config = BinaryCacheConfig::with_dir(cache);
+
+    thread::scope(|scope| {
+        let readers: Vec<_> = (0..4)
+            .map(|reader| {
+                let (root_dir, cache_config) = (&root, &config);
+                scope.spawn(move || {
+                    for attempt in 0..1000 {
+                        let target = root_dir.join(format!("reader-{reader}-{attempt}"));
+                        let mut bootstrap = settings_at(&target);
+                        if try_use_binary_cache(cache_config, &exact(), &mut bootstrap) {
+                            return target.join(VERSION);
+                        }
+                        thread::yield_now();
+                    }
+                    panic!("no reader attempt ever hit the repaired entry");
+                })
+            })
+            .collect();
+
+        try_populate_binary_cache(
+            &config,
+            &settings_at(&fresh).settings,
+            InstallOrigin::Reused,
+        );
+
+        for handle in readers {
+            let copied = handle.join().expect("reader thread");
+            assert_eq!(missing_timezone_file(&copied), None);
+            assert!(copied.join("bin/tool399").is_file());
+        }
+    });
+}
