@@ -185,7 +185,7 @@ fn conditional_compilation_cannot_hide_examples(
 /// The migration promises both parsers even though Cargo permits omitting them.
 #[test]
 fn migration_enables_both_parsers() -> Result<()> {
-    let example = documented_example("format-features-after")?;
+    let example = documented_example("migration-format-features-after")?;
     let dependencies = super::snippet_dependencies(&example)?;
     let features = dependencies
         .get("pgtestkit")

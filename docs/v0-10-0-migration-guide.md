@@ -24,7 +24,7 @@ even with default features disabled because `ortho_config` 0.12.0 requires it.
 
 ### Before
 
-<!-- tested-example: format-features-before -->
+<!-- tested-example: migration-format-features-before -->
 ```toml
 [dev-dependencies]
 pgtestkit = "0.9.0"
@@ -32,7 +32,7 @@ pgtestkit = "0.9.0"
 
 ### After
 
-<!-- tested-example: format-features-after -->
+<!-- tested-example: migration-format-features-after -->
 ```toml
 [dev-dependencies]
 pgtestkit = { version = "0.10.0", features = ["json5", "yaml"] }
