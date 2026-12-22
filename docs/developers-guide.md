@@ -669,7 +669,7 @@ diagram.
 ## Tested documentation examples
 
 Every fenced example in `README.md`, `docs/users-guide.md` and the v0.9.0 and
-v0.10.0 migration guides is a contract. The approach follows `leynos/netsuke`:
+v0.9.1 migration guides is a contract. The approach follows `leynos/netsuke`:
 each fence is preceded by a marker comment carrying a stable identifier, and
 the tests read the published text, not a copied fixture.
 
@@ -1939,9 +1939,8 @@ that second bootstrap chose. Three things about it are deliberate.
 
 - It is gated on `cfg(all(unix, feature = "diesel-support"))`. Opening the
   connection needs diesel and therefore `libpq`, and the macOS and Windows
-  lanes build `--no-default-features --features cluster-unit-tests,async-api`
-  on runners with no `libpq`. The Linux lane runs `--all-features` and does
-  execute it.
+  lanes build `--features cluster-unit-tests,async-api` on runners with no
+  `libpq`. The Linux lane runs `--all-features` and does execute it.
 - It joins the `serial` group in `.config/nextest.toml`, alongside every other
   binary that takes the process lock directly. It takes that lock and starts a
   postmaster, so running it concurrently starves both itself and the tests

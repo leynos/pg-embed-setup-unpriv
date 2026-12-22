@@ -39,3 +39,32 @@ Cargo combines features requested by dependencies that share the same
 `ortho_config` instance, so another dependency may still enable a parser. A
 project that uses `ortho_config` itself should declare the formats it needs.
 TOML is always enabled, because `ortho_config` 0.12.0 requires it.
+
+## What does not need to change
+
+TOML files, `PG_*` environment variables and, with default features, JSON5
+files load as before.
+
+## Migration checklist
+
+- [ ] Rewrite any YAML configuration file as TOML or JSON5, and remove stale
+      ones.
+- [ ] Where `default-features = false` is set and `.json` or `.json5` files are
+      loaded, add `json5` to the features.
+
+## Common errors and fixes
+
+- **Error:** `is a YAML configuration file, which pgtestkit does not read`
+  - **Fix:** rewrite the named file as TOML or JSON5, or remove it if stale.
+- **Error:**
+  `json5 feature disabled: enable the 'json5' feature to support this file format`
+  - **Fix:** enable `pgtestkit`'s `json5` feature.
+- **Error:**
+  `yaml feature disabled: enable the 'yaml' feature to support this file format`,
+  from a TOML file that extends a YAML parent
+  - **Fix:** rewrite the parent as TOML or JSON5; the `yaml` feature does
+    nothing.
+- **Symptom:** YAML settings are silently missing when `PgEnvCfg` is loaded
+  through the derived `OrthoConfig` methods, such as `load_from_iter`
+  - **Fix:** rewrite the file; only `PgEnvCfg::load` and
+    `PgEnvCfg::load_with_env` refuse it.

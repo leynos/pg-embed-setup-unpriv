@@ -52,8 +52,10 @@ to its absolute path. A library dependency alone does not install the worker.
   privilege-dropping path and the unprivileged path; macOS and Windows support
   the unprivileged path.
 - Rust 1.94 or newer for a project that depends on the crate. The change log
-  records the requirement of each earlier release. Working on the crate itself
-  uses the toolchain pinned in `rust-toolchain.toml`.
+  records the requirement of each earlier release. The requirement covers every
+  feature except the internal `loom-tests`, which exists for this crate's own
+  tests. Working on the crate itself uses the toolchain pinned in
+  `rust-toolchain.toml`.
 - Outbound network access to crates.io and the PostgreSQL binary archive.
 - System timezone database where required. On Unix-like systems, this package is
   usually named `tzdata`; Windows uses the platform timezone database.

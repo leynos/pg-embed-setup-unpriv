@@ -233,6 +233,8 @@ privileged-tests = []
 cluster-unit-tests = ["dep:tracing-subscriber"]
 dev-worker = ["dep:tracing-subscriber"]
 diesel-support = ["dep:diesel", "dep:pq-sys"]
+# For this crate's own concurrency models only, and the one exception to
+# rust-version: loom's `generator` dependency needs a newer compiler.
 loom-tests = ["dep:loom"]
 
 [lints.rust]
