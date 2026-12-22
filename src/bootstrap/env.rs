@@ -30,7 +30,7 @@ const SHUTDOWN_TIMEOUT_ENV: &str = "PG_SHUTDOWN_TIMEOUT_SECS";
 ///
 /// Hard-fails on non-UTF-8 PATH entries, skips empty/"." entries, and returns
 /// the first executable match for the platform's worker binary name.
-pub(super) fn discover_worker_from_path_with_env(
+pub(crate) fn discover_worker_from_path_with_env(
     env: &dyn EnvSource,
 ) -> BootstrapResult<Option<Utf8PathBuf>> {
     discover_worker_from_path_value(env.get("PATH"))
