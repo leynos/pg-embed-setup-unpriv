@@ -355,6 +355,12 @@ pull request's Ubicloud lane reads a warm main scope only when a main job on
 Ubicloud writes it, so a lane can move to Ubicloud only after its main writer
 has.
 
+Both `build-test` legs record their processor, memory and disk use: the
+shared-actions `ci-telemetry-start` step follows the checkout, and
+`ci-telemetry-finish` runs last, under `if: always()`, printing one
+`DF12_CI_TELEMETRY` line in the job log. The record informs runner sizing and
+never fails the job.
+
 An Ubicloud runner is a self-hosted just-in-time runner, so GitHub's six-hour
 cap for hosted jobs does not bound it and a hung job would hold a billable
 runner. Every job whose `runs-on` can select Ubicloud therefore states its own
@@ -970,7 +976,7 @@ archive packager and the workflow contract tests:
 - `test_lading_config_contract.py` holds `lading.toml` to the package the
   manifest declares, and the lading pin to one hash-locked commit.
 - `test_release_scripts_lane_contract.py` keeps `make test-release-scripts` in
-  CI and in `make all`.
+  `make all`.
 
 These contracts read the workflows through `release_workflows.py`, which uses
 the strict `workflow_reader.py` loader.
