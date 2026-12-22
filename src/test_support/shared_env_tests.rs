@@ -1,6 +1,7 @@
 //! Tests for comparing a later environment with the captured one.
 
 use ortho_config::{EnvSource, MapEnv};
+use proptest::prelude::*;
 use rstest::rstest;
 
 use super::*;
@@ -12,7 +13,7 @@ fn captured(source: &ConfigSource, env: MapEnv, keys: &[&str]) -> CapturedEnv {
     for key in keys {
         drop(recorder.get(key));
     }
-    CapturedEnv::new(source, &recorder)
+    CapturedEnv::new(source, &recorder, None)
 }
 
 fn explicit() -> ConfigSource {
@@ -90,4 +91,71 @@ fn loads_that_differ_without_a_nameable_setting_still_differ() {
     let names = config_differences(&Err("first".to_owned()), &Err("second".to_owned()));
 
     assert_eq!(names, ["the PG_* configuration"]);
+}
+
+/// A directory holding an executable named as the worker is.
+#[cfg(unix)]
+fn directory_with_worker() -> tempfile::TempDir {
+    use std::os::unix::fs::PermissionsExt;
+
+    let directory = tempfile::tempdir().expect("create a temporary directory");
+    let worker = directory.path().join("pg_worker");
+    std::fs::write(&worker, "").expect("write the worker");
+    std::fs::set_permissions(&worker, std::fs::Permissions::from_mode(0o755))
+        .expect("make the worker executable");
+    directory
+}
+
+#[cfg(unix)]
+#[rstest]
+fn a_search_path_finding_another_worker_is_a_difference() {
+    let (first_dir, other_dir) = (directory_with_worker(), directory_with_worker());
+    let on_path = |directory: &tempfile::TempDir| MapEnv::new().with_var("PATH", directory.path());
+    let first = captured(&ConfigSource::Ambient, on_path(&first_dir), &KEYS);
+
+    let message = first
+        .ensure_matches(&ConfigSource::Ambient, &on_path(&other_dir), false)
+        .expect_err("another worker must count")
+        .to_string();
+
+    assert!(message.contains("PATH"), "{message}");
+    let leaked = other_dir.path().to_string_lossy();
+    assert!(
+        !message.contains(leaked.as_ref()),
+        "leaked a value: {message}"
+    );
+}
+
+proptest! {
+    #[test]
+    fn variables_bootstrap_never_read_do_not_count(
+        read in "[a-z0-9/]{0,12}",
+        name in "UNREAD_[A-Z]{1,8}",
+        value in "[a-z0-9]{0,12}",
+    ) {
+        let env = MapEnv::new().with_var("TZDIR", &read);
+        let first = captured(&ConfigSource::Ambient, env.clone(), &KEYS);
+
+        let result = first.ensure_matches(&ConfigSource::Ambient, &env.with_var(name, value), false);
+
+        prop_assert!(result.is_ok());
+    }
+
+    #[test]
+    fn any_change_to_a_read_value_names_only_the_variable(
+        before in "before-[a-z0-9]{0,12}",
+        after in "after-[a-z0-9]{8,12}",
+    ) {
+        let env = MapEnv::new().with_var("TZDIR", &before);
+        let first = captured(&ConfigSource::Ambient, env.clone(), &KEYS);
+
+        let message = first
+            .ensure_matches(&ConfigSource::Ambient, &env.with_var("TZDIR", &after), false)
+            .map_err(|err| err.to_string())
+            .err()
+            .unwrap_or_default();
+
+        prop_assert!(message.contains("TZDIR"), "{message}");
+        prop_assert!(!message.contains(&before) && !message.contains(&after), "{message}");
+    }
 }

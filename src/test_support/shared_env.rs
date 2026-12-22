@@ -85,7 +85,14 @@ pub(super) struct CapturedEnv {
 
 impl CapturedEnv {
     /// Captures what `recorder` saw whilst initializing from `source`.
-    pub(super) fn new(source: &ConfigSource, recorder: &RecordingEnv) -> Self {
+    ///
+    /// `selected_worker` is the worker a successful bootstrap chose. A failed
+    /// one reports none, so `PATH` is then searched again.
+    pub(super) fn new(
+        source: &ConfigSource,
+        recorder: &RecordingEnv,
+        selected_worker: Option<&Utf8PathBuf>,
+    ) -> Self {
         let reads = recorder
             .reads
             .lock()
@@ -94,7 +101,9 @@ impl CapturedEnv {
         Self {
             reads,
             config: matches!(source, ConfigSource::Ambient).then(|| load_config(&recorder.inner)),
-            discovered_worker: discover_worker(&recorder.inner),
+            discovered_worker: selected_worker
+                .cloned()
+                .or_else(|| discover_worker(&recorder.inner)),
         }
     }
 

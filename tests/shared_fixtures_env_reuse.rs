@@ -38,12 +38,18 @@ fn separate_injected_environments_share_one_cluster() {
     }
     first.expect("the cluster should start");
 
+    // Whatever the process already sets, the override must differ from it.
+    let other = if std::env::var_os("PG_MAX_CONNECTIONS").is_some_and(|value| value == "41") {
+        "42"
+    } else {
+        "41"
+    };
     let conflict =
-        shared_cluster_handle_in(injected_env_with([("PG_MAX_CONNECTIONS", Some("41"))]))
+        shared_cluster_handle_in(injected_env_with([("PG_MAX_CONNECTIONS", Some(other))]))
             .expect_err("a different setting must not reuse the cluster")
             .to_string();
     assert!(conflict.contains("PG_MAX_CONNECTIONS"), "{conflict}");
-    assert!(!conflict.contains("41"), "leaked a value: {conflict}");
+    assert!(!conflict.contains(other), "leaked a value: {conflict}");
     assert_eq!(
         ambient,
         std::env::vars_os().collect::<Vec<_>>(),

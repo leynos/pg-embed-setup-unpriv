@@ -207,7 +207,11 @@ fn shared_cluster_handle_with_origin(
     // unset so a later call can still take over the uninitialized singleton.
     if guard.origin.is_none() {
         record_origin(&mut guard.origin, requested);
-        guard.captured = Some(CapturedEnv::new(requested, &recorder));
+        let worker = result
+            .as_ref()
+            .ok()
+            .and_then(|handle| handle.bootstrap().worker_binary.as_ref());
+        guard.captured = Some(CapturedEnv::new(requested, &recorder, worker));
     }
     result
 }

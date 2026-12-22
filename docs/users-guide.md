@@ -1060,14 +1060,15 @@ unless an override names that variable. An empty `MapEnv` stages nothing.
 
 The two functions read different things:
 
-| Input                                                                | `shared_cluster_handle_in`                       | `shared_cluster_handle_with_config_in`           |
-| -------------------------------------------------------------------- | ------------------------------------------------ | ------------------------------------------------ |
-| `PgEnvCfg` settings, such as `PG_PORT`, and `.pg.toml`               | Read                                             | Not read; `config` supplies them                 |
-| `PG_EMBED_DURABLE`, `PG_EMBED_ORPHAN_WATCHER`, `PG_BINARY_CACHE_DIR` | Read                                             | Read                                             |
-| `PG_TEST_BACKEND`                                                    | Read                                             | Not read                                         |
-| Worker binary                                                        | `PG_EMBEDDED_WORKER`, then `pg_worker` on `PATH` | `with_worker_binary`, then `pg_worker` on `PATH` |
-| Shutdown timeout                                                     | `PG_SHUTDOWN_TIMEOUT_SECS`                       | `config`                                         |
-| Home, cache and time zone                                            | Read                                             | Read                                             |
+- `shared_cluster_handle_in` reads the `PgEnvCfg` settings, such as `PG_PORT`,
+  and `.pg.toml`. It takes the worker from `PG_EMBEDDED_WORKER`, then
+  `pg_worker` on `PATH`, and the shutdown timeout from
+  `PG_SHUTDOWN_TIMEOUT_SECS`. It also reads `PG_TEST_BACKEND`.
+- `shared_cluster_handle_with_config_in` reads none of those settings;
+  `config` supplies them and the shutdown timeout. It takes the worker from
+  `with_worker_binary`, then `pg_worker` on `PATH`.
+- Both read the home, cache and time zone locations, `PG_EMBED_DURABLE`,
+  `PG_EMBED_ORPHAN_WATCHER` and `PG_BINARY_CACHE_DIR`.
 
 With an explicit configuration, pass `injected_env().get("PG_EMBEDDED_WORKER")`
 to `with_worker_binary` to use the staged worker.
