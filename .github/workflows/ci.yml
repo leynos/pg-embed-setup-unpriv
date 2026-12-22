@@ -209,7 +209,7 @@ jobs:
           chmod 755 "$exe_dir"
           export PG_EMBEDDED_WORKER="$exe_dir/pg_worker"
 
-          # Build as the runner user with the job's sccache wrapper active, so
+          # Build as the runner user with sccache active, so
           # root never compiles and never talks to the runner-owned cache.
           # Nextest 0.9.122 expects Cargo’s legacy build-script output path.
           export CARGO_UNSTABLE_BUILD_DIR_NEW_LAYOUT=false

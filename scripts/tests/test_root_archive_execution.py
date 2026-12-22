@@ -1,4 +1,10 @@
-"""Exercise the root archive shell through observable stubbed commands."""
+"""Exercise the live root archive step from .github/workflows/ci.yml.
+
+Use ROOT_STEP and root_faults from root_archive_judge.py to identify and
+check the step, then run it through root_archive_harness.py to observe
+commands and cleanup. Mutations of the independent root_archive_fixture.py
+script check how the harness handles invalid invocations.
+"""
 
 from pathlib import Path
 from typing import Any

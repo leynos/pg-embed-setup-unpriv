@@ -1,4 +1,11 @@
-"""Run a root archive CI step against recording command stand-ins."""
+"""Run the root archive CI step against recording command stand-ins.
+
+install_stubs copies the programs from the adjacent root_archive_data
+directory so run_root_script needs no root privileges, live Cargo or Rust
+compilation. It returns a HarnessResult with the recorded events for
+test_root_archive_execution.py to check. remove_created clears leftover
+directories. The separate root_archive_judge.py checks the command contract.
+"""
 
 from __future__ import annotations
 
