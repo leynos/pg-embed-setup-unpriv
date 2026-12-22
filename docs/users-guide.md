@@ -555,7 +555,11 @@ of scope:
 <!-- tested-example: guide-handle-template-clone -->
 
 ```rust,no_run
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use pgtestkit::fixtures::shared_cluster_handle;
+
+static NEXT_DATABASE: AtomicUsize = AtomicUsize::new(0);
 
 fn main() -> pgtestkit::BootstrapResult<()> {
     let cluster = shared_cluster_handle()?;
@@ -564,7 +568,9 @@ fn main() -> pgtestkit::BootstrapResult<()> {
         Ok(())
     })?;
 
-    let name = format!("test_{}", std::process::id());
+    // Tests in one process need distinct names, as do separate processes.
+    let next = NEXT_DATABASE.fetch_add(1, Ordering::Relaxed);
+    let name = format!("test_{}_{next}", std::process::id());
     let database = cluster.temporary_database_from_template(name.as_str(), "app_template")?;
     assert!(database.url().contains(&name));
     Ok(())
@@ -780,8 +786,8 @@ fn main() -> pgtestkit::BootstrapResult<()> {
 }
 ```
 
-The failed callback still triggers the rollback described above, so the partial
-template is dropped.
+The failed callback still triggers the rollback described above, which attempts
+to drop the partial template and can fail while a connection to it is open.
 
 For versioned template names that automatically invalidate when migrations
 change, use the `hash_directory` helper to generate a content-based hash:

@@ -110,8 +110,8 @@ diff of the source misses items. Items marked `#[doc(hidden)]`, such as those in
    and print the lines present only in the old list:
 
    ```bash
-   cargo public-api -ss --rustdoc-json <old>.json | LC_ALL=C sort -u > old.txt
-   cargo public-api -ss --rustdoc-json <new>.json | LC_ALL=C sort -u > new.txt
+   cargo public-api -s --rustdoc-json <old>.json | LC_ALL=C sort -u > old.txt
+   cargo public-api -s --rustdoc-json <new>.json | LC_ALL=C sort -u > new.txt
    LC_ALL=C comm -23 old.txt new.txt
    ```
 

@@ -20,7 +20,7 @@ keeps a PostgreSQL installation directory that 0.4.0 to 0.6.3 wrote.
 | ------------------ | ------------------ | ------------------------------------------- |
 | Required if called | YAML configuration | Rewrite the file as TOML or JSON5 (1).      |
 | Required if called | JSON and JSON5     | With default features off, add `json5` (2). |
-| Required if named  | Stale installation | Stop its servers and delete it (3).         |
+| Required if called | Stale installation | If an error names one, delete it (3).       |
 | Optional           | Unused YAML files  | Remove stale files.                         |
 
 _Table 1: Obligations when moving from v0.9.0 to v0.9.1._
@@ -66,7 +66,9 @@ Releases 0.4.0 to 0.6.3 could write PostgreSQL trees without
 `share/timezone/UTC` or `Etc/UTC`. A stale binary cache entry is now repaired
 without any action. An installation directory in that state, with no good cache
 entry to overwrite it, fails the bootstrap with an error naming it. Stop any
-server running from that directory, delete it and retry. See
+server running from that directory. If `PG_DATA_DIR` or another directory worth
+keeping is inside it, move that out first, because deleting the installation
+directory removes it. Then delete the directory and retry. See
 [binary cache troubleshooting](cache.md#cache-entries-and-stale-time-zone-data).
 
 ## What does not need to change
