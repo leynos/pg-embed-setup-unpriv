@@ -1,6 +1,12 @@
 //! Tests for what a bootstrap does about incomplete trees.
 
-use std::{fs, io, thread};
+use std::{
+    fs,
+    io,
+    sync::atomic::{AtomicBool, Ordering},
+    thread,
+    time::Duration,
+};
 
 use camino::{Utf8Path, Utf8PathBuf};
 use color_eyre::eyre::eyre;
@@ -24,6 +30,8 @@ use crate::{
 
 const WHOLE: &[&str] = &["UTC", "Etc/UTC"];
 const VERSION: &str = "18.7.0";
+/// Enough files that a copy takes long enough to overlap the repair.
+const FILLER_FILES: usize = 100;
 
 /// A temporary directory and its UTF-8 path.
 #[fixture]
@@ -158,7 +166,7 @@ fn readers_overlapping_a_repair_never_copy_a_partial_tree(
     let (_temp, root) = scratch.expect("scratch directory");
     let fresh = root.join("fresh");
     write_tree(&fresh.join(VERSION), WHOLE).expect("write fresh tree");
-    for index in 0..400 {
+    for index in 0..FILLER_FILES {
         fs::write(fresh.join(VERSION).join(format!("bin/tool{index}")), "tool")
             .expect("write filler");
     }
@@ -166,20 +174,25 @@ fn readers_overlapping_a_repair_never_copy_a_partial_tree(
     write_entry(&cache.join(VERSION), &["Etc/UTC"]).expect("write stale entry");
     let config = BinaryCacheConfig::with_dir(cache);
 
+    let repaired = AtomicBool::new(false);
     thread::scope(|scope| {
         let readers: Vec<_> = (0..4)
             .map(|reader| {
-                let (root_dir, cache_config) = (&root, &config);
+                let (root_dir, cache_config, is_repaired) = (&root, &config, &repaired);
                 scope.spawn(move || {
-                    for attempt in 0..1000 {
+                    for attempt in 0.. {
+                        // Read first: a miss after the repair finished is a bug.
+                        let was_repaired = is_repaired.load(Ordering::SeqCst);
                         let target = root_dir.join(format!("reader-{reader}-{attempt}"));
                         let mut bootstrap = settings_at(&target);
                         if try_use_binary_cache(cache_config, &exact(), &mut bootstrap) {
                             return target.join(VERSION);
                         }
-                        thread::yield_now();
+                        assert!(!was_repaired, "the repaired entry was missed");
+                        // Paces the polling; the flag decides when to give up.
+                        thread::sleep(Duration::from_millis(2));
                     }
-                    panic!("no reader attempt ever hit the repaired entry");
+                    unreachable!("the attempts are unbounded")
                 })
             })
             .collect();
@@ -189,11 +202,16 @@ fn readers_overlapping_a_repair_never_copy_a_partial_tree(
             &settings_at(&fresh).settings,
             InstallOrigin::Reused,
         );
+        repaired.store(true, Ordering::SeqCst);
 
         for handle in readers {
             let copied = handle.join().expect("reader thread");
             assert_eq!(missing_timezone_file(&copied), None);
-            assert!(copied.join("bin/tool399").is_file());
+            assert!(
+                copied
+                    .join(format!("bin/tool{}", FILLER_FILES - 1))
+                    .is_file()
+            );
         }
     });
 }
