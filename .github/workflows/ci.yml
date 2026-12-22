@@ -55,7 +55,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Start CI telemetry
+        uses: leynos/shared-actions/.github/actions/ci-telemetry-start@46fdc6895e463f3b4eb6f015cdb983ba4b4e705f
       - name: Setup Rust
+        id: setup-rust
         uses: leynos/shared-actions/.github/actions/setup-rust@a84a9e93fef3e4698bc736833c0900e52a9fc3a1
         with:
           install-mold: 'true'
@@ -197,6 +200,11 @@ jobs:
           run_as_root cargo build --bin pg_worker
           install -m 755 "$PWD/target/debug/pg_worker" "$PG_EMBEDDED_WORKER"
           run_as_root make test
+      - name: Report CI telemetry
+        if: always()
+        uses: leynos/shared-actions/.github/actions/ci-telemetry-finish@46fdc6895e463f3b4eb6f015cdb983ba4b4e705f
+        with:
+          sccache-status: ${{ steps.setup-rust.outputs.sccache-status }}
   non-rust-gates:
     # The gates here read the repository and never compile Rust, so they run
     # beside `build-test` on a GitHub-hosted runner (free on a public
