@@ -3,21 +3,6 @@
 All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased
-
-### Stale binary cache entries
-
-- A binary cache entry that lacks `share/timezone/UTC` or `Etc/UTC`, as releases
-  0.4.0 to 0.6.3 could write, is no longer served. It counts as a miss and is
-  repaired from a fresh copy
-  ([#552](https://github.com/leynos/pg-embed-setup-unpriv/issues/552)). An
-  installation directory in the same state that no good cache entry overwrites
-  now fails the bootstrap with an error naming it; stop its servers and delete
-  it. See
-  [binary cache troubleshooting](docs/cache.md#cache-entries-and-stale-time-zone-data).
-- Copying into the cache or an installation directory replaces a symlink rather
-  than writing through it.
-
 ## 0.9.0
 
 The v0.9.0 release targets both `pg-embed-setup-unpriv` and `pgtestkit`, with
