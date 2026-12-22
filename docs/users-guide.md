@@ -155,9 +155,8 @@ To check what a test run sees:
 
 - A missing worker fails the first lifecycle operation with
   `BootstrapErrorKind::WorkerBinaryMissing` and a message beginning
-  `pg_worker binary not found`. Under root it fails earlier, at
-  bootstrap, with `PG_EMBEDDED_WORKER must be set when running with root
-  privileges`.
+  `pg_worker binary not found`. Under root it fails earlier, at bootstrap, with
+  `PG_EMBEDDED_WORKER must be set when running with root privileges`.
 - With `RUST_LOG=pg_embed::observability=info`, each operation logs
   `launching worker command` with a `worker` field holding the path in use. The
   test process must have a `tracing` subscriber installed to print it.
@@ -542,7 +541,9 @@ _Table 3: Fixture selection for `pgtestkit` test clusters._
 
 The two shared kinds are separate. `shared_cluster()` and
 `shared_cluster_handle()` each start their own cluster, so a process that uses
-both runs two. Pick one kind for a test binary.
+both runs two. Pick one kind for a test binary. To build the handle's cluster
+from a supplied environment, see
+[Shared clusters from a supplied environment](#shared-clusters-from-a-supplied-environment).
 
 With a handle, create the migrated template once and clone a database from it
 for each test. The `TemporaryDatabase` guard drops the clone when it goes out

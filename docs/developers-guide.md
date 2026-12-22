@@ -200,11 +200,13 @@ above the default per-test budget.
 `src/fixtures.rs` is the documented, supported home of the `rstest` fixtures
 (`test_cluster`, `shared_test_cluster`, `shared_test_cluster_handle`) and the
 shared-cluster helpers (`shared_cluster`, `shared_cluster_handle`,
-`shared_cluster_handle_with`). It re-exports each item from `test_support`, so
-the two paths name the same type. Add a new supported fixture here and in
-`test_support`, and pin it in the compile-time coercion block in
-`tests/test_cluster_fixture/unit_tests.rs`, so a dropped re-export fails the
-build.
+`shared_cluster_handle_with`, `shared_cluster_handle_in`,
+`shared_cluster_handle_with_config_in`) and the environment builders
+(`injected_env`, `injected_env_with`). It re-exports each item from
+`test_support`, so the two paths name the same type. Add a new supported
+fixture here and in `test_support`, and pin it in the compile-time coercion
+block in `tests/test_cluster_fixture/unit_tests.rs`, so a dropped re-export
+fails the build.
 
 `test_support` stays `#[doc(hidden)]` because it also holds the crate's own
 test plumbing — the `install_run_root_operation_hook` machinery,

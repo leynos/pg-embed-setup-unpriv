@@ -5,6 +5,28 @@ All notable changes to this crate are recorded here. The format follows
 
 ## Unreleased
 
+### Supplied environments
+
+- `fixtures::shared_cluster_handle_in` and
+  `fixtures::shared_cluster_handle_with_config_in` build the shared cluster
+  from a supplied environment. A later call whose environment differs in a
+  value bootstrap read returns a configuration error that names the variables.
+- `fixtures::injected_env` and `fixtures::injected_env_with` build those
+  environments from the process values and stage the worker binary.
+
+### Stale binary cache entries
+
+- A binary cache entry that lacks `share/timezone/UTC` or `Etc/UTC`, as releases
+  0.4.0 to 0.6.3 could write, is no longer served. It counts as a miss and is
+  repaired from a fresh copy
+  ([#552](https://github.com/leynos/pg-embed-setup-unpriv/issues/552)). An
+  installation directory in the same state that no good cache entry overwrites
+  now fails the bootstrap with an error naming it; stop its servers and delete
+  it. See
+  [binary cache troubleshooting](docs/cache.md#cache-entries-and-stale-time-zone-data).
+- Copying into the cache or an installation directory replaces a symlink rather
+  than writing through it.
+
 ### Changed messages
 
 - The missing-worker error now says how to install `pg_worker` with
