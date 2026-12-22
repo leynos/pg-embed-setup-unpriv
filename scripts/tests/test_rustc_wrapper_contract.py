@@ -133,6 +133,8 @@ def test_an_assignment_after_the_command_does_not_count() -> None:
 @pytest.mark.parametrize(
     ("old", "new"),
     [
+        ("--bin pg_worker", "pg_worker --bin"),
+        ('--workspace-remap "$PWD"', '"$PWD" --workspace-remap'),
         ("RUSTFLAGS='' PG_EMBED_REQUIRE_LIVE=1", "PG_EMBED_REQUIRE_LIVE=1"),
         ("export CARGO_UNSTABLE_BUILD_DIR_NEW_LAYOUT=false", ""),
         ('"$@"', "'$@'"),
@@ -181,6 +183,8 @@ def test_an_assignment_after_the_command_does_not_count() -> None:
         ),
     ],
     ids=[
+        "detached-worker-name",
+        "detached-workspace",
         "duplicate-doctest-flags",
         "incompatible-build-layout",
         "literal-forwarded-arguments",
@@ -228,7 +232,14 @@ def test_continued_command_cannot_be_interrupted(interruption: str) -> None:
 
 @pytest.mark.parametrize("run_index", [0, 1], ids=["before-first", "between-runs"])
 def test_doctests_must_follow_both_archive_runs(run_index: int) -> None:
-    """Running doctests before either privileged archive finishes is a fault."""
+    """Running doctests before either privileged archive finishes is a fault.
+
+    Parameters
+    ----------
+    run_index : int
+        Index of the privileged archive run before which doctests are inserted:
+        zero places them before the first run, and one between the runs.
+    """
     doctest = "RUSTFLAGS='' PG_EMBED_REQUIRE_LIVE=1 make test-doc\n"
     lines = _changed(doctest, "").splitlines(keepends=True)
     runs = [i for i, line in enumerate(lines) if line.startswith("run_as_root cargo nextest run")]
@@ -248,7 +259,17 @@ def test_doctests_must_follow_both_archive_runs(run_index: int) -> None:
 def test_shell_layout_preserves_only_complete_commands(
     boundary: int, padding: int, inserted: str
 ) -> None:
-    """Whitespace and comments are harmless only between complete commands."""
+    """Whitespace and comments are harmless only between complete commands.
+
+    Parameters
+    ----------
+    boundary : int
+        One-based insertion point between lines in the reference root script.
+    padding : int
+        Number of leading spaces added to the inserted line.
+    inserted : str
+        Empty text or a standalone comment inserted at the boundary.
+    """
     lines = _ROOT_SCRIPT.splitlines()
     continued = lines[boundary - 1].endswith("\\")
     lines.insert(boundary, " " * padding + inserted)
@@ -258,7 +279,14 @@ def test_shell_layout_preserves_only_complete_commands(
 
 @given(order=st.permutations(["build", "archive", "run", "doctest"]))
 def test_only_the_original_privilege_sequence_is_permitted(order: list[str]) -> None:
-    """Any permutation of build, archive, execution and doctest must preserve order."""
+    """Any permutation of build, archive, execution and doctest must preserve order.
+
+    Parameters
+    ----------
+    order : list[str]
+        Permutation of the four workflow stages: build, archive, run and
+        doctest.
+    """
     markers = ["cargo build", "cargo nextest archive", "run_as_root cargo", "RUSTFLAGS="]
     offsets = [_ROOT_SCRIPT.index(marker) for marker in markers] + [len(_ROOT_SCRIPT)]
     stages = ["build", "archive", "run", "doctest"]
@@ -274,7 +302,15 @@ def test_only_the_original_privilege_sequence_is_permitted(order: list[str]) -> 
     indent=st.text(alphabet=" \t", max_size=16),
 )
 def test_command_reindentation_preserves_the_sequence(line_index: int, indent: str) -> None:
-    """Changing leading whitespace on an existing line preserves the judgement."""
+    """Changing leading whitespace on an existing line preserves the judgement.
+
+    Parameters
+    ----------
+    line_index : int
+        Zero-based index of the reference script line to reindent.
+    indent : str
+        Replacement leading spaces or tabs for that line.
+    """
     lines = _ROOT_SCRIPT.splitlines()
     lines[line_index] = indent + lines[line_index].lstrip()
     faults = root_faults({"run": "\n".join(lines)})
@@ -284,6 +320,7 @@ def test_command_reindentation_preserves_the_sequence(line_index: int, indent: s
 @pytest.mark.parametrize(
     ("old", "new"),
     [
+        ("--bin pg_worker --all-features", "--all-features --bin pg_worker"),
         ("chmod 755", "chmod 0755"),
         ("--all-targets --all-features", "--all-features --all-targets"),
         ("install -m 755", "install -m 0755"),
@@ -291,6 +328,14 @@ def test_command_reindentation_preserves_the_sequence(line_index: int, indent: s
     ],
 )
 def test_equivalent_invocations_are_accepted(old: str, new: str) -> None:
-    """Mode spelling and argument spacing do not change the invocation."""
+    """Mode spelling and argument spacing do not change the invocation.
+
+    Parameters
+    ----------
+    old : str
+        Existing invocation fragment to replace in the root script.
+    new : str
+        Equivalent invocation fragment substituted for ``old``.
+    """
     faults = _faults_for(_changed(old, new))
     assert not faults, faults

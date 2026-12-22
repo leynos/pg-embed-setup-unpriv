@@ -1,5 +1,13 @@
-"""Record cargo invocations for the root archive workflow tests."""
+"""Stand in for Cargo while exercising the root archive workflow.
 
+The root archive harness puts this module first on ``PATH`` so its script
+invocations can be checked and recorded without compiling Rust or requiring
+root-only paths. It validates runner-side sccache use, creates placeholder
+worker and archive files, and reports root-run archive arguments to the shared
+recorder.
+"""
+
+import argparse
 import os
 import stat
 import sys
@@ -22,11 +30,16 @@ is_runner_command = args[:1] == ["build"] or args[:2] == ["nextest", "archive"]
 if is_runner_command and os.environ.get("RUSTC_WRAPPER") != "sccache":
     problems.append("runner command lost the sccache wrapper")
 if args[:1] == ["build"]:
-    if "--bin" in args and "pg_worker" in args:
-        target = cwd / "target" / "debug" / "pg_worker"
-    else:
+    parser = argparse.ArgumentParser(allow_abbrev=False, add_help=False)
+    parser.add_argument("--bin", required=True, choices=["pg_worker"])
+    parser.add_argument("--all-features", action="store_true", required=True)
+    try:
+        build = parser.parse_args(args[1:])
+    except SystemExit:
         record(event | {"problems": ["unsupported build"]})
-        sys.exit(2)
+        raise
+    event.update(binary=build.bin, all_features=build.all_features)
+    target = cwd / "target" / "debug" / build.bin
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     target.chmod(0o755)

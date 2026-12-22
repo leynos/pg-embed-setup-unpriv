@@ -1,4 +1,11 @@
-"""Record sudo invocations for the root archive workflow tests."""
+"""Model the workflow's sudo environment transition for harness tests.
+
+The root archive harness routes ``sudo -E env`` through this stand-in rather
+than changing the test process's privileges. It records the forwarded wrapper
+setting, applies the requested environment assignments, marks the child as
+running through sudo, and executes the command so other stand-ins can record
+the resulting root-side archive run.
+"""
 
 import os
 import sys

@@ -1,4 +1,10 @@
-"""Record make invocations for the root archive workflow tests."""
+"""Stand in for Make during root archive workflow execution tests.
+
+The root archive harness routes the workflow's doctest command through this
+module. It checks that doctests retain runner privileges, sccache and live-test
+enforcement, then sends the invocation and any contract failures to the shared
+recorder.
+"""
 
 import os
 import sys

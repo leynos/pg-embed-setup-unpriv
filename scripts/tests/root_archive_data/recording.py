@@ -1,4 +1,9 @@
-"""Append command events to the root archive harness log."""
+"""Collect observable events from root archive command stand-ins.
+
+The root archive harness configures the destination through ``RECORD``. Its
+stand-ins call :func:`record` to append JSON Lines describing invocations and
+contract failures, which the harness reads back as execution evidence.
+"""
 
 import json
 import os

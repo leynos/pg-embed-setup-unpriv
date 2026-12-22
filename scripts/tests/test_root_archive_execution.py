@@ -17,7 +17,14 @@ def _commands(result: HarnessResult, command: str) -> list[dict[str, Any]]:
 
 @pytest.fixture(scope="module")
 def live_script() -> str:
-    """Read the real step and check its invocation shape before recording it."""
+    """Read the real step and check its invocation shape before recording it.
+
+    Returns
+    -------
+    str
+        The shell script from the root archive workflow step, after its parsed
+        invocation shape has passed the root-step contract check.
+    """
     path = ".github/workflows/ci.yml"
     text = (Path(__file__).resolve().parents[2] / path).read_text(encoding="utf-8")
     workflow = Workflow.parse(path, text)
@@ -44,8 +51,8 @@ def _cargo_commands(result: HarnessResult, args: list[str]) -> list[dict[str, An
 def test_runner_builds_keep_sccache(root_result: HarnessResult) -> None:
     """The worker build runs as the runner with the inherited cache wrapper."""
     builds = _cargo_commands(root_result, ["build"])
-    assert [record["args"] for record in builds] == [
-        ["build", "--bin", "pg_worker", "--all-features"],
+    assert [(record["binary"], record["all_features"]) for record in builds] == [
+        ("pg_worker", True),
     ], 'the worker must be built with all features'
     assert [(record["sudo"], record["wrapper"]) for record in builds] == [
         (False, "sccache"),
@@ -153,6 +160,7 @@ def test_a_cleanup_failure_after_a_command_error_is_visible(tmp_path: Path) -> N
 @pytest.mark.parametrize(
     ("old", "new", "fragment"),
     [
+        ("--bin pg_worker", "pg_worker --bin", "unsupported build"),
         ('chmod 755 "$exe_dir"\n', "", "worker directory is not traversable"),
         (
             'install -m 755 "$PWD/target/debug/pg_worker"',
@@ -170,7 +178,7 @@ def test_a_cleanup_failure_after_a_command_error_is_visible(tmp_path: Path) -> N
             "runner command lost the sccache wrapper",
         ),
     ],
-    ids=["directory-mode", "install-mode", "archive-private", "runner-wrapper"],
+    ids=["invalid-worker-option", "directory-mode", "install-mode", "archive-private", "runner-wrapper"],
 )
 def test_stubbed_root_step_rejects_unsafe_shapes(
     tmp_path: Path, old: str, new: str, fragment: str

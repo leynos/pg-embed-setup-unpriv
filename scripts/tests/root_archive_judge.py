@@ -36,16 +36,30 @@ def _invocations(script: str) -> list[list[str]]:
     return [args for line in logical.splitlines() if (args := _command(line))]
 
 
+def _selection(args: list[str]) -> set[str]:
+    """Bind option values before comparing flags independently of order."""
+    remaining = iter(args)
+    options = set()
+    for flag in remaining:
+        if flag in {"--bin", "--features", "--workspace-remap"}:
+            value = next(remaining, "")
+            if not value or value.startswith("-"):
+                raise ValueError(f"missing value for {flag}")
+            flag = f"{flag}={value}"
+        if flag in options:
+            raise ValueError(f"duplicate option {flag}")
+        options.add(flag)
+    return options
+
+
 def _archive_options(args: list[str]) -> tuple[str, set[str]]:
-    """Separate the output path from the unordered Cargo selection flags."""
-    options = args.copy()
-    index = options.index("--archive-file")
-    path = options.pop(index + 1)
-    options.pop(index)
-    if "--features" in options:
-        index = options.index("--features")
-        options[index : index + 2] = ["--features=" + options[index + 1]]
-    return path, set(options)
+    """Extract the archive path without joining tokens across the option."""
+    index = args.index("--archive-file")
+    before = _selection(args[:index])
+    after = _selection(args[index + 2 :])
+    if before & after:
+        raise ValueError("duplicate selection across archive path")
+    return args[index + 1], before | after
 
 
 def _require(actual: object, expected: object, message: str) -> None:
@@ -91,7 +105,7 @@ def _check_archives(commands: list[list[str]]) -> None:
         )
         _require(
             _archive_options(run[4:]),
-            (path, {"--workspace-remap", "$PWD"}),
+            (path, {"--workspace-remap=$PWD"}),
             "archive or workspace mismatch",
         )
 
@@ -162,7 +176,7 @@ def _check_order(commands: list[list[str]]) -> None:
     build = _matching(commands, "cargo")[0]
     _require(build[1], "build", "expected worker build")
     _require(
-        set(build[2:]), {"--bin", "pg_worker", "--all-features"}, "worker selection"
+        _selection(build[2:]), {"--bin=pg_worker", "--all-features"}, "worker selection"
     )
     layout = ["export", "CARGO_UNSTABLE_BUILD_DIR_NEW_LAYOUT=false"]
     if commands.index(layout) > commands.index(build):

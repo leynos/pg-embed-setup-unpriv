@@ -1,4 +1,10 @@
-"""Record mktemp invocations for the root archive workflow tests."""
+"""Provide temporary directories for the root archive workflow harness.
+
+The harness routes the workflow's ``mktemp`` calls here so tests can observe
+the private archive and executable staging paths. This stand-in creates them
+under the harness-provided root, records their paths, and prints each path for
+the shell script to consume.
+"""
 
 import os
 import sys
