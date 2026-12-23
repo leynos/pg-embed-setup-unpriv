@@ -2583,7 +2583,7 @@ dependencies = [
 
 [[package]]
 name = "pgtestkit"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "camino",
  "cap-std",

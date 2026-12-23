@@ -16,8 +16,8 @@ environment variables, and no clean-up code.
 
 A [df12 Productions](https://df12.studio/) project.
 
-> **Formerly `pg-embed-setup-unpriv`.** The planned v0.9.0 release ships under
-> both names. It is the first release under `pgtestkit` and the final one under
+> **Formerly `pg-embed-setup-unpriv`.** v0.9.0 was published under both
+> names. It was the first release under `pgtestkit` and the final one under
 > `pg-embed-setup-unpriv`; later releases use only `pgtestkit`. Moving an
 > existing project means changing three names, which the
 > [migration guide](docs/v0-9-0-migration-guide.md#moving-from-pg-embed-setup-unpriv)
@@ -50,7 +50,7 @@ ______________________________________________________________________
 ### Installation
 
 Every cluster uses `pg_worker`. Install the matching release with
-`cargo binstall pgtestkit@0.9.0` and keep its binaries on `PATH`, or set
+`cargo binstall pgtestkit@0.9.1` and keep its binaries on `PATH`, or set
 `PG_EMBEDDED_WORKER` to the absolute path of that worker. Adding a Cargo
 dependency alone does not install executables.
 
@@ -60,7 +60,7 @@ Add the crate and `rstest` to `Cargo.toml` as test-only dependencies:
 
 ```toml
 [dev-dependencies]
-pgtestkit = "0.9.0"
+pgtestkit = "0.9.1"
 rstest = "0.28"
 ```
 
@@ -144,8 +144,8 @@ ______________________________________________________________________
 
 - [Users' guide](docs/users-guide.md) — from a first test to faster suites,
   configuration, extensions, and troubleshooting
-- [Migration guide](docs/v0-9-0-migration-guide.md) — moving from
-  `pg-embed-setup-unpriv` v0.8.0 to `pgtestkit` v0.9.0
+- [Migration guides](docs/migrations.md) — upgrading from any earlier release,
+  including the move from `pg-embed-setup-unpriv`
 - [Developers' guide](docs/developers-guide.md) — contributing and development
 - [Roadmap](docs/roadmap.md) — planned features and progress
 

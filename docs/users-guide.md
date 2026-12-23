@@ -43,7 +43,7 @@ _Table 1: Goals and the sections that serve them._
 ## Prerequisites
 
 Before running the first test, install the matching `pg_worker` executable with
-`cargo binstall pgtestkit@0.9.0`. Keep it on `PATH` or set `PG_EMBEDDED_WORKER`
+`cargo binstall pgtestkit@0.9.1`. Keep it on `PATH` or set `PG_EMBEDDED_WORKER`
 to its absolute path. A library dependency alone does not install the worker. A
 test launcher does not always inherit an interactive shell's `PATH`; see
 [Give test runs a path to `pg_worker`](#give-test-runs-a-path-to-pg_worker).
@@ -186,7 +186,7 @@ dependencies:
 
 ```toml
 [dev-dependencies]
-pgtestkit = "0.9.0"
+pgtestkit = "0.9.1"
 rstest = "0.28"
 ```
 
@@ -397,7 +397,7 @@ Enable the feature in the consuming crate's `Cargo.toml`:
 
 ```toml
 [dev-dependencies]
-pgtestkit = { version = "0.9.0", features = ["async-api"] }
+pgtestkit = { version = "0.9.1", features = ["async-api"] }
 ```
 
 The test project also needs its own `tokio` dev-dependency with the `macros` and
