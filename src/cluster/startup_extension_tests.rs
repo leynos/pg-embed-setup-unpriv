@@ -20,7 +20,7 @@ use super::{
     },
     *,
 };
-use crate::cluster::extension_hook::populate_cache_on_miss;
+use crate::cluster::{cache_validation::InstallOrigin, extension_hook::populate_cache_on_miss};
 
 fn assert_installed_between_setup_and_start(
     operations: &Mutex<Vec<String>>,
@@ -305,6 +305,7 @@ fn populate_cache_on_miss_only_populates_on_cache_miss(
     let hit = PostSetup {
         cache_config: &cache_config,
         cache_hit: true,
+        origin: InstallOrigin::Reused,
         install_lock: InstallLock::Held,
     };
     populate_cache_on_miss(hit, &bootstrap);
@@ -316,6 +317,7 @@ fn populate_cache_on_miss_only_populates_on_cache_miss(
     let miss = PostSetup {
         cache_config: &cache_config,
         cache_hit: false,
+        origin: InstallOrigin::Reused,
         install_lock: InstallLock::Held,
     };
     populate_cache_on_miss(miss, &bootstrap);

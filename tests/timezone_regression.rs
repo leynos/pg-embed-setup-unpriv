@@ -46,6 +46,8 @@ mod sandbox;
 mod serial;
 #[path = "support/skip.rs"]
 mod skip;
+#[path = "support/stale_cache_e2e.rs"]
+mod stale_cache_e2e;
 
 use cluster_skip::cluster_skip_message;
 use sandbox::TestSandbox;

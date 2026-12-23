@@ -8,7 +8,7 @@ use camino::Utf8Path;
 use color_eyre::eyre::Context;
 use tracing::{debug, warn};
 
-use super::copy::copy_dir_recursive;
+use super::{copy::copy_dir_recursive, validate::missing_timezone_file};
 use crate::error::BootstrapResult;
 
 /// Marker file name indicating a complete cache entry.
@@ -31,6 +31,7 @@ const LOG_TARGET: &str = "pg_embed::cache";
 /// # Errors
 ///
 /// Returns an error if:
+/// - `source` carries `share/timezone` without `UTC` or `Etc/UTC`
 /// - The cache directory cannot be created
 /// - Copying binaries fails
 /// - Writing the completion marker fails
@@ -55,8 +56,22 @@ pub fn populate_cache(
 
     log_populate_start(source, cache_dir, version);
 
+    let source_check = missing_timezone_file(source)
+        .with_context(|| format!("failed to check the time zone files of {source}"))?;
+    if let Some(missing) = source_check {
+        return Err(color_eyre::eyre::eyre!(
+            "not caching {source}: share/timezone/{missing} is missing"
+        )
+        .into());
+    }
+
     fs::create_dir_all(&version_dir)
         .with_context(|| format!("failed to create cache directory: {version_dir}"))?;
+    // An entry that cannot be read is not known to need repair.
+    missing_timezone_file(&version_dir)
+        .with_context(|| format!("failed to check the cache entry: {version_dir}"))?;
+    // An entry being repaired must not look complete until it is.
+    remove_completion_marker(&version_dir)?;
 
     copy_dir_recursive(source.as_std_path(), version_dir.as_std_path())
         .with_context(|| format!("failed to copy binaries to cache: {version_dir}"))?;
@@ -86,6 +101,17 @@ fn log_populate_complete(version: &str, version_dir: &Utf8Path) {
         path = %version_dir,
         "cache population completed"
     );
+}
+
+/// Removes the completion marker, if the entry has one.
+fn remove_completion_marker(cache_path: &Utf8Path) -> BootstrapResult<()> {
+    let marker = cache_path.join(COMPLETION_MARKER);
+    match fs::remove_file(&marker) {
+        Err(err) if err.kind() != std::io::ErrorKind::NotFound => Err(err)
+            .with_context(|| format!("failed to remove cache completion marker: {marker}"))
+            .map_err(Into::into),
+        _ => Ok(()),
+    }
 }
 
 /// Writes the completion marker to indicate a valid cache entry.

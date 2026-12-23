@@ -7,7 +7,10 @@ use camino::Utf8PathBuf;
 use postgresql_embedded::{Settings, VersionReq};
 use tracing::{debug, info, warn};
 
-use super::installation;
+use super::{
+    cache_diagnostics::{warn_rejected_entry, warn_skipped_entry},
+    installation,
+};
 use crate::{
     TestBootstrapSettings,
     cache::{
@@ -163,8 +166,10 @@ pub(super) fn try_use_binary_cache(
     let Some((version, _source_dir)) = find_matching_cached_version(&config.cache_dir, version_req)
     else {
         log_no_matching_version(version_req);
+        warn_rejected_entry(&config.cache_dir, version_req);
         return false;
     };
+    warn_skipped_entry(&config.cache_dir, version_req, &version);
 
     let Ok(_lock) = CacheLock::acquire_shared(&config.cache_dir, &version) else {
         log_lock_acquisition_failed(&version);
@@ -182,17 +187,22 @@ pub(super) fn try_use_binary_cache(
     }
 }
 
-/// Attempts to populate the cache with binaries from the installation directory.
-///
-/// This is called after a successful setup to cache the downloaded binaries for future use.
-pub(super) fn try_populate_binary_cache(config: &BinaryCacheConfig, settings: &Settings) {
-    // Find the actual installed version directory
+/// Returns whether the cache already holds a usable entry for `version`.
+fn is_cached(config: &BinaryCacheConfig, version: &str) -> bool {
+    matches!(
+        check_cache(&config.cache_dir, version),
+        CacheLookupResult::Hit { .. }
+    )
+}
+
+/// Finds the installed version directory and the version it holds.
+fn locate_installed_version(settings: &Settings) -> Option<(std::path::PathBuf, String)> {
     let Some(installed_dir) = installation::resolve_installed_dir(settings) else {
         debug!(
             target: LOG_TARGET,
             "no installed directory found, skipping cache population"
         );
-        return;
+        return None;
     };
 
     // Extract version from the installed directory name
@@ -202,14 +212,21 @@ pub(super) fn try_populate_binary_cache(config: &BinaryCacheConfig, settings: &S
             path = %installed_dir.display(),
             "could not extract version from path, skipping cache population"
         );
+        return None;
+    };
+    Some((installed_dir, version))
+}
+
+/// Attempts to populate the cache with binaries from the installation directory.
+///
+/// This is called after a successful setup to cache the downloaded binaries for future use.
+pub(super) fn try_populate_binary_cache(config: &BinaryCacheConfig, settings: &Settings) {
+    let Some((installed_dir, version)) = locate_installed_version(settings) else {
         return;
     };
 
     // Check if already cached (avoid redundant work)
-    if matches!(
-        check_cache(&config.cache_dir, &version),
-        CacheLookupResult::Hit { .. }
-    ) {
+    if is_cached(config, &version) {
         debug!(
             target: LOG_TARGET,
             version = %version,
@@ -229,10 +246,7 @@ pub(super) fn try_populate_binary_cache(config: &BinaryCacheConfig, settings: &S
     };
 
     // Double-check after acquiring lock (another process may have populated)
-    if matches!(
-        check_cache(&config.cache_dir, &version),
-        CacheLookupResult::Hit { .. }
-    ) {
+    if is_cached(config, &version) {
         debug!(
             target: LOG_TARGET,
             version = %version,
