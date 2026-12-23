@@ -1,5 +1,8 @@
 # Migration guide: v0.8.0 to v0.9.0
 
+Upgrading across several releases? Apply each guide in turn; see the
+[migration guide index](migrations.md).
+
 ## Who should read this
 
 Read this guide if a project depends on `pg-embed-setup-unpriv` 0.8.0 and is
@@ -131,8 +134,17 @@ matching setup binary and `pg_worker`.
 
 The library no longer changes the caller's process environment. The prepared
 `HOME`, XDG, `PGPASSFILE`, `TZ` and `TZDIR` values travel to the worker in its
-request. `ScopedEnv`, `test_support::scoped_env`, and
+request. `ScopedEnv`, `test_support::scoped_env`,
+`test_support::ensure_worker_env`, `ClusterGuard::with_worker_guard`, and
 `TestCluster::with_worker_guard` have been removed.
+
+`ensure_worker_env()` set `PG_EMBEDDED_WORKER` for root test runs. Delete the
+call and the guard it returned, and let discovery find the worker: set
+`PG_EMBEDDED_WORKER` or `PATH` in the environment that starts the tests, or in
+the injected environment, or name it with
+`TestBootstrapConfig::with_worker_binary`. See
+[Give test runs a path to `pg_worker`](users-guide.md#give-test-runs-a-path-to-pg_worker).
+The two `with_worker_guard` methods need no replacement.
 
 Environment-reading entry points now have injected counterparts, including
 `run_with_env`, `bootstrap_for_tests_with_env`,
@@ -307,7 +319,8 @@ process-environment handling have the changes described above.
 - [ ] When moving to `pgtestkit`, change the package, crate path, and setup
       command names.
 - [ ] Optionally move fixture imports from `test_support` to `fixtures`.
-- [ ] Review whether your recorder maps the five new extension metrics by name.
+- [ ] Review whether a metrics recorder maps the five new extension metrics by
+      name.
 
 ## Common errors and fixes
 

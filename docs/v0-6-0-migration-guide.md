@@ -1,5 +1,8 @@
 # v0.6.0 migration guide
 
+Upgrading across several releases? Apply each guide in turn; see the
+[migration guide index](migrations.md).
+
 This guide covers migration from `v0.5.0` to `v0.6.0`. It is organized by the
 change a consumer has to make, breaking changes first.
 

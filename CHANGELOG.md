@@ -22,6 +22,61 @@ All notable changes to this crate are recorded here. The format follows
   `default-features = false` and loads `.json` or `.json5` files must now ask
   for `json5`.** See the [v0.9.1 upgrade note](docs/v0-9-1-migration-guide.md).
 
+### Supplied environments
+
+- `fixtures::shared_cluster_handle_in` and
+  `fixtures::shared_cluster_handle_with_config_in` build the shared cluster
+  from a supplied environment. A later call whose environment differs in a
+  value bootstrap read returns a configuration error that names the variables.
+- `fixtures::injected_env` and `fixtures::injected_env_with` build those
+  environments from the process values and stage the worker binary.
+
+### Stale binary cache entries
+
+- A binary cache entry that lacks `share/timezone/UTC` or `Etc/UTC`, as releases
+  0.4.0 to 0.6.3 could write, is no longer served. It counts as a miss and is
+  repaired from a fresh copy
+  ([#552](https://github.com/leynos/pg-embed-setup-unpriv/issues/552)). An
+  installation directory in the same state that no good cache entry overwrites
+  now fails the bootstrap with an error naming it. Before deleting it, follow
+  the
+  [v0.9.1 upgrade note](docs/v0-9-1-migration-guide.md#3-delete-a-stale-installation-directory),
+  which protects data and the stored password. See
+  [binary cache troubleshooting](docs/cache.md#cache-entries-and-stale-time-zone-data).
+- A tree that cannot be read is not treated as stale. An unreadable cache entry
+  is left alone with a warning, and an unreadable installation fails the
+  bootstrap with the I/O error.
+- Copying into the cache or an installation directory replaces a symlink rather
+  than writing through it.
+
+### Changed messages
+
+- The missing-worker error now says how to install `pg_worker` with
+  `cargo binstall`, as well as from source, and names
+  `TestBootstrapConfig::with_worker_binary`.
+
+### Cleanup fixes
+
+- `TemporaryDatabase::drop_database` and `force_drop` clean up once. The
+  consumed guard no longer tries again, which logged a spurious warning (#542).
+
+### Platform support
+
+- Ubuntu 26.04 is supported according to the PostgreSQL archive version; the
+  users' guide records which archives need host libraries (#534).
+
+### Documentation
+
+- The users' guide explains how to name `pg_worker` for test launchers that do
+  not inherit `PATH` (#520), and that the `pgtestkit` command needs it (#526).
+- The v0.9.0 migration guide and this change log list every removed public item
+  (#521).
+- A [migration guide index](docs/migrations.md) covers upgrades across several
+  releases (#524).
+- The users' guide corrects how far a shared cluster is shared under
+  `cargo nextest`, distinguishes the two shared clusters, and shows cloning a
+  template through a handle and keeping the source of a migration error (#553).
+
 ## 0.9.0
 
 The v0.9.0 release targets both `pg-embed-setup-unpriv` and `pgtestkit`, with
@@ -50,8 +105,11 @@ releases use only `pgtestkit`.
   its path with `TestBootstrapConfig::with_worker_binary`.
 - The library no longer changes the caller's process environment. The prepared
   `HOME`, XDG, `PGPASSFILE`, `TZ`, and `TZDIR` values travel to the worker in
-  the request payload. `ScopedEnv`, `test_support::scoped_env`, and
-  `TestCluster::with_worker_guard` are removed.
+  the request payload. `ScopedEnv`, `test_support::scoped_env`,
+  `test_support::ensure_worker_env`, `ClusterGuard::with_worker_guard`, and
+  `TestCluster::with_worker_guard` are removed. In place of
+  `ensure_worker_env`, name the worker with `PG_EMBEDDED_WORKER`, `PATH`, or
+  `TestBootstrapConfig::with_worker_binary`.
 - Environment-aware entry points are added: `run_with_env`,
   `bootstrap_for_tests_with_env`, `bootstrap_for_tests_with_config_and_env`, the
   `TestCluster` `*_with_env` and `*_with_config_and_env` constructors, and

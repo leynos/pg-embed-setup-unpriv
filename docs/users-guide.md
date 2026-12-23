@@ -36,7 +36,7 @@ first three sections in order; everything after that stands alone.
 | Keep a flaky network from failing a CI run  | [Transient bootstrap failures in CI](#transient-bootstrap-failures-in-ci)                      |
 | Work out why a bootstrap failed             | [Troubleshooting](#troubleshooting)                                                            |
 | Move an existing project from 0.9.0         | [v0.9.1 upgrade note](v0-9-1-migration-guide.md)                                               |
-| Move an existing project from 0.8.0         | [v0.9.0 migration guide](v0-9-0-migration-guide.md)                                            |
+| Upgrade across several releases             | [Migration guides](migrations.md)                                                              |
 
 _Table 1: Goals and the sections that serve them._
 
@@ -44,7 +44,9 @@ _Table 1: Goals and the sections that serve them._
 
 Before running the first test, install the matching `pg_worker` executable with
 `cargo binstall pgtestkit@0.9.0`. Keep it on `PATH` or set `PG_EMBEDDED_WORKER`
-to its absolute path. A library dependency alone does not install the worker.
+to its absolute path. A library dependency alone does not install the worker. A
+test launcher does not always inherit an interactive shell's `PATH`; see
+[Give test runs a path to `pg_worker`](#give-test-runs-a-path-to-pg_worker).
 
 ### Host requirements
 
@@ -75,6 +77,99 @@ to its absolute path. A library dependency alone does not install the worker.
   are not applied there.
 - Windows on ARM is not a supported target because the upstream PostgreSQL
   binary archive does not provide `aarch64-pc-windows-msvc` binaries.
+
+### Give test runs a path to `pg_worker`
+
+`cargo binstall pgtestkit` and `cargo install pgtestkit` put `pgtestkit` and
+`pg_worker` in `$CARGO_HOME/bin`, which is `~/.cargo/bin` by default
+(`%USERPROFILE%\.cargo\bin` on Windows). An install root chosen with `--root`,
+`CARGO_INSTALL_ROOT`, or the `install.root` setting, or a directory given to
+`cargo binstall --install-path`, takes its place.
+
+An interactive shell usually has that directory on `PATH`. IDE test runners,
+`systemd` units, container entry points, `sudo` sessions and CI steps in
+another shell often do not, and then an installed worker is reported as
+missing. Name it in one of the ways below. `PG_EMBEDDED_WORKER` takes an
+absolute path to the executable, not to its directory.
+
+For tests that Cargo or `cargo nextest` starts, set it in `.cargo/config.toml`.
+Cargo does not expand `~` or `$HOME` here, so write the full path:
+
+<!-- tested-example: guide-worker-cargo-config -->
+
+```toml
+[env]
+PG_EMBEDDED_WORKER = "/home/me/.cargo/bin/pg_worker"
+```
+
+In a GitHub Actions job, set it on the step that runs the tests:
+
+<!-- tested-example: guide-worker-ci-step -->
+
+```yaml
+- name: Test
+  env:
+    PG_EMBEDDED_WORKER: /home/runner/.cargo/bin/pg_worker
+  run: cargo nextest run
+```
+
+In a shell script or a container entry point, export it:
+
+<!-- tested-example: guide-worker-export -->
+
+```bash
+export PG_EMBEDDED_WORKER="$HOME/.cargo/bin/pg_worker"
+```
+
+`sudo` normally resets the environment. Preserve the variable, assigning it
+first so that the value names the invoking user's installation:
+
+<!-- tested-example: guide-worker-sudo -->
+
+```bash
+export PG_EMBEDDED_WORKER="$HOME/.cargo/bin/pg_worker"
+sudo --preserve-env=PG_EMBEDDED_WORKER ./run-tests
+```
+
+The `sudoers` policy must permit that option. A root run also needs a worker
+that the `nobody` account can reach and execute; a home directory is often
+closed to it, so copy the worker to a directory such as `/usr/local/bin` and
+name that copy. In a `systemd` unit, use an `Environment=` line.
+
+A harness that builds its own `TestBootstrapConfig` names the worker in code.
+Such a configuration does **not** read `PG_EMBEDDED_WORKER`: it uses the path
+given here, and otherwise searches `PATH`.
+
+<!-- tested-example: guide-worker-explicit-path -->
+
+```rust,no_run
+use pgtestkit::{PgEnvCfg, TestBootstrapConfig, TestCluster};
+
+fn main() -> pgtestkit::BootstrapResult<()> {
+    let config = TestBootstrapConfig::new(PgEnvCfg::default())
+        .with_worker_binary("/usr/local/bin/pg_worker");
+    let cluster = TestCluster::new_with(config)?;
+    drop(cluster);
+    Ok(())
+}
+```
+
+To check what a test run sees:
+
+- A missing worker fails the first lifecycle operation with
+  `BootstrapErrorKind::WorkerBinaryMissing` and a message beginning
+  `pg_worker binary not found`. Under root it fails earlier, at bootstrap, with
+  `PG_EMBEDDED_WORKER must be set when running with root privileges`.
+- With `RUST_LOG=pg_embed::observability=info`, each operation logs
+  `launching worker command` with a `worker` field holding the path in use. The
+  test process must have a `tracing` subscriber installed to print it.
+- A worker of another release earlier on `PATH` is used in preference to the
+  one installed beside `pgtestkit`. The worker cannot report its version, so
+  install both from the same release and remove older copies.
+
+`pgtestkit` does not search `~/.cargo/bin` or `$CARGO_HOME` on its own. Which
+worker runs stays a decision of the environment or the configuration, so that a
+stale copy in a well-known directory is never picked up unasked.
 
 ## First test
 
@@ -353,7 +448,7 @@ async executor.
 ## Faster test suites
 
 Starting a cluster for every test gives perfect isolation and costs seconds
-each time. Most suites need less: one cluster for the whole test binary and a
+each time. Most suites need less: one cluster for the whole test process and a
 database per test. This section builds up to that pattern in three steps.
 
 1. Share one cluster with the `shared_test_cluster` fixture.
@@ -364,12 +459,18 @@ database per test. This section builds up to that pattern in three steps.
 [Performance comparison](#performance-comparison) summarizes what each step
 buys, so a suite can stop at whichever step is fast enough.
 
+How far a shared cluster is shared depends on the test runner. `cargo test`
+runs all the tests of one test binary in one process, so they share it.
+[`cargo nextest` runs each test in its own process](https://nexte.st/docs/design/how-it-works/),
+so each test bootstraps a cluster of its own, and the fixtures below save
+nothing between tests. No fixture reuses a cluster across processes.
+
 ### Shared cluster fixture for fast test isolation
 
 When test execution time is critical, use the `shared_test_cluster` fixture
 instead of `test_cluster`. The shared fixture initializes a single `PostgreSQL`
-cluster on first access and reuses it across all tests in the same binary,
-eliminating per-test bootstrap overhead.
+cluster on first access and reuses it for every later test in the same process,
+eliminating per-test bootstrap overhead under `cargo test`.
 
 <!-- tested-example: guide-shared-fixture -->
 
@@ -426,17 +527,55 @@ fn main() -> pgtestkit::BootstrapResult<()> {
 ```
 
 A third fixture, `shared_test_cluster_handle`, yields a
-`&'static ClusterHandle` to the same shared cluster. The handle is `Send` and
-`Sync`, so use it when a test passes the cluster to another thread or task.
+`&'static ClusterHandle`, and `fixtures::shared_cluster_handle()` returns the
+same value to code that does not use `rstest`, with errors to handle instead of
+a panic. The handle is `Send` and `Sync`, so use it when a test passes the
+cluster to another thread or task, or under an `rstest` timeout.
 
-**When to use each fixture:**
+**Which fixture to use:**
 
-| Fixture               | Use case                                          |
-| --------------------- | ------------------------------------------------- |
-| `test_cluster`        | Tests that modify cluster-level settings or state |
-| `shared_test_cluster` | Tests that only need database-level isolation     |
+| Need                                            | `rstest` fixture             | Without `rstest`                                        | Cluster             |
+| ----------------------------------------------- | ---------------------------- | ------------------------------------------------------- | ------------------- |
+| Change cluster-level settings or state          | `test_cluster`               | `TestCluster::new()`                                    | One per call        |
+| Database-level isolation, using `TestCluster`   | `shared_test_cluster`        | `shared_cluster()`                                      | Shared, first kind  |
+| Database-level isolation, using a `Send` handle | `shared_test_cluster_handle` | `shared_cluster_handle()`, `shared_cluster_handle_with` | Shared, second kind |
 
 _Table 3: Fixture selection for `pgtestkit` test clusters._
+
+The two shared kinds are separate. `shared_cluster()` and
+`shared_cluster_handle()` each start their own cluster, so a process that uses
+both runs two. Pick one kind for a test binary. To build the handle's cluster
+from a supplied environment, see
+[Shared clusters from a supplied environment](#shared-clusters-from-a-supplied-environment).
+
+With a handle, create the migrated template once and clone a database from it
+for each test. The `TemporaryDatabase` guard drops the clone when it goes out
+of scope:
+
+<!-- tested-example: guide-handle-template-clone -->
+
+```rust,no_run
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use pgtestkit::fixtures::shared_cluster_handle;
+
+static NEXT_DATABASE: AtomicUsize = AtomicUsize::new(0);
+
+fn main() -> pgtestkit::BootstrapResult<()> {
+    let cluster = shared_cluster_handle()?;
+    cluster.ensure_template_exists("app_template", |_database| {
+        // Run migrations on `_database` here.
+        Ok(())
+    })?;
+
+    // Tests in one process need distinct names, as do separate processes.
+    let next = NEXT_DATABASE.fetch_add(1, Ordering::Relaxed);
+    let name = format!("test_{}_{next}", std::process::id());
+    let database = cluster.temporary_database_from_template(name.as_str(), "app_template")?;
+    assert!(database.url().contains(&name));
+    Ok(())
+}
+```
 
 The shared cluster is particularly effective when combined with template
 databases (see "Database lifecycle management" below) to reduce per-test
@@ -611,6 +750,44 @@ fn main() -> pgtestkit::BootstrapResult<()> {
     Ok(())
 }
 ```
+
+The setup callback returns `BootstrapResult<()>`. Convert a migration error by
+wrapping it in a report rather than formatting it into a message, so that its
+type and source chain survive. This needs `color-eyre` among the project's
+dependencies; `thiserror` here stands for whatever defines the migration error.
+
+<!-- tested-example: guide-template-error-source -->
+
+```rust,no_run
+use pgtestkit::{BootstrapError, TestCluster};
+
+#[derive(Debug, thiserror::Error)]
+#[error("migration {version} failed")]
+struct MigrationError {
+    version: u32,
+}
+
+fn migrate(_database: &str) -> Result<(), MigrationError> {
+    Err(MigrationError { version: 3 })
+}
+
+fn main() -> pgtestkit::BootstrapResult<()> {
+    let cluster = TestCluster::new()?;
+    let outcome = cluster.ensure_template_exists("migrated_template", |database| {
+        migrate(database).map_err(|error| BootstrapError::from(color_eyre::Report::new(error)))
+    });
+
+    if let Err(error) = outcome {
+        let report = error.into_report();
+        let cause = report.downcast_ref::<MigrationError>();
+        assert!(cause.is_some_and(|migration| migration.version == 3));
+    }
+    Ok(())
+}
+```
+
+The failed callback still triggers the rollback described above, which attempts
+to drop the partial template and can fail while a connection to it is open.
 
 For versioned template names that automatically invalidate when migrations
 change, use the `hash_directory` helper to generate a content-based hash:
@@ -1242,6 +1419,10 @@ The `pgtestkit` binary prepares a cluster from a shell without starting a
 server. Use it to stage PostgreSQL before handing control to less-privileged
 workers, or to [warm the caches](#warm-the-caches-before-the-tests-run) in a CI
 step so the tests need no network.
+
+The `pgtestkit` command needs `pg_worker` as much as a test does: install it on
+`PATH`, or set `PG_EMBEDDED_WORKER` to its absolute path, even when the command
+only prepares a cluster.
 
 Tagged releases publish both CLI binaries, `pgtestkit` and `pg_worker`, in
 `cargo binstall` archives for:
@@ -1936,11 +2117,12 @@ otherwise fail with `ClusterPasswordMissing`.
 ## Transient bootstrap failures in CI
 
 A shared cluster (`shared_cluster()`, `shared_cluster_handle()` and the
-fixtures built on them) remembers a failed bootstrap for the rest of the test
-process, so every later test in that binary reports the same failure. Under
-`cargo nextest`, each test binary runs in its own process and starts its own
-shared cluster. Two measures stop one network hiccup from failing a whole
-binary.
+fixtures built on them) remembers a failed bootstrap for the rest of its
+process. Under `cargo test`, every later test in that binary therefore reports
+the same failure. Under `cargo nextest`,
+[each test runs in its own process](https://nexte.st/docs/design/how-it-works/)
+and bootstraps its own cluster, so a cached failure reaches no other test. Two
+measures limit what one network hiccup can fail.
 
 ### Bounded retry
 
@@ -2004,11 +2186,13 @@ settings as the test step:
   run: cargo nextest run
 ```
 
-Install the binary at the version of the library the tests use, for example with
-`cargo binstall pgtestkit@<version>`. Cache population is best effort: it is
-skipped when the cache lock cannot be taken. To prove the tests will not
-download, assert that the cache directory holds a complete entry after the warm
-step.
+Install the binaries at the version of the library the tests use, for example
+with `cargo binstall pgtestkit@<version>`, which installs `pgtestkit` and
+`pg_worker` together. The warm step fails without the worker, so keep the two on
+`PATH` or set `PG_EMBEDDED_WORKER` on that step. Cache population is best
+effort: it is skipped when the cache lock cannot be taken. To prove the tests
+will not download, assert that the cache directory holds a complete entry after
+the warm step.
 
 ## Observability
 
@@ -2132,6 +2316,7 @@ below collects the cases that have no better home.
 | `password authentication failed`, or `ClusterPasswordMissing`   | [Reusing an existing cluster](#reusing-an-existing-cluster)                                          |
 | `Cannot start a runtime from within a runtime`                  | [Async API for `#[tokio::test]` contexts](#async-api-for-tokiotest-contexts)                         |
 | A configuration file error naming `PG_CONFIG_PATH` or `extends` | [Configuration files](#configuration-files), [v0.9.0 migration guide](v0-9-0-migration-guide.md)     |
+| `pg_worker binary not found`, or `WorkerBinaryMissing`          | [Give test runs a path to `pg_worker`](#give-test-runs-a-path-to-pg_worker)                          |
 | Every test in a binary reports the same bootstrap failure       | [Transient bootstrap failures in CI](#transient-bootstrap-failures-in-ci)                            |
 | `drop_database` fails, or databases pile up in a shared cluster | [Database cleanup strategies](#database-cleanup-strategies)                                          |
 | A server left running after a test process was killed           | [Per-cluster data directories](#per-cluster-data-directories)                                        |

@@ -20,7 +20,12 @@ use cap_std::{ambient_authority, fs::Dir};
 use color_eyre::eyre::{Context, ContextCompat, Result, bail, ensure};
 use documentation_examples::{DocumentedExample, documented_example, load_documented_examples};
 use pgtestkit::PgEnvCfg;
-use recipe_contracts::{assert_ci_example, assert_extension_environment};
+use recipe_contracts::{
+    assert_ci_example,
+    assert_extension_environment,
+    assert_worker_cargo_config,
+    assert_worker_ci_step,
+};
 
 /// The package name the previous release was published under.
 ///
@@ -44,6 +49,9 @@ const SHELL_EXAMPLES_TESTED_ELSEWHERE: &[(&str, &str)] = &[
     ),
     ("migration-unset-selector", "documentation_migration_errors"),
 ];
+
+/// The export the guide gives for naming the worker in a shell.
+const WORKER_EXPORT: &str = "export PG_EMBEDDED_WORKER=\"$HOME/.cargo/bin/pg_worker\"\n";
 
 /// `PG_*` variables read outside `PgEnvCfg`.
 const AMBIENT_VARIABLES: &[&str] = &[
@@ -274,6 +282,10 @@ fn assert_shell_example(example: &DocumentedExample) -> Result<()> {
         "readme-run-tests" | "guide-first-test-run" => "cargo test\n".to_owned(),
         "guide-binstall" => format!("cargo binstall {package}\n"),
         "guide-platform-linker-build" => "RUSTFLAGS=\"\" cargo build --release\n".to_owned(),
+        "guide-worker-export" => WORKER_EXPORT.to_owned(),
+        "guide-worker-sudo" => {
+            format!("{WORKER_EXPORT}sudo --preserve-env=PG_EMBEDDED_WORKER ./run-tests\n")
+        }
         "guide-extensions-environment" => return assert_extension_environment(example),
         _ => return assert_tested_elsewhere(example),
     };
@@ -327,6 +339,7 @@ fn assert_error_text(example: &DocumentedExample) -> Result<()> {
 fn assert_contract(example: &DocumentedExample, library: &str) -> Result<()> {
     match example.language() {
         "rust" => assert_rust_example_is_compiled(example, library),
+        "toml" if example.id == "guide-worker-cargo-config" => assert_worker_cargo_config(example),
         "toml" => assert_dependency_snippet(example),
         "sh" | "bash" => assert_shell_example(example),
         "gherkin" if example.id == "guide-bdd-feature" => {
@@ -337,6 +350,7 @@ fn assert_contract(example: &DocumentedExample, library: &str) -> Result<()> {
             );
             Ok(())
         }
+        "yaml" if example.id == "guide-worker-ci-step" => assert_worker_ci_step(example),
         "yaml" => assert_ci_example(example),
         "mermaid" => assert_diagram(example),
         "text" => assert_error_text(example),

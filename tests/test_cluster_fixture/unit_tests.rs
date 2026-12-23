@@ -147,6 +147,7 @@ const _: () = {
 /// `impl Trait` argument is fixed to `TestBootstrapConfig` to name a pointer
 /// type. No helper is called, so no cluster starts.
 const _: () = {
+    use ortho_config::MapEnv;
     use pgtestkit::{
         BootstrapResult,
         ClusterHandle,
@@ -156,6 +157,8 @@ const _: () = {
         test_support,
     };
 
+    type NoOverrides = [(&'static str, Option<&'static str>); 0];
+
     let _: fn() -> BootstrapResult<&'static TestCluster> = fixtures::shared_cluster;
     let _: fn() -> BootstrapResult<&'static TestCluster> = test_support::shared_cluster;
     let _: fn() -> BootstrapResult<&'static ClusterHandle> = fixtures::shared_cluster_handle;
@@ -164,6 +167,19 @@ const _: () = {
         fixtures::shared_cluster_handle_with;
     let _: fn(TestBootstrapConfig) -> BootstrapResult<&'static ClusterHandle> =
         test_support::shared_cluster_handle_with;
+
+    let _: fn(MapEnv) -> BootstrapResult<&'static ClusterHandle> =
+        fixtures::shared_cluster_handle_in;
+    let _: fn(MapEnv) -> BootstrapResult<&'static ClusterHandle> =
+        test_support::shared_cluster_handle_in;
+    let _: fn(TestBootstrapConfig, MapEnv) -> BootstrapResult<&'static ClusterHandle> =
+        fixtures::shared_cluster_handle_with_config_in;
+    let _: fn(TestBootstrapConfig, MapEnv) -> BootstrapResult<&'static ClusterHandle> =
+        test_support::shared_cluster_handle_with_config_in;
+    let _: fn() -> MapEnv = fixtures::injected_env;
+    let _: fn() -> MapEnv = test_support::injected_env;
+    let _: fn(NoOverrides) -> MapEnv = fixtures::injected_env_with;
+    let _: fn(NoOverrides) -> MapEnv = test_support::injected_env_with;
 };
 
 /// Both fixture paths resolve when rstest injects them as parameters.

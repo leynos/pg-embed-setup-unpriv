@@ -1271,3 +1271,15 @@ They use the existing handle singleton.
   environment to compare, and keep their behaviour.
 - **Limit.** A first attempt that fails early records only what it read by
   then. A later difference in an unread variable replays the cached failure.
+
+## Implementation update (2026-12-22): configuration formats in v0.9.1
+
+`pgtestkit` no longer enables a YAML parser, because one cannot be resolved
+reliably on the declared Rust version, so it reads no YAML configuration file
+unless another dependency enables YAML on the shared `ortho_config`. Without
+that, loading refuses a YAML file that 0.9.0 would have reached, including a
+malformed one that 0.9.0 could not have loaded. With `json5` disabled, a JSON
+or JSON5 file that ranks first ends the search without a refusal. `json5` is a
+default feature, and the `yaml` feature remains but is inert. See the
+[users' guide](users-guide.md) and the
+[v0.9.1 upgrade note](v0-9-1-migration-guide.md).

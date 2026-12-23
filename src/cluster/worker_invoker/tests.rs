@@ -158,3 +158,16 @@ fn installing_hook_twice_errors() -> Result<()> {
     drop(drain_hook_install_logs());
     Ok(())
 }
+
+#[test]
+fn the_missing_worker_hint_serves_binary_and_source_installs() {
+    let message = super::missing_worker_error().to_string();
+
+    for expected in [
+        concat!("cargo binstall pgtestkit@", env!("CARGO_PKG_VERSION")),
+        "cargo install --path . --bin pg_worker",
+        "PG_EMBEDDED_WORKER",
+    ] {
+        assert!(message.contains(expected), "missing {expected}: {message}");
+    }
+}

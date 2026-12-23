@@ -219,11 +219,13 @@ above the default per-test budget.
 `src/fixtures.rs` is the documented, supported home of the `rstest` fixtures
 (`test_cluster`, `shared_test_cluster`, `shared_test_cluster_handle`) and the
 shared-cluster helpers (`shared_cluster`, `shared_cluster_handle`,
-`shared_cluster_handle_with`). It re-exports each item from `test_support`, so
-the two paths name the same type. Add a new supported fixture here and in
-`test_support`, and pin it in the compile-time coercion block in
-`tests/test_cluster_fixture/unit_tests.rs`, so a dropped re-export fails the
-build.
+`shared_cluster_handle_with`, `shared_cluster_handle_in`,
+`shared_cluster_handle_with_config_in`) and the environment builders
+(`injected_env`, `injected_env_with`). It re-exports each item from
+`test_support`, so the two paths name the same type. Add a new supported
+fixture here and in `test_support`, and pin it in the compile-time coercion
+block in `tests/test_cluster_fixture/unit_tests.rs`, so a dropped re-export
+fails the build.
 
 `test_support` stays `#[doc(hidden)]` because it also holds the crate's own
 test plumbing — the `install_run_root_operation_hook` machinery,
@@ -692,9 +694,9 @@ Table: How each kind of example is tested.
 | Language     | Contract                                                                                        | Run by           |
 | ------------ | ----------------------------------------------------------------------------------------------- | ---------------- |
 | `rust`       | Compiled as a doctest through `documentation_doctests` in `src/lib.rs`; pure examples also run. | `make test-doc`  |
-| `toml`       | Each dependency and version is compared with `Cargo.toml`, and each feature must exist.         | `make test`      |
+| `toml`       | Dependencies, versions and features match `Cargo.toml`; the worker configuration is checked.    | `make test`      |
 | `sh`, `bash` | Compared with the expected command, or exercised by a named test; `PG_*` names must be read.    | `make test`      |
-| `yaml`       | Runs the real setup binary name, with variables the crate reads and matching cache settings.    | `make test`      |
+| `yaml`       | The cache recipe runs the real setup binary with matching settings; the worker step is checked. | `make test`      |
 | `text`       | Reproduced by running the setup binary (`tests/documentation_migration_errors.rs`).             | `make test`      |
 | `gherkin`    | Must match the feature file used by the guide’s scenario macro.                                 | `make test`      |
 | `mermaid`    | Must carry `accTitle` and `accDescr`; rendered by `make nixie`.                                 | `make nixie`, CI |
@@ -706,6 +708,13 @@ both shell fences by identifier. The recipe checks validate literal exports and
 parse the two CI steps with the `serde-saphyr` dev-dependency, so the YAML
 parser is test tooling rather than an `ortho_config` feature. Each step must
 supply the same cache and version settings.
+
+The worker examples have their own checks. `guide-worker-export` and
+`guide-worker-sudo` are compared with the expected commands.
+`guide-worker-cargo-config` and `guide-worker-ci-step` must give
+`PG_EMBEDDED_WORKER` as an absolute path whose file name is `pg_worker`. The CI
+example must be a single step that runs `cargo nextest run` and sets the
+variable in its `env`.
 
 When adding an example, follow these rules.
 
@@ -756,6 +765,11 @@ Pushing a tag that starts with `v` triggers `.github/workflows/release.yml`,
 and nothing else does: the workflow has no `workflow_dispatch` and no
 `workflow_call`. One run publishes the crate to crates.io through Trusted
 Publishing and publishes a GitHub release that carries the binary archives.
+Before a release, compare the public API with the previous one, using
+`cargo public-api` over rustdoc JSON, as
+[Finding removed public items](releasing.md#finding-removed-public-items)
+describes.
+
 [The releasing guide](releasing.md) gives the procedure and the settings an
 owner must make, and
 [ADR 007](adrs/adr-0007-publish-through-trusted-publishing.md) records the

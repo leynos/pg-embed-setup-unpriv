@@ -26,6 +26,8 @@ mod scenario;
 mod serial;
 #[path = "support/skip.rs"]
 mod skip;
+#[path = "database_lifecycle/template_error_source.rs"]
+mod template_error_source;
 
 use database_lifecycle_helpers::{
     DatabaseWorld,
