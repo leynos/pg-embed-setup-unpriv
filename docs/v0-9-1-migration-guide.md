@@ -63,11 +63,14 @@ TOML is always enabled, because `ortho_config` 0.12.0 requires it.
 ## 3. Delete a stale installation directory
 
 Releases 0.4.0 to 0.6.3 could write PostgreSQL trees without
-`share/timezone/UTC` or `Etc/UTC`. A stale binary cache entry is now repaired
-without any action. An installation directory in that state, with no good cache
-entry to overwrite it, fails the bootstrap with an error naming it. Deleting
-that directory can destroy data and the only stored copy of a password, so take
-these steps in order:
+`share/timezone/UTC` or `Etc/UTC`. A stale binary cache entry is now skipped
+with a warning and repaired, without any action. An installation directory in
+that state, with no good cache entry to overwrite it, is refused: the bootstrap
+fails with an error naming the directory and listing the precautions below. A
+tree that cannot be read is not called stale; the bootstrap reports the I/O
+error instead, and the remedy is to fix access to it, not to delete it.
+Deleting that directory can destroy data and the only stored copy of a
+password, so take these steps in order:
 
 1. Stop any server running from the directory.
 2. Move out anything worth keeping that is inside it, such as a `PG_DATA_DIR`,
@@ -105,6 +108,10 @@ files load as before.
     [all the steps in section 3](#3-delete-a-stale-installation-directory):
     stop its servers, move retained data out and update its configured path,
     and keep the cluster password, before deleting the directory and retrying.
+- **Error:**
+  `could not check the PostgreSQL installation at <dir>: <error>`
+  - **Fix:** resolve the reported I/O error, for instance the permissions on the
+    directory. The tree has not been judged stale, so do not delete it.
 - **Error:** `is a YAML configuration file, which pgtestkit does not read`
   - **Fix:** rewrite the named file as TOML or JSON5, or remove it if stale.
 - **Error:**

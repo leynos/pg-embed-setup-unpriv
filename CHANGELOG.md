@@ -43,6 +43,9 @@ All notable changes to this crate are recorded here. The format follows
   [v0.9.1 upgrade note](docs/v0-9-1-migration-guide.md#3-delete-a-stale-installation-directory),
   which protects data and the stored password. See
   [binary cache troubleshooting](docs/cache.md#cache-entries-and-stale-time-zone-data).
+- A tree that cannot be read is not treated as stale. An unreadable cache entry
+  is left alone with a warning, and an unreadable installation fails the
+  bootstrap with the I/O error.
 - Copying into the cache or an installation directory replaces a symlink rather
   than writing through it.
 
