@@ -6,7 +6,7 @@
 
 use camino::Utf8Path;
 use color_eyre::eyre::eyre;
-use postgresql_embedded::VersionReq;
+use postgresql_embedded::{Settings, Version, VersionReq};
 use tracing::warn;
 
 use super::installation;
@@ -28,10 +28,12 @@ use crate::{
 pub(super) fn note_rejected_entry(
     config: &BinaryCacheConfig,
     version_req: &VersionReq,
-    cache_hit: bool,
+    settings: &Settings,
     err: BootstrapError,
 ) -> BootstrapError {
-    if cache_hit || err.kind().is_extension() {
+    // With a tree installed, from the cache or otherwise, nothing needed
+    // fetching and the entry is not why the run failed.
+    if err.kind().is_extension() || installation::resolve_installed_dir(settings).is_some() {
         return err;
     }
     let Some(RejectedEntry { path, missing }) = find_rejected_entry(&config.cache_dir, version_req)
@@ -99,6 +101,27 @@ pub(super) fn accept_extracted_tree(installed_dir: &Utf8Path) {
     );
     if let Err(err) = std::fs::write(installed_dir.join(FRESH_EXTRACTION_MARKER), "") {
         warn!(target: LOG_TARGET, error = %err, "failed to record the extraction");
+    }
+}
+
+/// Warns when `chosen` was taken over a newer entry that lacks time zone files.
+pub(super) fn warn_skipped_entry(cache_dir: &Utf8Path, version_req: &VersionReq, chosen: &str) {
+    let Some(RejectedEntry { path, missing }) = find_rejected_entry(cache_dir, version_req) else {
+        return;
+    };
+    let newer = path
+        .file_name()
+        .and_then(|name| Version::parse(name).ok())
+        .zip(Version::parse(chosen).ok())
+        .is_some_and(|(skipped, used)| skipped > used);
+    if newer {
+        warn!(
+            target: LOG_TARGET,
+            path = %path,
+            missing = %missing,
+            used = %chosen,
+            "passing over a newer cached entry that lacks a time zone file"
+        );
     }
 }
 

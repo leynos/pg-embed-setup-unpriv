@@ -106,7 +106,12 @@ pub(super) fn start_postgres(
         .inspect_err(|_| release_owner_watcher(&bootstrap))
         .map_err(|err| cache_integration::note_cached_binaries(cache_hit, &bootstrap, err))
         .map_err(|err| {
-            cache_validation::note_rejected_entry(cache_config, &version_req, cache_hit, err)
+            cache_validation::note_rejected_entry(
+                cache_config,
+                &version_req,
+                &bootstrap.settings,
+                err,
+            )
         })?;
     log_lifecycle_complete(privileges, cache_hit, false);
 
@@ -225,7 +230,7 @@ pub(super) async fn start_postgres_async(
     .await
     .inspect_err(|_| release_owner_watcher(&bootstrap))
     .map_err(|err| {
-        cache_validation::note_rejected_entry(cache_config, &version_req, cache_hit, err)
+        cache_validation::note_rejected_entry(cache_config, &version_req, &bootstrap.settings, err)
     })?;
     log_lifecycle_complete(privileges, cache_hit, true);
     Ok(StartupOutcome { bootstrap })

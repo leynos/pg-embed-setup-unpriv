@@ -1365,9 +1365,9 @@ cargo binstall pgtestkit
 
    Releases before 0.7.0 failed on named time zones with PostgreSQL 18.6.1 and
    later, because their archive dependency dropped the hard-linked time-zone
-   files. 0.7.0 extracts them, and a cache entry that an older release filled
-   is repaired rather than served. A stale installation directory may need
-   deleting by hand; see
+   files. 0.7.0 extracts them. From 0.9.1, a cache entry that an older release
+   filled is repaired rather than served. A stale installation directory may
+   need deleting by hand; see
    [binary cache troubleshooting](cache.md#cache-entries-and-stale-time-zone-data).
 
    Test clusters default `max_connections` to 20 (a `postgres` container

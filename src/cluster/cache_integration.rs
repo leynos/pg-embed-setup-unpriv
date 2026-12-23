@@ -8,7 +8,12 @@ use postgresql_embedded::{Settings, VersionReq};
 use tracing::{debug, info, warn};
 
 use super::{
-    cache_validation::{InstallOrigin, accept_extracted_tree, warn_rejected_entry},
+    cache_validation::{
+        InstallOrigin,
+        accept_extracted_tree,
+        warn_rejected_entry,
+        warn_skipped_entry,
+    },
     installation,
 };
 use crate::{
@@ -169,6 +174,7 @@ pub(super) fn try_use_binary_cache(
         warn_rejected_entry(&config.cache_dir, version_req);
         return false;
     };
+    warn_skipped_entry(&config.cache_dir, version_req, &version);
 
     let Ok(_lock) = CacheLock::acquire_shared(&config.cache_dir, &version) else {
         log_lock_acquisition_failed(&version);

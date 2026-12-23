@@ -2,7 +2,9 @@
 
 use std::{fs, io};
 
-use camino::{Utf8Path, Utf8PathBuf};
+#[cfg(unix)]
+use camino::Utf8Path;
+use camino::Utf8PathBuf;
 use postgresql_embedded::VersionReq;
 use rstest::{fixture, rstest};
 use tempfile::{TempDir, tempdir};
@@ -134,6 +136,40 @@ fn a_symlink_in_the_destination_is_replaced_not_written_through(
     assert!(is_whole(&target));
     let kept = fs::read_to_string(&outside).ok();
     assert_eq!(kept.as_deref(), (!dangling).then_some("keep"));
+}
+
+/// A directory symlink in the destination is replaced by a real directory.
+#[cfg(unix)]
+#[rstest]
+fn a_symlinked_directory_in_the_destination_is_replaced(
+    scratch: io::Result<(TempDir, Utf8PathBuf)>,
+) {
+    let (_temp, root) = scratch.expect("scratch directory");
+    let source = root.join("source");
+    write_tree(&source, WHOLE).expect("write source");
+    let target = root.join("install");
+    fs::create_dir_all(target.join("share")).expect("create share");
+    let outside = root.join("outside");
+    fs::create_dir(&outside).expect("create outside");
+    let zones = target.join("share/timezone");
+    std::os::unix::fs::symlink(&outside, &zones).expect("symlink");
+
+    copy_from_cache(&source, &target).expect("copy");
+
+    assert!(fs::symlink_metadata(&zones).expect("zones").is_dir());
+    assert!(is_whole(&target));
+    assert_eq!(fs::read_dir(&outside).expect("outside").count(), 0);
+}
+
+/// A copied marker could vouch for a repair that was then interrupted.
+#[rstest]
+fn a_copy_never_carries_the_completion_marker(scratch: io::Result<(TempDir, Utf8PathBuf)>) {
+    let (_temp, root) = scratch.expect("scratch directory");
+    write_entry(&root.join("source"), WHOLE).expect("write source");
+
+    copy_from_cache(&root.join("source"), &root.join("copy")).expect("copy");
+
+    assert!(!root.join("copy/.complete").exists());
 }
 
 /// A repair that cannot finish leaves no marker behind to vouch for it.

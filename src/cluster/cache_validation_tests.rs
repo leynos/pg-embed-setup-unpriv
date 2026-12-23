@@ -139,19 +139,25 @@ fn accepting_a_whole_tree_records_nothing(scratch: io::Result<(TempDir, Utf8Path
 /// Without a network the download error alone would not say why the cache was
 /// passed over.
 #[rstest]
-#[case::after_a_miss(false, true)]
-#[case::after_a_hit(true, false)]
+#[case::nothing_installed(false, true)]
+#[case::a_tree_already_installed(true, false)]
 fn a_failed_fetch_names_the_rejected_entry(
     scratch: io::Result<(TempDir, Utf8PathBuf)>,
-    #[case] cache_hit: bool,
+    #[case] installed: bool,
     #[case] named: bool,
 ) {
-    let (_temp, cache) = scratch.expect("scratch directory");
+    let (_temp, root) = scratch.expect("scratch directory");
+    let cache = root.join("cache");
+    let install = root.join("install");
+    if installed {
+        write_tree(&install.join(VERSION), WHOLE).expect("write installation");
+    }
     write_entry(&cache.join(VERSION), &["Etc/UTC"]).expect("write entry");
     let config = BinaryCacheConfig::with_dir(cache.clone());
     let offline = BootstrapError::from(eyre!("failed to resolve github.com"));
 
-    let err = note_rejected_entry(&config, &exact(), cache_hit, offline);
+    let settings = settings_at(&install).settings;
+    let err = note_rejected_entry(&config, &exact(), &settings, offline);
 
     let text = format!("{err:?}");
     assert!(text.contains("failed to resolve github.com"), "{text}");
@@ -210,11 +216,10 @@ fn readers_overlapping_a_repair_never_copy_a_partial_tree(
         for handle in readers {
             let copied = handle.join().expect("reader thread");
             assert_eq!(missing_timezone_file(&copied), None);
-            assert!(
-                copied
-                    .join(format!("bin/tool{}", FILLER_FILES - 1))
-                    .is_file()
-            );
+            for index in 0..FILLER_FILES {
+                let filler = copied.join(format!("bin/tool{index}"));
+                assert!(filler.is_file(), "missing {filler}");
+            }
         }
     });
 }

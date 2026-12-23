@@ -72,7 +72,12 @@ pub(in crate::cluster) fn setup_lifecycle(
     setup_with_privileges(privileges, runtime, &mut bootstrap, env_vars)
         .map_err(|err| explain_setup_failure(&bootstrap, err))
         .map_err(|err| {
-            cache_validation::note_rejected_entry(cache_config, &version_req, cache_hit, err)
+            cache_validation::note_rejected_entry(
+                cache_config,
+                &version_req,
+                &bootstrap.settings,
+                err,
+            )
         })?;
     run_post_setup(
         &mut bootstrap,

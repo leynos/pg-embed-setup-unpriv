@@ -8,6 +8,7 @@ use camino::Utf8Path;
 use color_eyre::eyre::Context;
 use tracing::debug;
 
+use super::lookup::COMPLETION_MARKER;
 use crate::error::BootstrapResult;
 
 /// Observability target for cache operations.
@@ -85,8 +86,11 @@ pub(crate) fn copy_dir_recursive(src: &Path, dst: &Path) -> io::Result<()> {
     for dir_entry in fs::read_dir(src)? {
         let entry = dir_entry?;
         // A runtime-preflight pass describes one host's library environment,
-        // so it must not travel through the cache to another host.
-        if entry.file_name() == crate::runtime_check::MARKER_FILE {
+        // so it must not travel through the cache to another host. Only
+        // `populate_cache` may say an entry is complete, and only at the end.
+        if entry.file_name() == crate::runtime_check::MARKER_FILE
+            || entry.file_name() == COMPLETION_MARKER
+        {
             continue;
         }
         let file_type = entry.file_type()?;

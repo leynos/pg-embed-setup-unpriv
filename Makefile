@@ -215,6 +215,7 @@ PGTESTKIT_STALE_CACHE_SEED ?=
 STALE_CACHE_PG ?= 18.7.0
 STALE_CACHE_FETCH = $(CURDIR)/target/stale-cache-seed
 STALE_CACHE_NEXTEST ?= $(CARGO) nextest run
+STALE_CACHE_BIN = $(abspath $(or $(CARGO_TARGET_DIR),target))/debug
 
 test-stale-cache: fetch $(if $(PGTESTKIT_STALE_CACHE_SEED),,stale-cache-seed) ## Start clusters over stale cache entries
 	PGTESTKIT_STALE_CACHE_SEED="$(or $(PGTESTKIT_STALE_CACHE_SEED),$(STALE_CACHE_FETCH)/install/$(STALE_CACHE_PG))" \
@@ -225,8 +226,8 @@ stale-cache-seed: fetch ## Install PostgreSQL for the stale-cache regressions
 	$(CARGO) build --all-features --bins $(BUILD_JOBS)
 	PG_VERSION_REQ="=$(STALE_CACHE_PG)" PG_RUNTIME_DIR="$(STALE_CACHE_FETCH)/install" \
 		PG_DATA_DIR="$(STALE_CACHE_FETCH)/data" PG_BINARY_CACHE_DIR="$(STALE_CACHE_FETCH)/cache" \
-		PG_PASSWORD=postgres PG_EMBEDDED_WORKER="$(CURDIR)/target/debug/pg_worker" \
-		$(CURDIR)/target/debug/pgtestkit
+		PG_PASSWORD=postgres PG_EMBEDDED_WORKER="$(STALE_CACHE_BIN)/pg_worker" \
+		"$(STALE_CACHE_BIN)/pgtestkit"
 
 # nextest cannot run documentation examples, so `make test` above never
 # compiled one: every `# Examples` block in this crate was unchecked prose
