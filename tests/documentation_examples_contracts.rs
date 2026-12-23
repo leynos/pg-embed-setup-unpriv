@@ -221,8 +221,11 @@ fn assert_features_exist(example: &DocumentedExample, entry: &toml::Value) -> Re
     Ok(())
 }
 
-/// The release the format migration guide leads to; the manifest is bumped when
-/// that release is prepared.
+/// The release the rename guide leads to. A published guide keeps its versions
+/// when the manifest moves on.
+const RENAME_MIGRATION_VERSION: &str = "0.9.0";
+
+/// The release the format migration guide leads to.
 const FORMAT_MIGRATION_VERSION: &str = "0.9.1";
 
 /// The version a dependency snippet must state for `name`.
@@ -230,7 +233,14 @@ fn expected_version(example: &DocumentedExample, name: &str) -> Result<String> {
     let is_before = example.id.ends_with("-before");
     let manifest = manifest()?;
     match name {
-        "pgtestkit" if example.id == "migration-format-features-before" => Ok("0.9.0".to_owned()),
+        "pgtestkit"
+            if matches!(
+                example.id.as_str(),
+                "migration-dependency-after" | "migration-format-features-before"
+            ) =>
+        {
+            Ok(RENAME_MIGRATION_VERSION.to_owned())
+        }
         "pgtestkit" if example.id == "migration-format-features-after" => {
             Ok(FORMAT_MIGRATION_VERSION.to_owned())
         }
