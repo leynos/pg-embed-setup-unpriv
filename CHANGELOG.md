@@ -38,8 +38,10 @@ All notable changes to this crate are recorded here. The format follows
   repaired from a fresh copy
   ([#552](https://github.com/leynos/pg-embed-setup-unpriv/issues/552)). An
   installation directory in the same state that no good cache entry overwrites
-  now fails the bootstrap with an error naming it; stop its servers and delete
-  it. See
+  now fails the bootstrap with an error naming it. Before deleting it, follow
+  the
+  [v0.9.1 upgrade note](docs/v0-9-1-migration-guide.md#3-delete-a-stale-installation-directory),
+  which protects data and the stored password. See
   [binary cache troubleshooting](docs/cache.md#cache-entries-and-stale-time-zone-data).
 - Copying into the cache or an installation directory replaces a symlink rather
   than writing through it.
