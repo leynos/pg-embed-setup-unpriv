@@ -165,6 +165,37 @@ fn a_failed_fetch_names_the_rejected_entry(
     assert_eq!(text.contains("share/timezone/UTC"), named, "{text}");
 }
 
+/// Looks the entry up until it hits, and returns the copied tree. A miss after
+/// `repaired` was set is a failure.
+fn read_until_hit(
+    config: &BinaryCacheConfig,
+    root: &Utf8Path,
+    repaired: &AtomicBool,
+) -> Utf8PathBuf {
+    let mut attempt = 0_u32;
+    loop {
+        attempt += 1;
+        // Read first: a miss after the repair finished is a bug.
+        let was_repaired = repaired.load(Ordering::SeqCst);
+        let target = root.join(format!("{attempt}"));
+        if try_use_binary_cache(config, &exact(), &mut settings_at(&target)) {
+            return target.join(VERSION);
+        }
+        assert!(!was_repaired, "the repaired entry was missed");
+        // Paces the polling; the flag decides when to give up.
+        thread::sleep(Duration::from_millis(2));
+    }
+}
+
+/// Asserts that `tree` holds the zone files and every filler file.
+fn assert_whole_copy(tree: &Utf8Path) {
+    assert_eq!(missing_timezone_file(tree), None);
+    for index in 0..FILLER_FILES {
+        let filler = tree.join(format!("bin/tool{index}"));
+        assert!(filler.is_file(), "missing {filler}");
+    }
+}
+
 /// Readers hold the shared lock while they copy, so one that overlaps a repair
 /// either misses or gets the whole tree.
 #[rstest]
@@ -188,20 +219,11 @@ fn readers_overlapping_a_repair_never_copy_a_partial_tree(
             .map(|reader| {
                 let (root_dir, cache_config, is_repaired) = (&root, &config, &repaired);
                 scope.spawn(move || {
-                    let mut attempt = 0_u32;
-                    loop {
-                        attempt += 1;
-                        // Read first: a miss after the repair finished is a bug.
-                        let was_repaired = is_repaired.load(Ordering::SeqCst);
-                        let target = root_dir.join(format!("reader-{reader}-{attempt}"));
-                        let mut bootstrap = settings_at(&target);
-                        if try_use_binary_cache(cache_config, &exact(), &mut bootstrap) {
-                            break target.join(VERSION);
-                        }
-                        assert!(!was_repaired, "the repaired entry was missed");
-                        // Paces the polling; the flag decides when to give up.
-                        thread::sleep(Duration::from_millis(2));
-                    }
+                    read_until_hit(
+                        cache_config,
+                        &root_dir.join(format!("{reader}")),
+                        is_repaired,
+                    )
                 })
             })
             .collect();
@@ -214,12 +236,7 @@ fn readers_overlapping_a_repair_never_copy_a_partial_tree(
         repaired.store(true, Ordering::SeqCst);
 
         for handle in readers {
-            let copied = handle.join().expect("reader thread");
-            assert_eq!(missing_timezone_file(&copied), None);
-            for index in 0..FILLER_FILES {
-                let filler = copied.join(format!("bin/tool{index}"));
-                assert!(filler.is_file(), "missing {filler}");
-            }
+            assert_whole_copy(&handle.join().expect("reader thread"));
         }
     });
 }
