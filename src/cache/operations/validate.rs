@@ -6,6 +6,8 @@
 //! check is what tells the two apart. It applies to a cache entry and to an
 //! installation directory alike.
 
+use std::{fs, io};
+
 use camino::Utf8Path;
 
 /// File recording that this library saw the tree extracted and found it failing
@@ -28,22 +30,41 @@ const SENTINEL_ZONES: [&str; 2] = ["UTC", "Etc/UTC"];
 /// does one recorded in [`FRESH_EXTRACTION_MARKER`]. A dangling symlink counts
 /// as missing.
 ///
+/// # Errors
+///
+/// Fails when the tree cannot be read, for instance for want of permission.
+/// That says nothing about what it holds, so a caller must not treat it as
+/// missing files.
+///
 /// # Examples
 ///
 /// ```ignore
 /// // `share/timezone` holds `Etc/UTC` but no `UTC`.
-/// assert_eq!(missing_timezone_file(stale_tree), Some("UTC"));
+/// assert_eq!(missing_timezone_file(stale_tree)?, Some("UTC"));
 /// // Both names resolve.
-/// assert_eq!(missing_timezone_file(whole_tree), None);
+/// assert_eq!(missing_timezone_file(whole_tree)?, None);
 /// ```
-pub(crate) fn missing_timezone_file(tree: &Utf8Path) -> Option<&'static str> {
+pub(crate) fn missing_timezone_file(tree: &Utf8Path) -> io::Result<Option<&'static str>> {
     let zones = tree.join("share/timezone");
-    if !zones.is_dir() || tree.join(FRESH_EXTRACTION_MARKER).is_file() {
-        return None;
+    let has_zones = find_metadata(&zones)?.is_some_and(|found| found.is_dir());
+    if !has_zones || find_metadata(&tree.join(FRESH_EXTRACTION_MARKER))?.is_some() {
+        return Ok(None);
     }
-    SENTINEL_ZONES
-        .into_iter()
-        .find(|zone| !zones.join(zone).is_file())
+    for zone in SENTINEL_ZONES {
+        if !find_metadata(&zones.join(zone))?.is_some_and(|found| found.is_file()) {
+            return Ok(Some(zone));
+        }
+    }
+    Ok(None)
+}
+
+/// Follows symlinks to `path`, giving `None` only when nothing is there.
+fn find_metadata(path: &Utf8Path) -> io::Result<Option<fs::Metadata>> {
+    match fs::metadata(path) {
+        Ok(found) => Ok(Some(found)),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(err),
+    }
 }
 
 #[cfg(test)]
@@ -69,5 +90,39 @@ pub(crate) mod test_trees {
     pub(crate) fn write_entry(tree: &Utf8Path, zones: &[&str]) -> io::Result<()> {
         write_tree(tree, zones)?;
         fs::write(tree.join(".complete"), "")
+    }
+}
+
+#[cfg(all(test, unix))]
+pub(crate) mod unreadable {
+    //! Makes a tree's zone directory unreadable for as long as a test needs.
+
+    use std::{fs, io, os::unix::fs::PermissionsExt};
+
+    use camino::{Utf8Path, Utf8PathBuf};
+
+    /// A zone directory nothing may search. Dropping it restores access.
+    pub(crate) struct Sealed(Utf8PathBuf);
+
+    impl Sealed {
+        /// Seals `tree`, or returns `None` for a user who can read it anyway.
+        pub(crate) fn zones_of(tree: &Utf8Path) -> io::Result<Option<Self>> {
+            let zones = tree.join("share/timezone");
+            fs::set_permissions(&zones, fs::Permissions::from_mode(0o000))?;
+            let sealed = Self(zones);
+            Ok(fs::metadata(sealed.0.join("UTC"))
+                .is_err()
+                .then_some(sealed))
+        }
+    }
+
+    impl Drop for Sealed {
+        fn drop(&mut self) {
+            // Best effort: a failure shows up as a temporary directory left over.
+            drop(fs::set_permissions(
+                &self.0,
+                fs::Permissions::from_mode(0o755),
+            ));
+        }
     }
 }

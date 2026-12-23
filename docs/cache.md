@@ -244,6 +244,10 @@ The library does not serve a stale entry:
 - If that fetch fails, for instance offline, the error names them too. Restore
   network access, or delete the entry and let a connected run refill it.
 
+A tree that cannot be read, for instance for want of permission, is not called
+stale. Such a cache entry is left alone with a warning, and such an
+installation fails the bootstrap with the underlying error.
+
 A stale installation directory is different, because a server may be running
 from it. A good cache entry copied over it adds the missing files. Without one,
 the bootstrap fails with an error naming the directory. The library neither

@@ -28,6 +28,8 @@ pub use config::{BinaryCacheConfig, resolve_cache_dir, resolve_cache_dir_with_en
 pub use lock::CacheLock;
 #[cfg(test)]
 pub(crate) use operations::test_trees;
+#[cfg(all(test, unix))]
+pub(crate) use operations::unreadable;
 pub use operations::{
     CacheLookupResult,
     check_cache,

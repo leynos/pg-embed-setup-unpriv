@@ -9,6 +9,8 @@ use postgresql_embedded::VersionReq;
 use rstest::{fixture, rstest};
 use tempfile::{TempDir, tempdir};
 
+#[cfg(unix)]
+use super::unreadable::Sealed;
 use super::{
     test_trees::{write_entry, write_tree},
     *,
@@ -47,7 +49,7 @@ fn a_tree_is_judged_by_both_names(
     let (_temp, root) = scratch.expect("scratch directory");
     write_tree(&root, zones).expect("write tree");
 
-    assert_eq!(missing_timezone_file(&root), missing);
+    assert_eq!(missing_timezone_file(&root).expect("readable"), missing);
 }
 
 /// Archives built to use the host's zone database carry no directory.
@@ -55,7 +57,7 @@ fn a_tree_is_judged_by_both_names(
 fn a_tree_without_zone_data_of_its_own_passes(scratch: io::Result<(TempDir, Utf8PathBuf)>) {
     let (_temp, root) = scratch.expect("scratch directory");
 
-    assert_eq!(missing_timezone_file(&root), None);
+    assert_eq!(missing_timezone_file(&root).expect("readable"), None);
 }
 
 #[rstest]
@@ -64,7 +66,7 @@ fn a_tree_recorded_as_freshly_extracted_passes(scratch: io::Result<(TempDir, Utf
     write_tree(&root, &[]).expect("write tree");
     fs::write(root.join(FRESH_EXTRACTION_MARKER), "").expect("write marker");
 
-    assert_eq!(missing_timezone_file(&root), None);
+    assert_eq!(missing_timezone_file(&root).expect("readable"), None);
 }
 
 #[rstest]
@@ -85,6 +87,33 @@ fn a_stale_entry_is_a_miss_for_an_exact_and_a_range_lookup(
     let rejected = find_rejected_entry(&cache, &range).expect("the stale entry");
     assert_eq!(rejected.path, cache.join("18.7.0"));
     assert_eq!(rejected.missing, "UTC");
+}
+
+/// An entry that cannot be read is not served, and not rewritten either.
+#[cfg(unix)]
+#[rstest]
+fn an_unreadable_entry_is_neither_served_nor_repaired(scratch: io::Result<(TempDir, Utf8PathBuf)>) {
+    let (_temp, root) = scratch.expect("scratch directory");
+    let source = root.join("source");
+    write_tree(&source, WHOLE).expect("write source");
+    let cache = root.join("cache");
+    let entry = cache.join("18.7.0");
+    write_entry(&entry, WHOLE).expect("write entry");
+    // Root reads it regardless, which leaves nothing to test.
+    let Some(_sealed) = Sealed::zones_of(&entry).expect("seal the zones") else {
+        return;
+    };
+    let range = VersionReq::parse("^18").expect("valid requirement");
+
+    assert!(matches!(
+        check_cache(&cache, "18.7.0"),
+        CacheLookupResult::Miss
+    ));
+    assert!(find_rejected_entry(&cache, &range).is_none());
+    let err = populate_cache(&source, &cache, "18.7.0").expect_err("an unreadable entry");
+
+    assert!(format!("{err:?}").contains("Permission denied"), "{err:?}");
+    assert!(entry.join(".complete").exists());
 }
 
 #[rstest]

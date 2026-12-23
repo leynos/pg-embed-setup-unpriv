@@ -56,7 +56,9 @@ pub fn populate_cache(
 
     log_populate_start(source, cache_dir, version);
 
-    if let Some(missing) = missing_timezone_file(source) {
+    let source_check = missing_timezone_file(source)
+        .with_context(|| format!("failed to check the time zone files of {source}"))?;
+    if let Some(missing) = source_check {
         return Err(color_eyre::eyre::eyre!(
             "not caching {source}: share/timezone/{missing} is missing"
         )
@@ -65,6 +67,9 @@ pub fn populate_cache(
 
     fs::create_dir_all(&version_dir)
         .with_context(|| format!("failed to create cache directory: {version_dir}"))?;
+    // An entry that cannot be read is not known to need repair.
+    missing_timezone_file(&version_dir)
+        .with_context(|| format!("failed to check the cache entry: {version_dir}"))?;
     // An entry being repaired must not look complete until it is.
     remove_completion_marker(&version_dir)?;
 

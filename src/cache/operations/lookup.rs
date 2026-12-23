@@ -34,7 +34,21 @@ pub enum CacheLookupResult {
 /// A cache entry is complete if the `.complete` marker and `bin/` directory
 /// exist and its time zone files resolve.
 fn is_cache_entry_complete(version_dir: &Utf8Path) -> bool {
-    is_marked_complete(version_dir) && missing_timezone_file(version_dir).is_none()
+    if !is_marked_complete(version_dir) {
+        return false;
+    }
+    match missing_timezone_file(version_dir) {
+        Ok(missing) => missing.is_none(),
+        Err(err) => {
+            warn!(
+                target: LOG_TARGET,
+                path = %version_dir,
+                error = %err,
+                "cannot check a cached entry, leaving it alone"
+            );
+            false
+        }
+    }
 }
 
 /// Returns true if the entry claims to be complete.
@@ -62,7 +76,8 @@ pub(crate) fn find_rejected_entry(
         .filter_map(Result::ok)
         .filter_map(|entry| parse_marked_entry(&entry, version_req))
         .filter_map(|(version, path)| {
-            let missing = missing_timezone_file(&path)?;
+            // An unreadable entry is not known to lack anything.
+            let missing = missing_timezone_file(&path).ok().flatten()?;
             Some((version, RejectedEntry { path, missing }))
         })
         .max_by(|a, b| a.0.cmp(&b.0))
@@ -126,7 +141,6 @@ fn log_cache_miss(version_dir: &Utf8Path, version: &str) {
         version = %version,
         marker_exists = marker.exists(),
         bin_exists = bin_dir.is_dir(),
-        missing_timezone_file = missing_timezone_file(version_dir),
         "cache miss"
     );
 }

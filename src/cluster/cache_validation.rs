@@ -77,7 +77,12 @@ pub(super) fn inspect_install(
     let Some(utf8_dir) = Utf8Path::from_path(&dir) else {
         return Ok(InstallOrigin::Reused);
     };
-    match missing_timezone_file(utf8_dir) {
+    let check = missing_timezone_file(utf8_dir).map_err(|err| {
+        BootstrapError::from(eyre!(
+            "could not check the PostgreSQL installation at {utf8_dir}: {err}"
+        ))
+    })?;
+    match check {
         Some(missing) if !cache_hit => Err(BootstrapError::from(eyre!(
             "the PostgreSQL installation at {utf8_dir} is missing share/timezone/{missing}; stop \
              any server running from it, move out any data directory inside it, keep the password \
@@ -87,11 +92,24 @@ pub(super) fn inspect_install(
     }
 }
 
-/// Accepts a tree this run extracted even though it fails the check, so that an
-/// archive built that way is not rejected, and fetched again, on every run.
-pub(super) fn accept_extracted_tree(installed_dir: &Utf8Path) {
-    let Some(missing) = missing_timezone_file(installed_dir) else {
+/// Accepts the tree this run extracted even if it fails the check, and records
+/// that in it, so that an archive built that way is not rejected, and fetched
+/// again, on every run.
+pub(super) fn accept_extracted_tree(settings: &Settings) {
+    let Some(dir) = installation::resolve_installed_dir(settings) else {
         return;
+    };
+    let Some(installed_dir) = Utf8Path::from_path(&dir) else {
+        return;
+    };
+    let missing = match missing_timezone_file(installed_dir) {
+        Ok(Some(missing)) => missing,
+        Ok(None) => return,
+        Err(err) => {
+            warn!(target: LOG_TARGET, path = %installed_dir, error = %err,
+                "cannot check the extracted archive");
+            return;
+        }
     };
     warn!(
         target: LOG_TARGET,

@@ -15,6 +15,8 @@ use rstest::{fixture, rstest};
 use tempfile::{TempDir, tempdir};
 
 use super::{InstallOrigin, accept_extracted_tree, inspect_install, note_rejected_entry};
+#[cfg(unix)]
+use crate::cache::unreadable::Sealed;
 use crate::{
     ExecutionPrivileges,
     TestBootstrapSettings,
@@ -23,7 +25,11 @@ use crate::{
         missing_timezone_file,
         test_trees::{write_entry, write_tree},
     },
-    cluster::cache_integration::{try_populate_binary_cache, try_use_binary_cache},
+    cluster::{
+        cache_integration::{try_populate_binary_cache, try_use_binary_cache},
+        extension_hook::{PostSetup, populate_cache_on_miss},
+        setup_lock::InstallLock,
+    },
     error::BootstrapError,
     test_support::dummy_settings,
 };
@@ -70,6 +76,28 @@ fn a_stale_installation_is_refused_and_left_alone(scratch: io::Result<(TempDir, 
     assert!(tree.join("share/timezone/Etc/UTC").is_file());
 }
 
+#[cfg(unix)]
+#[rstest]
+fn an_unreadable_installation_is_reported_without_advising_deletion(
+    scratch: io::Result<(TempDir, Utf8PathBuf)>,
+) {
+    let (_temp, root) = scratch.expect("scratch directory");
+    let tree = root.join(VERSION);
+    write_tree(&tree, WHOLE).expect("write tree");
+    // Root reads it regardless, which leaves nothing to test.
+    let Some(_sealed) = Sealed::zones_of(&tree).expect("seal the zones") else {
+        return;
+    };
+
+    let err = inspect_install(&settings_at(&root), false).expect_err("an unreadable tree");
+
+    let text = format!("{err:?}");
+    assert!(text.contains(tree.as_str()), "{text}");
+    assert!(text.contains("Permission denied"), "{text}");
+    assert!(!text.contains("delete"), "{text}");
+    assert!(!text.contains("is missing"), "{text}");
+}
+
 #[rstest]
 #[case::nothing_installed(None, false, InstallOrigin::Extracted)]
 #[case::a_whole_tree(Some(WHOLE), false, InstallOrigin::Reused)]
@@ -99,15 +127,11 @@ fn a_fresh_extraction_is_accepted_and_cached(scratch: io::Result<(TempDir, Utf8P
     write_tree(&tree, &[]).expect("write tree");
     let config = BinaryCacheConfig::with_dir(root.join("cache"));
 
-    try_populate_binary_cache(
-        &config,
-        &settings_at(&install).settings,
-        InstallOrigin::Extracted,
-    );
+    populate_after_miss(&config, &settings_at(&install), InstallOrigin::Extracted);
 
     let mut next = settings_at(&root.join("next"));
     assert!(try_use_binary_cache(&config, &exact(), &mut next));
-    assert_eq!(missing_timezone_file(&tree), None);
+    assert!(matches!(missing_timezone_file(&tree), Ok(None)));
 }
 
 #[rstest]
@@ -117,11 +141,7 @@ fn a_reused_stale_tree_is_neither_accepted_nor_cached(scratch: io::Result<(TempD
     write_tree(&install.join(VERSION), &[]).expect("write tree");
     let config = BinaryCacheConfig::with_dir(root.join("cache"));
 
-    try_populate_binary_cache(
-        &config,
-        &settings_at(&install).settings,
-        InstallOrigin::Reused,
-    );
+    populate_after_miss(&config, &settings_at(&install), InstallOrigin::Reused);
 
     assert!(!root.join("cache").join(VERSION).join(".complete").exists());
 }
@@ -129,11 +149,12 @@ fn a_reused_stale_tree_is_neither_accepted_nor_cached(scratch: io::Result<(TempD
 #[rstest]
 fn accepting_a_whole_tree_records_nothing(scratch: io::Result<(TempDir, Utf8PathBuf)>) {
     let (_temp, root) = scratch.expect("scratch directory");
-    write_tree(&root, WHOLE).expect("write tree");
+    let tree = root.join(VERSION);
+    write_tree(&tree, WHOLE).expect("write tree");
 
-    accept_extracted_tree(&root);
+    accept_extracted_tree(&settings_at(&root).settings);
 
-    assert!(!root.join(crate::cache::FRESH_EXTRACTION_MARKER).exists());
+    assert!(!tree.join(crate::cache::FRESH_EXTRACTION_MARKER).exists());
 }
 
 /// Without a network the download error alone would not say why the cache was
@@ -165,6 +186,21 @@ fn a_failed_fetch_names_the_rejected_entry(
     assert_eq!(text.contains("share/timezone/UTC"), named, "{text}");
 }
 
+/// Runs the post-setup population a lifecycle runs after a cache miss.
+fn populate_after_miss(
+    config: &BinaryCacheConfig,
+    bootstrap: &TestBootstrapSettings,
+    origin: InstallOrigin,
+) {
+    let post = PostSetup {
+        cache_config: config,
+        cache_hit: false,
+        origin,
+        install_lock: InstallLock::Held,
+    };
+    populate_cache_on_miss(post, bootstrap);
+}
+
 /// Looks the entry up until it hits, and returns the copied tree. A miss after
 /// `repaired` was set is a failure.
 fn read_until_hit(
@@ -189,7 +225,7 @@ fn read_until_hit(
 
 /// Asserts that `tree` holds the zone files and every filler file.
 fn assert_whole_copy(tree: &Utf8Path) {
-    assert_eq!(missing_timezone_file(tree), None);
+    assert!(matches!(missing_timezone_file(tree), Ok(None)));
     for index in 0..FILLER_FILES {
         let filler = tree.join(format!("bin/tool{index}"));
         assert!(filler.is_file(), "missing {filler}");
@@ -228,11 +264,7 @@ fn readers_overlapping_a_repair_never_copy_a_partial_tree(
             })
             .collect();
 
-        try_populate_binary_cache(
-            &config,
-            &settings_at(&fresh).settings,
-            InstallOrigin::Reused,
-        );
+        try_populate_binary_cache(&config, &settings_at(&fresh).settings);
         repaired.store(true, Ordering::SeqCst);
 
         for handle in readers {

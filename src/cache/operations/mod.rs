@@ -14,6 +14,8 @@ pub(crate) use lookup::{RejectedEntry, find_rejected_entry};
 pub use populate::{populate_cache, try_populate_cache};
 #[cfg(test)]
 pub(crate) use validate::test_trees;
+#[cfg(all(test, unix))]
+pub(crate) use validate::unreadable;
 pub(crate) use validate::{FRESH_EXTRACTION_MARKER, missing_timezone_file};
 
 #[cfg(test)]
