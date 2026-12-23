@@ -301,6 +301,7 @@ fn find_staging_directory_handles_custom_profile_under_deps() {
 #[derive(Clone, Copy)]
 enum WorkerSourceCase {
     Configured,
+    Nextest,
     Cargo,
     Discovered,
     Missing,
@@ -308,27 +309,45 @@ enum WorkerSourceCase {
 
 #[rstest]
 #[case::configured_wins(WorkerSourceCase::Configured)]
+#[case::nextest_wins(WorkerSourceCase::Nextest)]
 #[case::cargo_wins(WorkerSourceCase::Cargo)]
 #[case::discovery_fallback(WorkerSourceCase::Discovered)]
 #[case::nothing_found(WorkerSourceCase::Missing)]
 fn worker_source_respects_precedence(#[case] scenario: WorkerSourceCase) {
     let configured = matches!(scenario, WorkerSourceCase::Configured)
         .then(|| OsString::from("configured-worker"));
+    let nextest_binary = matches!(
+        scenario,
+        WorkerSourceCase::Configured | WorkerSourceCase::Nextest
+    )
+    .then(|| OsString::from("nextest-worker"));
     let cargo_binary = matches!(
         scenario,
-        WorkerSourceCase::Configured | WorkerSourceCase::Cargo
+        WorkerSourceCase::Configured | WorkerSourceCase::Nextest | WorkerSourceCase::Cargo
     )
     .then(|| OsString::from("cargo-worker"));
     let discovered = (!matches!(scenario, WorkerSourceCase::Missing))
         .then(|| OsString::from("discovered-worker"));
     let expected = match scenario {
         WorkerSourceCase::Configured => Some(OsString::from("configured-worker")),
+        WorkerSourceCase::Nextest => Some(OsString::from("nextest-worker")),
         WorkerSourceCase::Cargo => Some(OsString::from("cargo-worker")),
         WorkerSourceCase::Discovered => Some(OsString::from("discovered-worker")),
         WorkerSourceCase::Missing => None,
     };
-    let selected = select_worker_source(configured, cargo_binary, || discovered);
+    let selected = select_worker_source(configured, nextest_binary, cargo_binary, || discovered);
     assert_eq!(selected, expected);
+}
+
+#[test]
+fn an_invalid_nextest_worker_path_does_not_fall_back_to_cargo_or_discovery() {
+    let selected = select_worker_source(
+        None,
+        Some(OsString::from("/missing/nextest/pg_worker")),
+        Some(OsString::from("/cargo/pg_worker")),
+        || Some(OsString::from("/discovered/pg_worker")),
+    );
+    assert_eq!(selected, Some(OsString::from("/missing/nextest/pg_worker")));
 }
 
 /// A running executable remains usable while a newer copy is staged.

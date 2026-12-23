@@ -15,7 +15,7 @@ use cap_std::{ambient_authority, fs::Dir};
 use color_eyre::eyre::{Context, ContextCompat, Result, ensure};
 use documentation_examples::documented_example;
 use ortho_config::{MapEnv, OrthoConfig};
-use pgtestkit::PgEnvCfg;
+use pgtestkit::{PgEnvCfg, test_support::resolve_test_binary};
 use rstest::{fixture, rstest};
 use tempfile::TempDir;
 
@@ -37,7 +37,9 @@ fn project() -> TempDir {
 
 /// Run the setup binary in `project` with only the given `PG_*` variables.
 fn setup_stderr(project: &Path, variables: &[(&str, &str)]) -> Result<String> {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_pgtestkit"));
+    let binary = resolve_test_binary("pgtestkit", Some(env!("CARGO_BIN_EXE_pgtestkit")))
+        .context("resolve pgtestkit binary")?;
+    let mut command = Command::new(binary);
     command
         .current_dir(project)
         .env_clear()

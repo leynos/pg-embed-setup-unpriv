@@ -77,6 +77,7 @@ SCRIPT_PY_TESTS := scripts/tests/test_cluster_sources_loader_contract.py \
 	scripts/tests/test_release_steps.py \
 	scripts/tests/test_release_workflow_contract.py \
 	scripts/tests/test_runner_placement.py \
+	scripts/tests/test_root_archive_execution.py \
 	scripts/tests/test_rustc_wrapper_contract.py \
 	scripts/tests/test_serial_group_contract.py \
 	scripts/tests/test_serial_group_faults_contract.py \

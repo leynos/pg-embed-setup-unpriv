@@ -84,14 +84,14 @@ fn step_env_rustflags(name: &str) -> Option<String> {
     })
 }
 
-/// Scenario: the root job's direct `cargo build`, which `setup-rust`'s exported `-D warnings` would
-/// otherwise leave without the build standard's flags (Concordat BD-009).
+/// Scenario: the root job's runner-user archive build, which `setup-rust`'s exported `-D warnings`
+/// would otherwise leave without the build standard's flags (Concordat BD-009).
 ///
 /// Invariant: the step assigns the warning policy, the parallel frontend and the mold linker in its
 /// own `env:`, so dropping any of them, or the whole assignment, fails here.
 #[test]
 fn the_root_step_restates_the_build_standard_in_its_environment() {
-    let value = step_env_rustflags("Install cargo-nextest and test (root)")
+    let value = step_env_rustflags("Build and run nextest archives (root)")
         .expect("the root test step must assign RUSTFLAGS in its env");
     let words: Vec<&str> = value.split_whitespace().collect();
     assert!(

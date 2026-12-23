@@ -190,26 +190,44 @@ jobs:
             runner="cargo nextest run"
           fi
           make test-stale-cache PGTESTKIT_STALE_CACHE_SEED="$seed" STALE_CACHE_NEXTEST="$runner"
-      - name: Install cargo-nextest and test (root)
+      - name: Build and run nextest archives (root)
         if: ${{ matrix.privilege == 'root' }}
         env:
           # The toolchain action exports `-D warnings` for the whole job, which
-          # replaces .cargo/config.toml, so the `cargo build` below restates the
-          # build standard's flags. `make test` assigns its own.
+          # replaces .cargo/config.toml, so the runner builds below restate the
+          # build standard's flags. The inherited sccache wrapper stays active
+          # for these runner-user commands, including `make test-doc` at the end.
           RUSTFLAGS: -D warnings -Zthreads=8 -Clink-arg=-fuse-ld=mold
         run: |
-          # A privilege-dropped worker cannot traverse every runner workspace.
-          # Give every test, including those reading the variable directly, an
-          # accessible executable rather than relying on fixture-specific staging.
-          worker_dir="$(mktemp -d /tmp/pg-worker-ci.XXXXXX)"
-          chmod 755 "$worker_dir"
-          trap 'rm -rf "$worker_dir"' EXIT
-          export PG_EMBEDDED_WORKER="$worker_dir/pg_worker"
+          # Archives stay in a private temporary directory. Only the staged
+          # worker needs to be accessible to privilege-dropped tests through a
+          # world-traversable directory.
+          exe_dir="$(mktemp -d /tmp/pg-worker-ci.XXXXXX)"
+          trap 'rm -rf "$exe_dir"' EXIT
+          archive_dir="$(mktemp -d)"
+          trap 'rm -rf "$exe_dir" "$archive_dir"' EXIT
+          chmod 755 "$exe_dir"
+          export PG_EMBEDDED_WORKER="$exe_dir/pg_worker"
 
-          # Root must not use the sccache wrapper setup-rust exports: the
-          # server it talks to belongs to the runner user, so it cannot write
-          # into the target directory root created, and the build fails with
-          # "Permission denied" on its first crate.
+          # Build as the runner user with sccache active, so
+          # root never compiles and never talks to the runner-owned cache.
+          # Nextest 0.9.122 expects Cargo’s legacy build-script output path.
+          export CARGO_UNSTABLE_BUILD_DIR_NEW_LAYOUT=false
+          cargo build --bin pg_worker --all-features
+          install -m 755 "$PWD/target/debug/pg_worker" "$PG_EMBEDDED_WORKER"
+
+          # Archive both shapes `make test` runs, in the same order. The
+          # archives record their build options, so root runs omit them.
+          cargo nextest archive --all-targets --all-features \
+            --archive-file "$archive_dir/all-features.tar.zst"
+          cargo nextest archive --tests --workspace --no-default-features \
+            --features dev-worker --archive-file "$archive_dir/dev-worker.tar.zst"
+
+          # Root must not use the sccache wrapper setup-rust exports: the server
+          # it talks to belongs to the runner user, so it cannot write into the
+          # target directory root created, and a build fails with "Permission
+          # denied" on its first crate. The empty wrapper is kept as a guard at
+          # the sudo boundary even though root only runs archived tests.
           run_as_root() {
             : "${RUSTUP_HOME:=$HOME/.rustup}"
             : "${CARGO_HOME:=$HOME/.cargo}"
@@ -224,9 +242,18 @@ jobs:
               PATH="$CARGO_HOME/bin:$PATH" \
               "$@"
           }
-          run_as_root cargo build --bin pg_worker
-          install -m 755 "$PWD/target/debug/pg_worker" "$PG_EMBEDDED_WORKER"
-          run_as_root make test
+          run_as_root cargo nextest run \
+            --archive-file "$archive_dir/all-features.tar.zst" \
+            --workspace-remap "$PWD"
+          run_as_root cargo nextest run \
+            --archive-file "$archive_dir/dev-worker.tar.zst" \
+            --workspace-remap "$PWD"
+
+          # Nextest does not archive doctests; compile and run them as the
+          # runner user, after the privileged archive runs, with live-database
+          # enforcement preserved.
+          # Make appends the same flags. Avoid a second dependency build.
+          RUSTFLAGS='' PG_EMBED_REQUIRE_LIVE=1 make test-doc
       - name: Report CI telemetry
         if: always()
         uses: leynos/shared-actions/.github/actions/ci-telemetry-finish@46fdc6895e463f3b4eb6f015cdb983ba4b4e705f
