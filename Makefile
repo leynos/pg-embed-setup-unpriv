@@ -3,7 +3,7 @@
 	release-archive lint lint-clippy lint-whitaker fmt \
 	check-fmt markdownlint nixie spelling typecheck test-workflow-contracts \
 	package-crates install-lading publish-check publish-crates \
-	test-release-scripts
+	test-release-scripts test-stale-cache stale-cache-seed
 
 APP ?= pgtestkit
 CARGO ?= cargo
@@ -206,6 +206,28 @@ test: fetch ## Run tests with warnings treated as errors
 	RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }-D warnings $(STANDARD_RUSTFLAGS)" $(CARGO) nextest run --all-targets --all-features $(BUILD_JOBS)
 	RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }-D warnings $(STANDARD_RUSTFLAGS)" $(CARGO) nextest run --tests --workspace --no-default-features --features dev-worker $(BUILD_JOBS)
 	$(MAKE) test-doc
+
+# The stale-cache regressions start real clusters from a tree that already
+# holds PostgreSQL. Name one, such as a complete binary cache entry, in
+# PGTESTKIT_STALE_CACHE_SEED; it is only read. Without one, a release is
+# fetched first, outside any test's time limit.
+PGTESTKIT_STALE_CACHE_SEED ?=
+STALE_CACHE_PG ?= 18.7.0
+STALE_CACHE_FETCH = $(CURDIR)/target/stale-cache-seed
+STALE_CACHE_NEXTEST ?= $(CARGO) nextest run
+STALE_CACHE_BIN = $(abspath $(or $(CARGO_TARGET_DIR),$(CARGO_BUILD_TARGET_DIR),target))/debug
+
+test-stale-cache: fetch $(if $(PGTESTKIT_STALE_CACHE_SEED),,stale-cache-seed) ## Start clusters over stale cache entries
+	PGTESTKIT_STALE_CACHE_SEED="$(or $(PGTESTKIT_STALE_CACHE_SEED),$(STALE_CACHE_FETCH)/install/$(STALE_CACHE_PG))" \
+		$(STALE_CACHE_NEXTEST) --all-targets --all-features --run-ignored ignored-only \
+		-E 'binary(=timezone_regression)' $(BUILD_JOBS)
+
+stale-cache-seed: fetch ## Install PostgreSQL for the stale-cache regressions
+	$(CARGO) build --all-features --bins $(BUILD_JOBS)
+	PG_VERSION_REQ="=$(STALE_CACHE_PG)" PG_RUNTIME_DIR="$(STALE_CACHE_FETCH)/install" \
+		PG_DATA_DIR="$(STALE_CACHE_FETCH)/data" PG_BINARY_CACHE_DIR="$(STALE_CACHE_FETCH)/cache" \
+		PG_PASSWORD=postgres PG_EMBEDDED_WORKER="$(STALE_CACHE_BIN)/pg_worker" \
+		"$(STALE_CACHE_BIN)/pgtestkit"
 
 # nextest cannot run documentation examples, so `make test` above never
 # compiled one: every `# Examples` block in this crate was unchecked prose

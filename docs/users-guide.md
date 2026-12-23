@@ -1365,8 +1365,9 @@ cargo binstall pgtestkit
 
    Releases before 0.7.0 failed on named time zones with PostgreSQL 18.6.1 and
    later, because their archive dependency dropped the hard-linked time-zone
-   files. 0.7.0 extracts them. If named zones still fail, remove a cache entry
-   that an older release filled before retrying; see
+   files. 0.7.0 extracts them. From 0.9.1, a cache entry that an older release
+   filled is repaired rather than served. A stale installation directory may
+   need deleting by hand; see
    [binary cache troubleshooting](cache.md#cache-entries-and-stale-time-zone-data).
 
    Test clusters default `max_connections` to 20 (a `postgres` container
@@ -2149,8 +2150,9 @@ details before sharing it in an issue.
 - **TimeZone errors**: If the selected PostgreSQL release uses host timezone
   data, install the host `tzdata` package when it is missing. For an affected
   archive whose extracted `share/timezone` is incomplete, host `tzdata` cannot
-  restore the missing files. Check the selected version and remove the
-  incomplete cache entry before retrying; see
+  restore the missing files. A stale cache entry is replaced automatically; if
+  an error names a stale installation directory, stop its servers, save any
+  data directory and `.pgpass` password inside it, then delete it. See
   [binary cache troubleshooting](cache.md#cache-entries-and-stale-time-zone-data).
 - **Download rate limits**: `postgresql_embedded` fetches binaries from the
   Theseus GitHub releases. Supply a `GITHUB_TOKEN` environment variable if CI

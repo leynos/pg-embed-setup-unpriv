@@ -8,6 +8,7 @@ use camino::Utf8Path;
 use color_eyre::eyre::Context;
 use tracing::debug;
 
+use super::lookup::COMPLETION_MARKER;
 use crate::error::BootstrapResult;
 
 /// Observability target for cache operations.
@@ -85,8 +86,11 @@ pub(crate) fn copy_dir_recursive(src: &Path, dst: &Path) -> io::Result<()> {
     for dir_entry in fs::read_dir(src)? {
         let entry = dir_entry?;
         // A runtime-preflight pass describes one host's library environment,
-        // so it must not travel through the cache to another host.
-        if entry.file_name() == crate::runtime_check::MARKER_FILE {
+        // so it must not travel through the cache to another host. Only
+        // `populate_cache` may say an entry is complete, and only at the end.
+        if entry.file_name() == crate::runtime_check::MARKER_FILE
+            || entry.file_name() == COMPLETION_MARKER
+        {
             continue;
         }
         let file_type = entry.file_type()?;
@@ -94,6 +98,7 @@ pub(crate) fn copy_dir_recursive(src: &Path, dst: &Path) -> io::Result<()> {
         let dst_path = dst.join(entry.file_name());
 
         if file_type.is_dir() {
+            remove_symlink(&dst_path)?;
             copy_dir_recursive(&src_path, &dst_path)?;
         } else if file_type.is_symlink() {
             copy_symlink(&src_path, &dst_path)?;
@@ -109,12 +114,22 @@ pub(crate) fn copy_dir_recursive(src: &Path, dst: &Path) -> io::Result<()> {
 
 /// Copies a file preserving its permissions, unless `dst` already holds it.
 fn copy_file_with_permissions(src: &Path, dst: &Path) -> io::Result<()> {
+    remove_symlink(dst)?;
     if is_already_installed(src, dst) {
         return Ok(());
     }
     fs::copy(src, dst)?;
     copy_permissions(src, dst);
     Ok(())
+}
+
+/// Removes `path` if it is a symlink, so that a copy replaces the entry itself
+/// instead of writing through it.
+fn remove_symlink(path: &Path) -> io::Result<()> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.file_type().is_symlink() => fs::remove_file(path),
+        _ => Ok(()),
+    }
 }
 
 /// Returns whether `dst` already holds a copy of `src`, judged by size.

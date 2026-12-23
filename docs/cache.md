@@ -62,9 +62,11 @@ failures in CI" gives the full pattern.
 - **`{version}/`**: Version-specific directories holding extracted binaries.
 - **`.complete`**: Marker file indicating a valid, complete cache entry.
 
-A cache entry is valid when both the `.complete` marker and the `bin/`
-subdirectory exist. Incomplete entries (missing marker or binaries) are ignored
-during cache lookups.
+A cache entry is valid when the `.complete` marker and the `bin/` subdirectory
+exist and, if it carries `share/timezone`, both `UTC` and `Etc/UTC` resolve
+there. Other entries are ignored during cache lookups. `populate_cache` removes
+an entry's marker before it writes, and refuses a source that fails the same
+check.
 
 ## Version matching
 
@@ -226,21 +228,37 @@ sequenceDiagram
 
 ## Cache entries and stale time-zone data
 
-A cached entry is selected by version requirement and reused when its
-`.complete` marker and `bin/` directory are present. Releases before 0.7.0 used
-`postgresql_archive` versions that dropped the tar hard links in the `18.6.1`
-and later archives, so an entry they filled on Linux or macOS has no
-`share/timezone/UTC`, and any session that names a zone fails with
-`invalid value for parameter "TimeZone"`. Extraction in 0.7.0 keeps the hard
-links, but it does not repair an entry that already exists. Delete such an
-entry once:
+`pg-embed-setup-unpriv` releases 0.4.0 to 0.6.3 could write a stale entry. Their
+`postgresql_archive` dependency dropped tar hard links, which is how many
+`PostgreSQL` archives on Linux and macOS store most zone names (18.6.1 and
+later, and recent builds of older majors). Such an entry has its `.complete`
+marker and `bin/` directory but no `share/timezone/UTC`, so a session that
+names UTC fails with `invalid value for parameter "TimeZone"`. Releases from
+0.7.0 extract the links, so entries they filled from an empty cache are whole.
 
-```bash
-rm -rf ~/.cache/pg-embedded/binaries/18.6.1
-```
+The library does not serve a stale entry:
 
-The same applies to any other entry at `18.6.1` or later that an older release
-filled. A half-populated directory is ignored rather than served.
+- A lookup skips it, so a version range takes the next good entry.
+- When none is left, the archive is fetched and the entry is repaired under its
+  exclusive lock. A warning names the rejected path and the missing file.
+- If that fetch fails, for instance offline, the error names them too. Restore
+  network access, or delete the entry and let a connected run refill it.
+
+A tree that cannot be read, for instance for want of permission, is not called
+stale. Such a cache entry is left alone with a warning, and such an
+installation fails the bootstrap with the underlying error.
+
+A stale installation directory is different, because a server may be running
+from it. A good cache entry copied over it adds the missing files. Without one,
+the bootstrap fails with an error naming the directory. The library neither
+repairs nor removes it. Before deleting it, stop any server running from it and
+move out any data directory inside it. Its `.pgpass` file may hold the only
+stored password, so keep that password if a cluster still needs it. Then delete
+the directory and retry.
+
+An archive that the current run extracted itself is used even if it fails the
+check, with a warning, so that it is not fetched again on every run. The tree
+records this in a `.pgtestkit-extracted` file.
 
 ## Cache maintenance
 

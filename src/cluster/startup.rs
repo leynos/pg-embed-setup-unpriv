@@ -12,7 +12,9 @@ use tracing::info;
 #[cfg(feature = "async-api")]
 use super::worker_invoker::AsyncInvoker;
 use super::{
+    cache_diagnostics,
     cache_integration,
+    cache_validation,
     extension_hook::{PostSetup, run_post_setup},
     installation,
     setup_lock::{InstallLock, SetupLock},
@@ -86,6 +88,7 @@ pub(super) fn start_postgres(
     // A staged tree (a cache hit or an earlier install) is checked before
     // `initdb` can fail on it; a first download is explained after `Setup`.
     check_staged_executables(&bootstrap)?;
+    let origin = cache_validation::inspect_install(&bootstrap, cache_hit)?;
 
     let context = LifecycleContext {
         runtime,
@@ -93,6 +96,7 @@ pub(super) fn start_postgres(
         post: PostSetup {
             cache_config,
             cache_hit,
+            origin,
             install_lock,
         },
     };
@@ -101,7 +105,15 @@ pub(super) fn start_postgres(
     watch_for_owner_death(&bootstrap);
     invoke_lifecycle_worker(&context, &mut bootstrap)
         .inspect_err(|_| release_owner_watcher(&bootstrap))
-        .map_err(|err| cache_integration::note_cached_binaries(cache_hit, &bootstrap, err))?;
+        .map_err(|err| cache_integration::note_cached_binaries(cache_hit, &bootstrap, err))
+        .map_err(|err| {
+            cache_diagnostics::note_rejected_entry(
+                cache_config,
+                &version_req,
+                &bootstrap.settings,
+                err,
+            )
+        })?;
     log_lifecycle_complete(privileges, cache_hit, false);
 
     Ok(StartupOutcome { bootstrap })
@@ -203,9 +215,11 @@ pub(super) async fn start_postgres_async(
 
     let (_setup, install_lock) = InstallLock::after_cache_lookup(setup, cache_hit, &install_root);
     check_staged_executables_async(&bootstrap).await?;
+    let origin = cache_validation::inspect_install(&bootstrap, cache_hit)?;
     let post = PostSetup {
         cache_config,
         cache_hit,
+        origin,
         install_lock,
     };
     watch_for_owner_death(&bootstrap);
@@ -215,7 +229,10 @@ pub(super) async fn start_postgres_async(
         post,
     ))
     .await
-    .inspect_err(|_| release_owner_watcher(&bootstrap))?;
+    .inspect_err(|_| release_owner_watcher(&bootstrap))
+    .map_err(|err| {
+        cache_diagnostics::note_rejected_entry(cache_config, &version_req, &bootstrap.settings, err)
+    })?;
     log_lifecycle_complete(privileges, cache_hit, true);
     Ok(StartupOutcome { bootstrap })
 }

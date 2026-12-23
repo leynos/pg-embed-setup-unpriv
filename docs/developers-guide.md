@@ -1113,6 +1113,13 @@ extracts hard links, which is why the MSRV is 1.94 and the pin is gone.
 for named zones, so a regression in extraction fails there and not in a
 downstream project.
 
+A cache filled before 0.7.0 is covered separately. `make test-stale-cache`
+installs `PostgreSQL` outside any test's time limit, then starts clusters over
+copies of that tree with the zone names removed. Run it after changing cache
+lookup, population, copying or the startup checks. `make test` does not run it.
+`PGTESTKIT_STALE_CACHE_SEED` names an existing tree instead of fetching one;
+the unprivileged Linux CI leg passes a cache entry its own suite left.
+
 ## Path resolution
 
 `bootstrap()` resolves the installation and data directories once, in
@@ -2052,17 +2059,26 @@ translation boundary.
 
 `src/cluster/extension_hook.rs` owns `run_post_setup` (and its async twin).
 `startup.rs` passes a `LifecycleContext` (runtime, environment, and a
-`PostSetup` carrying the binary-cache configuration and hit flag) through
-`run_lifecycle_steps`, which executes `Setup`, the hook, `Start` and the port
-refresh with a dispatcher closure for the root and unprivileged cases. The hook
-first refreshes the installation directory, then populates the binary cache on
-a miss, then installs. Ordering invariants: the binary cache sees the pristine
-Theseus tree, never extension files; extension files exist before `Start`; the
-CLI setup-only path (`startup_setup_only.rs`) runs the hook without a `Start`.
-The hook checks for a declared request first and returns without recording when
-there is none; otherwise target resolution, lock acquisition and the install
-run in one fallible block per path, whose result passes through one helper that
-records the terminal metric and returns the result unchanged.
+`PostSetup` carrying the binary-cache configuration, hit flag and install
+origin) through `run_lifecycle_steps`, which executes `Setup`, the hook,
+`Start` and the port refresh with a dispatcher closure for the root and
+unprivileged cases. The hook first refreshes the installation directory, then
+populates the binary cache on a miss, then installs. Ordering invariants: the
+binary cache sees the pristine Theseus tree, never extension files; extension
+files exist before `Start`; the CLI setup-only path (`startup_setup_only.rs`)
+runs the hook without a `Start`. The hook checks for a declared request first
+and returns without recording when there is none; otherwise target resolution,
+lock acquisition and the install run in one fallible block per path, whose
+result passes through one helper that records the terminal metric and returns
+the result unchanged.
+
+`src/cache/operations/validate.rs` holds the admission check that lookup,
+population and startup share. `src/cluster/cache_validation.rs` decides what a
+bootstrap does about a failing tree. Before `Setup`, `inspect_install` refuses
+a stale installation or records, as `InstallOrigin`, whether one has to be
+extracted. Only an extracted tree may be accepted and cached despite the check.
+`src/cluster/cache_diagnostics.rs` warns about, and reports, entries passed
+over.
 
 ### Compile target
 
