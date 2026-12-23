@@ -24,8 +24,18 @@ const SENTINEL_ZONES: [&str; 2] = ["UTC", "Etc/UTC"];
 /// Returns the first zone file missing from `tree`, relative to
 /// `share/timezone`, or `None` when the tree is acceptable.
 ///
-/// A tree without `share/timezone` uses the host's zone database and passes. A
-/// dangling symlink counts as missing.
+/// A tree without `share/timezone` uses the host's zone database and passes, as
+/// does one recorded in [`FRESH_EXTRACTION_MARKER`]. A dangling symlink counts
+/// as missing.
+///
+/// # Examples
+///
+/// ```ignore
+/// // `share/timezone` holds `Etc/UTC` but no `UTC`.
+/// assert_eq!(missing_timezone_file(stale_tree), Some("UTC"));
+/// // Both names resolve.
+/// assert_eq!(missing_timezone_file(whole_tree), None);
+/// ```
 pub(crate) fn missing_timezone_file(tree: &Utf8Path) -> Option<&'static str> {
     let zones = tree.join("share/timezone");
     if !zones.is_dir() || tree.join(FRESH_EXTRACTION_MARKER).is_file() {

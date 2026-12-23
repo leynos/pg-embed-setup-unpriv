@@ -246,8 +246,11 @@ The library does not serve a stale entry:
 
 A stale installation directory is different, because a server may be running
 from it. A good cache entry copied over it adds the missing files. Without one,
-the bootstrap fails with an error naming the directory: stop any server running
-from it, delete it and retry. The library neither repairs nor removes it.
+the bootstrap fails with an error naming the directory. The library neither
+repairs nor removes it. Before deleting it, stop any server running from it and
+move out any data directory inside it. Its `.pgpass` file may hold the only
+stored password, so keep that password if a cluster still needs it. Then delete
+the directory and retry.
 
 An archive that the current run extracted itself is used even if it fails the
 check, with a warning, so that it is not fetched again on every run. The tree

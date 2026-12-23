@@ -78,7 +78,8 @@ pub(super) fn inspect_install(
     match missing_timezone_file(utf8_dir) {
         Some(missing) if !cache_hit => Err(BootstrapError::from(eyre!(
             "the PostgreSQL installation at {utf8_dir} is missing share/timezone/{missing}; stop \
-             any server running from it, delete that directory and retry"
+             any server running from it, move out any data directory inside it, keep the password \
+             in its .pgpass file if a cluster still needs it, then delete that directory and retry"
         ))),
         _ => Ok(InstallOrigin::Reused),
     }

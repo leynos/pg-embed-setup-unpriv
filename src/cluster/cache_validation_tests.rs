@@ -64,6 +64,8 @@ fn a_stale_installation_is_refused_and_left_alone(scratch: io::Result<(TempDir, 
     let text = format!("{err:?}");
     assert!(text.contains(tree.as_str()), "{text}");
     assert!(text.contains("share/timezone/UTC"), "{text}");
+    assert!(text.contains("data directory"), "{text}");
+    assert!(text.contains(".pgpass"), "{text}");
     assert!(tree.join("bin/postgres").is_file());
     assert!(tree.join("share/timezone/Etc/UTC").is_file());
 }

@@ -186,6 +186,23 @@ pub(super) fn try_use_binary_cache(
     }
 }
 
+/// Returns whether the cache already holds a usable entry for `version`.
+fn is_cached(config: &BinaryCacheConfig, version: &str) -> bool {
+    matches!(
+        check_cache(&config.cache_dir, version),
+        CacheLookupResult::Hit { .. }
+    )
+}
+
+/// Accepts the tree as it is when this run extracted it.
+fn record_extraction(installed_dir: &std::path::Path, origin: InstallOrigin) {
+    if origin == InstallOrigin::Extracted
+        && let Some(dir) = Utf8Path::from_path(installed_dir)
+    {
+        accept_extracted_tree(dir);
+    }
+}
+
 /// Finds the installed version directory and the version it holds.
 fn locate_installed_version(settings: &Settings) -> Option<(std::path::PathBuf, String)> {
     let Some(installed_dir) = installation::resolve_installed_dir(settings) else {
@@ -220,17 +237,10 @@ pub(super) fn try_populate_binary_cache(
         return;
     };
 
-    if origin == InstallOrigin::Extracted
-        && let Some(dir) = Utf8Path::from_path(&installed_dir)
-    {
-        accept_extracted_tree(dir);
-    }
+    record_extraction(&installed_dir, origin);
 
     // Check if already cached (avoid redundant work)
-    if matches!(
-        check_cache(&config.cache_dir, &version),
-        CacheLookupResult::Hit { .. }
-    ) {
+    if is_cached(config, &version) {
         debug!(
             target: LOG_TARGET,
             version = %version,
@@ -250,10 +260,7 @@ pub(super) fn try_populate_binary_cache(
     };
 
     // Double-check after acquiring lock (another process may have populated)
-    if matches!(
-        check_cache(&config.cache_dir, &version),
-        CacheLookupResult::Hit { .. }
-    ) {
+    if is_cached(config, &version) {
         debug!(
             target: LOG_TARGET,
             version = %version,

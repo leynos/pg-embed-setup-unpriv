@@ -25,6 +25,7 @@ fn scratch() -> io::Result<(TempDir, Utf8PathBuf)> {
 }
 
 /// Returns whether both sentinel zones resolve under `tree`.
+#[cfg(unix)]
 fn is_whole(tree: &Utf8Path) -> bool {
     WHOLE
         .iter()

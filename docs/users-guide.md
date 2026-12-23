@@ -2151,8 +2151,8 @@ details before sharing it in an issue.
   data, install the host `tzdata` package when it is missing. For an affected
   archive whose extracted `share/timezone` is incomplete, host `tzdata` cannot
   restore the missing files. A stale cache entry is replaced automatically; if
-  an error names a stale installation directory, stop its servers and delete
-  it. See
+  an error names a stale installation directory, stop its servers, save any
+  data directory and `.pgpass` password inside it, then delete it. See
   [binary cache troubleshooting](cache.md#cache-entries-and-stale-time-zone-data).
 - **Download rate limits**: `postgresql_embedded` fetches binaries from the
   Theseus GitHub releases. Supply a `GITHUB_TOKEN` environment variable if CI
