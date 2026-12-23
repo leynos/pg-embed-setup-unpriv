@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -82,7 +83,7 @@ def install_stubs(bin_dir: Path) -> None:
         wrapper = (
             "#!/bin/sh\n"
             'exec "$PYTHON_EXECUTABLE" '
-            f'"{script}" "$@"\n'
+            f'{shlex.quote(str(script))} "$@"\n'
         )
         executable.write_text(wrapper, encoding="utf-8")
         executable.chmod(0o755)

@@ -42,11 +42,33 @@ def live_script() -> str:
 
 @pytest.fixture
 def root_result(tmp_path: Path, live_script: str) -> HarnessResult:
-    """Run the permitted script once for each independent boundary assertion."""
+    """Run the permitted script once for each independent boundary assertion.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Isolated checkout for the recording commands and their event log.
+    live_script : str
+        Validated shell script from the root workflow step.
+
+    Returns
+    -------
+    HarnessResult
+        Successful execution with no contract violations in the command log.
+    """
     result = run_root_script(live_script, tmp_path)
     assert result.completed.returncode == 0, result.completed.stderr
     assert not any(record.get("problems") for record in result.commands), result.commands
     return result
+
+
+def test_wrapper_preserves_literal_paths(tmp_path: Path) -> None:
+    """Shell expansion must not change the path to a recording program."""
+    checkout = tmp_path / "runner's $HOME"
+    checkout.mkdir()
+    result = run_root_script("PG_EMBED_REQUIRE_LIVE=1 make test-doc", checkout)
+    assert result.completed.returncode == 0, result.completed.stderr
+    assert [event["args"] for event in result.commands] == [["test-doc"]]
 
 
 def _cargo_commands(result: HarnessResult, args: list[str]) -> list[dict[str, Any]]:
