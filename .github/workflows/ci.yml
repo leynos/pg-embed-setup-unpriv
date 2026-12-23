@@ -183,7 +183,7 @@ jobs:
             exit 1
           fi
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            # setup-rust's exported flags are inherited, to match the coverage build.
+            # The flags setup-rust exported are inherited, to match the coverage build.
             runner="cargo llvm-cov nextest --no-report --workspace"
           else
             export RUSTC_WRAPPER='' RUSTFLAGS="-D warnings -Zthreads=8 -Clink-arg=-fuse-ld=mold"
