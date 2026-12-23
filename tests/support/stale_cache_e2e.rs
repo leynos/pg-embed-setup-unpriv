@@ -132,6 +132,14 @@ fn a_stale_installation_with_no_good_entry_is_refused(
 
     let text = format!("{err:?}");
     ensure!(text.contains(trees.install.as_str()), "{text}");
+    for advice in [
+        "stop any server",
+        "move out any data directory",
+        ".pgpass",
+        "delete that directory",
+    ] {
+        ensure!(text.contains(advice), "no {advice:?} in {text}");
+    }
     ensure!(
         trees.install.join("bin/postgres").is_file(),
         "it was removed"

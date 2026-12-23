@@ -73,3 +73,7 @@ pub(super) fn warn_rejected_entry(cache_dir: &Utf8Path, version_req: &VersionReq
         );
     }
 }
+
+#[cfg(test)]
+#[path = "cache_diagnostics_tests.rs"]
+mod tests;

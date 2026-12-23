@@ -163,8 +163,18 @@ fn a_fresh_extraction_is_accepted_and_cached(scratch: io::Result<(TempDir, Utf8P
     write_tree(&tree, &[]).expect("write tree");
     let config = BinaryCacheConfig::with_dir(root.join("cache"));
 
-    populate_after_miss(&config, &settings_at(&install), InstallOrigin::Extracted);
+    let (logs, ()) = capture_warn_logs(|| {
+        populate_after_miss(&config, &settings_at(&install), InstallOrigin::Extracted);
+    });
 
+    assert!(
+        logs.iter().any(|line| {
+            line.contains("the extracted archive lacks a time zone file")
+                && line.contains(tree.as_str())
+                && line.contains("missing=UTC")
+        }),
+        "{logs:?}"
+    );
     let mut next = settings_at(&root.join("next"));
     assert!(try_use_binary_cache(&config, &exact(), &mut next));
     assert!(matches!(missing_timezone_file(&tree), Ok(None)));
@@ -268,8 +278,8 @@ fn assert_whole_copy(tree: &Utf8Path) {
     }
 }
 
-/// Readers hold the shared lock while they copy, so one that overlaps a repair
-/// either misses or gets the whole tree.
+/// A reader that overlaps a repair misses or gets the whole tree, because the
+/// completion marker goes in last. This does not test the shared lock.
 #[rstest]
 fn readers_overlapping_a_repair_never_copy_a_partial_tree(
     scratch: io::Result<(TempDir, Utf8PathBuf)>,

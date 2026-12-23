@@ -97,7 +97,11 @@ pub(crate) mod test_trees {
 pub(crate) mod unreadable {
     //! Makes a tree's zone directory unreadable for as long as a test needs.
 
-    use std::{fs, io, os::unix::fs::PermissionsExt};
+    use std::{
+        fs,
+        io::{self, Write as _},
+        os::unix::fs::PermissionsExt,
+    };
 
     use camino::{Utf8Path, Utf8PathBuf};
 
@@ -105,14 +109,20 @@ pub(crate) mod unreadable {
     pub(crate) struct Sealed(Utf8PathBuf);
 
     impl Sealed {
-        /// Seals `tree`, or returns `None` for a user who can read it anyway.
+        /// Seals `tree`, or returns `None`, saying that the test is skipped, for
+        /// a user who can read it anyway.
         pub(crate) fn zones_of(tree: &Utf8Path) -> io::Result<Option<Self>> {
             let zones = tree.join("share/timezone");
             fs::set_permissions(&zones, fs::Permissions::from_mode(0o000))?;
             let sealed = Self(zones);
-            Ok(fs::metadata(sealed.0.join("UTC"))
-                .is_err()
-                .then_some(sealed))
+            if fs::metadata(sealed.0.join("UTC")).is_err() {
+                return Ok(Some(sealed));
+            }
+            writeln!(
+                io::stderr(),
+                "skipping the unreadable-tree test: this user can read a mode 000 directory"
+            )?;
+            Ok(None)
         }
     }
 
