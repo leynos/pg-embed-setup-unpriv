@@ -3,7 +3,12 @@
 All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased
+## 0.9.1
+
+A compatibility release for `pgtestkit`. A project that loads YAML
+configuration, sets `default-features = false`, or keeps an old installation
+directory should read the [v0.9.1 upgrade note](docs/v0-9-1-migration-guide.md)
+first.
 
 ### Configuration formats
 

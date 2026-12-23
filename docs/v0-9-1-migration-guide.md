@@ -69,8 +69,9 @@ that state, with no good cache entry to overwrite it, is refused: the bootstrap
 fails with an error naming the directory and listing the precautions below. A
 tree that cannot be read is not called stale; the bootstrap reports the I/O
 error instead, and the remedy is to fix access to it, not to delete it.
-Deleting that directory can destroy data and the only stored copy of a
-password, so take these steps in order:
+
+Deleting a stale installation directory can destroy data and the only stored
+copy of a password, so take these steps in order:
 
 1. Stop any server running from the directory.
 2. Move out anything worth keeping that is inside it, such as a `PG_DATA_DIR`,
