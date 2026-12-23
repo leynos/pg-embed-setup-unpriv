@@ -49,6 +49,7 @@
 
 #[cfg(feature = "async-api")]
 mod async_api;
+mod cache_diagnostics;
 mod cache_integration;
 mod cache_validation;
 mod cleanup;

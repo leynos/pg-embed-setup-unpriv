@@ -2077,6 +2077,8 @@ population and startup share. `src/cluster/cache_validation.rs` decides what a
 bootstrap does about a failing tree. Before `Setup`, `inspect_install` refuses
 a stale installation or records, as `InstallOrigin`, whether one has to be
 extracted. Only an extracted tree may be accepted and cached despite the check.
+`src/cluster/cache_diagnostics.rs` warns about, and reports, entries passed
+over.
 
 ### Compile target
 

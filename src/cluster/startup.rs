@@ -12,6 +12,7 @@ use tracing::info;
 #[cfg(feature = "async-api")]
 use super::worker_invoker::AsyncInvoker;
 use super::{
+    cache_diagnostics,
     cache_integration,
     cache_validation,
     extension_hook::{PostSetup, run_post_setup},
@@ -106,7 +107,7 @@ pub(super) fn start_postgres(
         .inspect_err(|_| release_owner_watcher(&bootstrap))
         .map_err(|err| cache_integration::note_cached_binaries(cache_hit, &bootstrap, err))
         .map_err(|err| {
-            cache_validation::note_rejected_entry(
+            cache_diagnostics::note_rejected_entry(
                 cache_config,
                 &version_req,
                 &bootstrap.settings,
@@ -230,7 +231,7 @@ pub(super) async fn start_postgres_async(
     .await
     .inspect_err(|_| release_owner_watcher(&bootstrap))
     .map_err(|err| {
-        cache_validation::note_rejected_entry(cache_config, &version_req, &bootstrap.settings, err)
+        cache_diagnostics::note_rejected_entry(cache_config, &version_req, &bootstrap.settings, err)
     })?;
     log_lifecycle_complete(privileges, cache_hit, true);
     Ok(StartupOutcome { bootstrap })

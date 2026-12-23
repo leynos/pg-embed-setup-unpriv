@@ -215,7 +215,7 @@ PGTESTKIT_STALE_CACHE_SEED ?=
 STALE_CACHE_PG ?= 18.7.0
 STALE_CACHE_FETCH = $(CURDIR)/target/stale-cache-seed
 STALE_CACHE_NEXTEST ?= $(CARGO) nextest run
-STALE_CACHE_BIN = $(abspath $(or $(CARGO_TARGET_DIR),target))/debug
+STALE_CACHE_BIN = $(abspath $(or $(CARGO_TARGET_DIR),$(CARGO_BUILD_TARGET_DIR),target))/debug
 
 test-stale-cache: fetch $(if $(PGTESTKIT_STALE_CACHE_SEED),,stale-cache-seed) ## Start clusters over stale cache entries
 	PGTESTKIT_STALE_CACHE_SEED="$(or $(PGTESTKIT_STALE_CACHE_SEED),$(STALE_CACHE_FETCH)/install/$(STALE_CACHE_PG))" \

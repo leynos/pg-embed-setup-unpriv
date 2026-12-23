@@ -77,7 +77,17 @@ pub(crate) fn find_rejected_entry(
         .filter_map(|entry| parse_marked_entry(&entry, version_req))
         .filter_map(|(version, path)| {
             // An unreadable entry is not known to lack anything.
-            let missing = missing_timezone_file(&path).ok().flatten()?;
+            let missing = missing_timezone_file(&path)
+                .inspect_err(|err| {
+                    debug!(
+                        target: LOG_TARGET,
+                        path = %path,
+                        error = %err,
+                        "skipping an entry that cannot be checked"
+                    );
+                })
+                .ok()
+                .flatten()?;
             Some((version, RejectedEntry { path, missing }))
         })
         .max_by(|a, b| a.0.cmp(&b.0))

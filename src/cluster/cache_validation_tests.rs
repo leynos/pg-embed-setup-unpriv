@@ -14,7 +14,7 @@ use postgresql_embedded::VersionReq;
 use rstest::{fixture, rstest};
 use tempfile::{TempDir, tempdir};
 
-use super::{InstallOrigin, accept_extracted_tree, inspect_install, note_rejected_entry};
+use super::{InstallOrigin, accept_extracted_tree, inspect_install, record_extracted_tree};
 #[cfg(unix)]
 use crate::cache::unreadable::Sealed;
 use crate::{
@@ -22,16 +22,18 @@ use crate::{
     TestBootstrapSettings,
     cache::{
         BinaryCacheConfig,
+        find_rejected_entry,
         missing_timezone_file,
         test_trees::{write_entry, write_tree},
     },
     cluster::{
+        cache_diagnostics::note_rejected_entry,
         cache_integration::{try_populate_binary_cache, try_use_binary_cache},
         extension_hook::{PostSetup, populate_cache_on_miss},
         setup_lock::InstallLock,
     },
     error::BootstrapError,
-    test_support::dummy_settings,
+    test_support::{capture_warn_logs, dummy_settings, hash_directory},
 };
 
 const WHOLE: &[&str] = &["UTC", "Etc/UTC"];
@@ -74,6 +76,40 @@ fn a_stale_installation_is_refused_and_left_alone(scratch: io::Result<(TempDir, 
     assert!(text.contains(".pgpass"), "{text}");
     assert!(tree.join("bin/postgres").is_file());
     assert!(tree.join("share/timezone/Etc/UTC").is_file());
+}
+
+fn judge(cache: &Utf8Path) { drop(missing_timezone_file(&cache.join(VERSION))); }
+
+fn inspect(cache: &Utf8Path) { drop(inspect_install(&settings_at(cache), false)); }
+
+fn find_rejected(cache: &Utf8Path) { drop(find_rejected_entry(cache, &exact())); }
+
+#[rstest]
+fn a_query_leaves_the_tree_unchanged(
+    scratch: io::Result<(TempDir, Utf8PathBuf)>,
+    #[values(judge, inspect, find_rejected)] query: fn(&Utf8Path),
+    #[values(WHOLE, &["Etc/UTC"])] zones: &[&str],
+) {
+    let (_temp, root) = scratch.expect("scratch directory");
+    write_entry(&root.join(VERSION), zones).expect("write entry");
+    let before = hash_directory(&root).expect("hash the tree");
+
+    query(&root);
+
+    assert_eq!(hash_directory(&root).expect("hash the tree"), before);
+}
+
+#[rstest]
+fn a_note_that_cannot_be_written_only_warns(scratch: io::Result<(TempDir, Utf8PathBuf)>) {
+    let (_temp, root) = scratch.expect("scratch directory");
+
+    let (logs, ()) = capture_warn_logs(|| record_extracted_tree(&root.join("absent")));
+
+    assert!(
+        logs.iter()
+            .any(|line| line.contains("failed to record the extraction")),
+        "{logs:?}"
+    );
 }
 
 #[cfg(unix)]

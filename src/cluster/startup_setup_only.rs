@@ -13,6 +13,7 @@ use super::{
     LifecycleStep,
     PostSetup,
     cache_config_from_bootstrap,
+    cache_diagnostics,
     cache_integration,
     cache_validation,
     invoke_root_operation,
@@ -72,7 +73,7 @@ pub(in crate::cluster) fn setup_lifecycle(
     setup_with_privileges(privileges, runtime, &mut bootstrap, env_vars)
         .map_err(|err| explain_setup_failure(&bootstrap, err))
         .map_err(|err| {
-            cache_validation::note_rejected_entry(
+            cache_diagnostics::note_rejected_entry(
                 cache_config,
                 &version_req,
                 &bootstrap.settings,

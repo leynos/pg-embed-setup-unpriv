@@ -1,55 +1,21 @@
 //! What a bootstrap does about trees that fail the cache admission check.
 //!
 //! The check itself lives with the cache. This module decides the consequences:
-//! which installations are refused, which fresh extractions are accepted, and
-//! what a failed run says about an entry it passed over.
+//! which installations are refused and which fresh extractions are accepted.
+//! `cache_diagnostics` says what a run reports about an entry it passed over.
 
 use camino::Utf8Path;
 use color_eyre::eyre::eyre;
-use postgresql_embedded::{Settings, Version, VersionReq};
+use postgresql_embedded::Settings;
 use tracing::warn;
 
 use super::installation;
 use crate::{
     TestBootstrapSettings,
-    cache::{
-        BinaryCacheConfig,
-        FRESH_EXTRACTION_MARKER,
-        RejectedEntry,
-        find_rejected_entry,
-        missing_timezone_file,
-    },
+    cache::{FRESH_EXTRACTION_MARKER, missing_timezone_file},
     error::{BootstrapError, BootstrapResult},
     observability::LOG_TARGET,
 };
-
-/// Says which cached entry was passed over when a lifecycle without a cache
-/// hit fails, so that an offline run does not report only a network error.
-pub(super) fn note_rejected_entry(
-    config: &BinaryCacheConfig,
-    version_req: &VersionReq,
-    settings: &Settings,
-    err: BootstrapError,
-) -> BootstrapError {
-    // With a tree installed, from the cache or otherwise, nothing needed
-    // fetching and the entry is not why the run failed.
-    if err.kind().is_extension() || installation::resolve_installed_dir(settings).is_some() {
-        return err;
-    }
-    let Some(RejectedEntry { path, missing }) = find_rejected_entry(&config.cache_dir, version_req)
-    else {
-        return err;
-    };
-    let kind = err.kind();
-    BootstrapError::new(
-        kind,
-        err.into_report().wrap_err(format!(
-            "the cached entry at {path} was rejected because share/timezone/{missing} is missing, \
-             so a fresh copy was needed; restore network access and retry, or delete that \
-             directory and let a connected run refill it"
-        )),
-    )
-}
 
 /// What `Setup` will find in the installation directory.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,14 +68,8 @@ pub(super) fn accept_extracted_tree(settings: &Settings) {
     let Some(installed_dir) = Utf8Path::from_path(&dir) else {
         return;
     };
-    let missing = match missing_timezone_file(installed_dir) {
-        Ok(Some(missing)) => missing,
-        Ok(None) => return,
-        Err(err) => {
-            warn!(target: LOG_TARGET, path = %installed_dir, error = %err,
-                "cannot check the extracted archive");
-            return;
-        }
+    let Some(missing) = extracted_tree_needing_note(installed_dir) else {
+        return;
     };
     warn!(
         target: LOG_TARGET,
@@ -117,41 +77,23 @@ pub(super) fn accept_extracted_tree(settings: &Settings) {
         missing = %missing,
         "the extracted archive lacks a time zone file; using it as it is"
     );
+    record_extracted_tree(installed_dir);
+}
+
+/// Returns the file a freshly extracted tree lacks, when it needs the note.
+fn extracted_tree_needing_note(installed_dir: &Utf8Path) -> Option<&'static str> {
+    missing_timezone_file(installed_dir).unwrap_or_else(|err| {
+        warn!(target: LOG_TARGET, path = %installed_dir, error = %err,
+            "cannot check the extracted archive");
+        None
+    })
+}
+
+/// Writes the note into the tree. Best effort: a note that cannot be written
+/// must not fail a working cluster.
+fn record_extracted_tree(installed_dir: &Utf8Path) {
     if let Err(err) = std::fs::write(installed_dir.join(FRESH_EXTRACTION_MARKER), "") {
         warn!(target: LOG_TARGET, error = %err, "failed to record the extraction");
-    }
-}
-
-/// Warns when `chosen` was taken over a newer entry that lacks time zone files.
-pub(super) fn warn_skipped_entry(cache_dir: &Utf8Path, version_req: &VersionReq, chosen: &str) {
-    let Some(RejectedEntry { path, missing }) = find_rejected_entry(cache_dir, version_req) else {
-        return;
-    };
-    let newer = path
-        .file_name()
-        .and_then(|name| Version::parse(name).ok())
-        .zip(Version::parse(chosen).ok())
-        .is_some_and(|(skipped, used)| skipped > used);
-    if newer {
-        warn!(
-            target: LOG_TARGET,
-            path = %path,
-            missing = %missing,
-            used = %chosen,
-            "passing over a newer cached entry that lacks a time zone file"
-        );
-    }
-}
-
-/// Warns when a matching entry was passed over for lacking time zone files.
-pub(super) fn warn_rejected_entry(cache_dir: &Utf8Path, version_req: &VersionReq) {
-    if let Some(RejectedEntry { path, missing }) = find_rejected_entry(cache_dir, version_req) {
-        warn!(
-            target: LOG_TARGET,
-            path = %path,
-            missing = %missing,
-            "ignoring a cached entry that lacks a time zone file; it will be replaced"
-        );
     }
 }
 

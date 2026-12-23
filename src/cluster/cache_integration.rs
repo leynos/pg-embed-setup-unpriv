@@ -8,7 +8,7 @@ use postgresql_embedded::{Settings, VersionReq};
 use tracing::{debug, info, warn};
 
 use super::{
-    cache_validation::{warn_rejected_entry, warn_skipped_entry},
+    cache_diagnostics::{warn_rejected_entry, warn_skipped_entry},
     installation,
 };
 use crate::{
