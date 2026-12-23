@@ -1,7 +1,11 @@
 //! Tests for runtime test-binary resolution.
+//!
+//! Exercise the resolver with synthetic Cargo and nextest environments so
+//! tests can check precedence without touching process-wide variables.
 
 use std::{collections::HashMap, ffi::OsString};
 
+use proptest::{option, prop_assert_eq, proptest};
 use rstest::rstest;
 
 use super::{is_nextest_with, resolve_with};
@@ -96,4 +100,33 @@ fn an_invalid_nextest_path_is_returned_for_the_caller_to_validate() {
         resolve_with("pgtestkit", Some("/compile/pgtestkit"), &env),
         Some(OsString::from("/missing/pgtestkit"))
     );
+}
+
+proptest! {
+    #[test]
+    fn nextest_never_falls_back_to_the_build_tree(
+        marker in option::of("[01]?"),
+        nextest in option::of("(/archive/[a-z]+)?"),
+        cargo in option::of("(/runtime/[a-z]+)?"),
+        compile in option::of("(/build/[a-z]+)?"),
+    ) {
+        let env = |key: &str| match key {
+            "NEXTEST" => marker.as_ref(),
+            "NEXTEST_BIN_EXE_pgtestkit" => nextest.as_ref(),
+            "CARGO_BIN_EXE_pgtestkit" => cargo.as_ref(),
+            _ => None,
+        }.map(OsString::from);
+
+        // Only ordinary Cargo runs may consult the two build-tree sources.
+        let candidates = if marker.as_deref().is_none_or(str::is_empty) {
+            [nextest.as_ref(), cargo.as_ref(), compile.as_ref()]
+        } else {
+            [nextest.as_ref(), None, None]
+        };
+        let expected = candidates.into_iter().flatten().find(|s| !s.is_empty());
+        prop_assert_eq!(
+            resolve_with("pgtestkit", compile.as_deref(), &env),
+            expected.map(OsString::from)
+        );
+    }
 }
