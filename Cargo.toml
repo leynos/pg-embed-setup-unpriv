@@ -14,6 +14,25 @@ pkg-url = "{ repo }/releases/download/v{ version }/{ name }-{ target }-v{ versio
 bin-dir = "{ name }-{ target }-v{ version }/{ bin }{ binary-ext }"
 pkg-fmt = "tgz"
 
+# What the fresh-consumer check builds: this package as a new resolver-2
+# workspace would resolve it, at `rust-version`. A feature that enables an
+# optional dependency must be checked here or listed as internal.
+[package.metadata.df12.consumer]
+canary = "consumer/canary.rs"
+run = false
+no-default-features = true
+feature-sets = [
+    { name = "diesel", features = ["diesel-support"] },
+    { name = "async", features = ["async-api"] },
+    { name = "toml", features = ["toml"] },
+    { name = "yaml", features = ["yaml"] },
+]
+internal-features = [
+    { name = "cluster-unit-tests", reason = "the crate's own test hooks" },
+    { name = "dev-worker", reason = "builds a helper binary for the crate's tests" },
+    { name = "loom-tests", reason = "model checking of the crate itself" },
+]
+
 [lib]
 name = "pgtestkit"
 path = "src/lib.rs"
