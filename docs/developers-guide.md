@@ -2469,8 +2469,14 @@ CI builds with this repository's lockfile, which a consumer does not inherit.
 The `Fresh consumer` workflow therefore builds the packaged crate in a new
 resolver-2 workspace at `rust-version`, using the shared
 [`fresh-consumer`](https://github.com/leynos/shared-actions/tree/main/.github/actions/fresh-consumer)
-action. It runs on pull requests and weekly; the weekly run also checks the
-latest release on crates.io.
+action. It runs on pull requests, except documentation-only ones, and weekly.
+The weekly run also checks the latest release on crates.io: that release is
+only warned of until one carries the declaration below, and is then checked in
+full with no change to the workflow.
+
+The check is not required. If it is made required, replace the workflow's
+`paths-ignore` filter with a job-level condition, because a required check that
+never starts blocks the pull request.
 
 `[package.metadata.df12.consumer]` in `Cargo.toml` declares what is built, and
 `consumer/canary.rs` is the program built against the crate. The canary is not

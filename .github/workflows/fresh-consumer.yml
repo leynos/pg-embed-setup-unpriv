@@ -5,9 +5,14 @@
 name: Fresh consumer
 
 'on':
-  # No `paths` filter: in a pull request the action decides for itself whether
-  # anything it reads has changed, so the job always reports.
+  # A documentation-only pull request cannot change what a consumer builds, so
+  # it starts no run. If this check is ever made required, replace the filter
+  # with a job-level condition: a required check that never starts blocks the
+  # pull request.
   pull_request:
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
   schedule:
     # Weekly: a dependency's release can break a consumer with no change here.
     - cron: '17 5 * * 1'
@@ -33,7 +38,9 @@ jobs:
         with:
           report-path: ${{ runner.temp }}/fresh-consumer.json
 
-  # What is on crates.io now. A release with no declaration is only warned of.
+  # What is on crates.io now. The declaration is read from the published
+  # manifest: a release without one is only warned of, and the first release
+  # that carries one is checked, and fails the job, with no change here.
   published:
     name: Fresh consumer (published release)
     if: github.event_name != 'pull_request'
