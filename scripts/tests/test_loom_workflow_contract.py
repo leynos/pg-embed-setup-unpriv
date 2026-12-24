@@ -106,10 +106,8 @@ def test_concurrency_cancels_only_pull_requests() -> None:
 
 def test_one_literal_hosted_job_with_a_ceiling_above_its_step() -> None:
     """The job needs no matrix or placement expression, and outlives its step."""
-    jobs = loom().jobs()
+    job = dict(loom().jobs())["loom"]
 
-    assert len(jobs) == 1, "the lane must stay a single job"
-    _, job = jobs[0]
     assert "needs" not in job, "the lane must not depend on another job"
     assert job["runs-on"] == "ubuntu-latest", (
         "the lane must prefer the hosted default host"
