@@ -1,0 +1,72 @@
+# Build the published crate the way a new resolver-2 workspace would, at its
+# declared rust-version. The locked builds in CI cannot show this, because a
+# consumer does not inherit this repository's lockfile. What is built is
+# declared in `[package.metadata.df12.consumer]` in Cargo.toml.
+name: Fresh consumer
+
+'on':
+  # No `paths` filter: in a pull request the action decides for itself whether
+  # anything it reads has changed, so the job always reports.
+  pull_request:
+  schedule:
+    # Weekly: a dependency's release can break a consumer with no change here.
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  fresh-consumer:
+    name: Fresh consumer (checkout)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: leynos/shared-actions/.github/actions/fresh-consumer@382088a14757f21abecd5e556a203fdaead54f16
+        with:
+          report-path: ${{ runner.temp }}/fresh-consumer.json
+
+  # What is on crates.io now. A release with no declaration is only warned of.
+  published:
+    name: Fresh consumer (published release)
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: leynos/shared-actions/.github/actions/fresh-consumer@382088a14757f21abecd5e556a203fdaead54f16
+        with:
+          source: registry
+          report-path: ${{ runner.temp }}/fresh-consumer.json
+
+  # Raise an issue when a scheduled run fails, and comment on that issue while
+  # it stays open. Only failed runs join the concurrency group: GitHub cancels
+  # an older waiting job, so a passing run could displace the only report.
+  report-failure:
+    needs: [fresh-consumer, published]
+    if: >-
+      ${{ always() && github.event_name == 'schedule'
+      && (contains(needs.*.result, 'failure')
+      || contains(needs.*.result, 'cancelled')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    concurrency:
+      group: report-failure-fresh-consumer
+      cancel-in-progress: false
+    steps:
+      - uses: leynos/shared-actions/.github/actions/report-scheduled-failure@382088a14757f21abecd5e556a203fdaead54f16
+        with:
+          lane: fresh-consumer
+          needs: ${{ toJSON(needs) }}
+          include-cancelled: "true"
