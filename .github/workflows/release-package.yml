@@ -49,14 +49,14 @@ jobs:
       # A tagged run requires the tag to name the manifest's version. A
       # rehearsal has no tag, and still exercises the action.
       - name: Check the manifest version
-        uses: leynos/shared-actions/.github/actions/ensure-cargo-version@46fdc6895e463f3b4eb6f015cdb983ba4b4e705f
+        uses: leynos/shared-actions/.github/actions/ensure-cargo-version@20f4777cfc7619634408ce15b3761ec1f244d7ef
         with:
           manifests: Cargo.toml
           check-tag: ${{ inputs.release-tag != '' }}
       # No `install-mold`: `make package-crates` assigns `RUSTFLAGS`, which
       # displaces the development linker flag, as every release build does.
       - name: Setup Rust
-        uses: leynos/shared-actions/.github/actions/setup-rust@a84a9e93fef3e4698bc736833c0900e52a9fc3a1
+        uses: leynos/shared-actions/.github/actions/setup-rust@20f4777cfc7619634408ce15b3761ec1f244d7ef
       - name: Setup uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         with:
