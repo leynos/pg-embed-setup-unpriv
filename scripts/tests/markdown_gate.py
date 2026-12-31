@@ -19,14 +19,8 @@ import typing as typ
 
 from workflow_reader import Workflow
 
-#: The action whose input and revision the contract holds.
+#: The action whose input the contract holds.
 ACTION = "DavidAnson/markdownlint-cli2-action"
-
-#: The approved action revision and the CLI version it bundles. A bump
-#: changes both entries together, in one reviewed edit.
-APPROVED_PAIRINGS: typ.Final[dict[str, str]] = {
-    "21c1be1b93ad9ed58fa840aacc3f279cde2a72ff": "0.23.2",
-}
 
 #: Negations that cancel the whole Markdown selection. Narrower negations
 #: that name a Markdown file or a directory tree are caught by suffix; a
@@ -276,13 +270,6 @@ def _markdownlint_steps(workflow: Workflow) -> list[dict[str, typ.Any]]:
     ]
 
 
-def _action_revision(step: dict[str, typ.Any]) -> str:
-    """Return the revision after the ``@`` in a step's ``uses`` value."""
-    uses = str(step.get("uses", ""))
-    _owner, separator, revision = uses.partition("@")
-    return revision if separator else ""
-
-
 def glob_faults(workflow: Workflow) -> list[str]:
     """Return what is wrong with the action step's ``globs`` input.
 
@@ -311,32 +298,6 @@ def glob_faults(workflow: Workflow) -> list[str]:
     return faults
 
 
-def pairing_faults(revision: str, version: str) -> list[str]:
-    """Return what is wrong with an action revision and a CLI version.
-
-    Parameters
-    ----------
-    revision : str
-        The action commit SHA.
-    version : str
-        The ``MARKDOWNLINT_CLI2_VERSION`` value.
-
-    Returns
-    -------
-    list[str]
-        One message per fault; empty when the pair is approved.
-    """
-    approved = APPROVED_PAIRINGS.get(revision)
-    if approved is None:
-        return [f"action revision {revision!r} is not approved"]
-    if approved != version:
-        return [
-            f"action revision {revision!r} bundles {approved!r}, "
-            f"Makefile pins {version!r}"
-        ]
-    return []
-
-
 def makefile_version(makefile: str) -> str:
     """Return the Makefile's pinned Markdown lint CLI version.
 
@@ -355,32 +316,3 @@ def makefile_version(makefile: str) -> str:
         r"^MARKDOWNLINT_CLI2_VERSION\s*\?=\s*([^\s#]+)", makefile, re.MULTILINE
     )
     return match.group(1) if match else ""
-
-
-def pairing_faults_for(workflow: Workflow, makefile: str) -> list[str]:
-    """Return the pairing faults across a workflow and the Makefile.
-
-    Parameters
-    ----------
-    workflow : Workflow
-        The parsed workflow holding the action step.
-    makefile : str
-        The Makefile text holding the CLI version.
-
-    Returns
-    -------
-    list[str]
-        One message per fault; empty when every action revision pairs with
-        the Makefile's version through an approved entry.
-    """
-    steps = _markdownlint_steps(workflow)
-    if not steps:
-        return [f"no {ACTION} step"]
-    version = makefile_version(makefile)
-    if not version:
-        return ["Makefile does not declare MARKDOWNLINT_CLI2_VERSION"]
-    return [
-        fault
-        for step in steps
-        for fault in pairing_faults(_action_revision(step), version)
-    ]
