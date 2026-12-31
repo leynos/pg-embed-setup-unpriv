@@ -178,9 +178,6 @@ def _check_order(commands: list[list[str]]) -> None:
     _require(
         _selection(build[2:]), {"--bin=pg_worker", "--all-features"}, "worker selection"
     )
-    layout = ["export", "CARGO_UNSTABLE_BUILD_DIR_NEW_LAYOUT=false"]
-    if commands.index(layout) > commands.index(build):
-        raise ValueError("select the compatible layout before compiling")
     _require(
         commands[-1][-2:],
         ["make", "test-doc"],

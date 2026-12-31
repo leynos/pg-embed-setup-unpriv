@@ -6,7 +6,6 @@ trap 'rm -rf "$exe_dir" "$archive_dir"' EXIT
 chmod 755 "$exe_dir"
 export PG_EMBEDDED_WORKER="$exe_dir/pg_worker"
 
-export CARGO_UNSTABLE_BUILD_DIR_NEW_LAYOUT=false
 cargo build --bin pg_worker --all-features
 install -m 755 "$PWD/target/debug/pg_worker" "$PG_EMBEDDED_WORKER"
 

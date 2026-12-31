@@ -100,7 +100,7 @@ jobs:
         # holding the package-cache lock.
         run: cargo fetch --locked
       - name: Install cargo-nextest
-        run: cargo binstall -y cargo-nextest@0.9.122
+        run: cargo binstall -y cargo-nextest@0.9.150
       # Every cluster lifecycle runs in `pg_worker`, so the unprivileged lane
       # needs the same accessible worker the root lane installs. The step uses
       # the test step's exact RUSTFLAGS, features and rustc, so Cargo compiles
@@ -211,8 +211,6 @@ jobs:
 
           # Build as the runner user with sccache active, so
           # root never compiles and never talks to the runner-owned cache.
-          # Nextest 0.9.122 expects Cargo’s legacy build-script output path.
-          export CARGO_UNSTABLE_BUILD_DIR_NEW_LAYOUT=false
           cargo build --bin pg_worker --all-features
           install -m 755 "$PWD/target/debug/pg_worker" "$PG_EMBEDDED_WORKER"
 
@@ -403,7 +401,7 @@ jobs:
         run: cargo fetch --locked
       - name: Install cargo-nextest
         shell: bash
-        run: cargo binstall -y cargo-nextest@0.9.122
+        run: cargo binstall -y cargo-nextest@0.9.150
       - name: Build binaries
         shell: bash
         run: >-

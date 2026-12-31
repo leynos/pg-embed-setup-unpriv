@@ -3,7 +3,7 @@
 Split from ``timeout_budgets`` so neither outgrows the 400-line limit
 ``AGENTS.md`` sets, and because this is one self-contained translation:
 the grammar and the arithmetic of ``humantime`` 2.3.0, the version
-``cargo-nextest`` 0.9.122 resolves through ``humantime_serde``. The
+``cargo-nextest`` 0.9.150 resolves through ``humantime_serde``. The
 grammar itself lives in ``nextest_duration_grammar``; this module is the
 arithmetic that applies it.
 
