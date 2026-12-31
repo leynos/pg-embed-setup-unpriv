@@ -136,7 +136,6 @@ def test_an_assignment_after_the_command_does_not_count() -> None:
         ("--bin pg_worker", "pg_worker --bin"),
         ('--workspace-remap "$PWD"', '"$PWD" --workspace-remap'),
         ("RUSTFLAGS='' PG_EMBED_REQUIRE_LIVE=1", "PG_EMBED_REQUIRE_LIVE=1"),
-        ("export CARGO_UNSTABLE_BUILD_DIR_NEW_LAYOUT=false", ""),
         ('"$@"', "'$@'"),
         (
             'run_as_root cargo nextest run \\\n'
@@ -186,7 +185,6 @@ def test_an_assignment_after_the_command_does_not_count() -> None:
         "detached-worker-name",
         "detached-workspace",
         "duplicate-doctest-flags",
-        "incompatible-build-layout",
         "literal-forwarded-arguments",
         "privileged-build",
         "privileged-plain-test",

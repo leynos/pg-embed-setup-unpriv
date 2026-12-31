@@ -7,7 +7,7 @@ patterns, the other is the checked arithmetic that applies them. A unit
 spelling or a digit class changes here; a carry or an overflow check
 changes there.
 
-``cargo-nextest`` 0.9.122 resolves ``humantime`` 2.3.0 through
+``cargo-nextest`` 0.9.150 resolves ``humantime`` 2.3.0 through
 ``humantime_serde``, so these are the spellings a nextest configuration
 may use and the only ones it may use.
 """
