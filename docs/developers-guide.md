@@ -614,16 +614,13 @@ positional globs, because the CLI appends configuration globs to command-line
 globs, so a caller glob would widen the set rather than replace it.
 
 The local CLI runs through `npx` and is pinned by `MARKDOWNLINT_CLI2_VERSION`
-in the `Makefile` (currently `0.23.2`), which must equal the version bundled by
-the pinned `DavidAnson/markdownlint-cli2-action` commit in `ci.yml`. Node.js 22
-or later is required. Override `MDLINT` only to run the same pinned version
-through a different runner. `scripts/tests/test_markdown_gate_contract.py`
-checks the pairing, the glob-free invocations, the shared selection and
-membership of `make all`.
-
-When the action commit changes, update its entry in `APPROVED_PAIRINGS` in
-`scripts/tests/markdown_gate.py` and `MARKDOWNLINT_CLI2_VERSION` in the
-`Makefile` together; the contract test fails until both agree.
+in the `Makefile`. Dependabot moves the pinned
+`DavidAnson/markdownlint-cli2-action` commit in `ci.yml` on its own, so the
+local CLI and the one the action bundles may differ by a version for a while;
+the CI result decides. Node.js 22 or later is required. Override `MDLINT` only
+to run the same pinned version through a different runner.
+`scripts/tests/test_markdown_gate_contract.py` checks the full-SHA action pin,
+the glob-free invocations, the shared selection and membership of `make all`.
 
 ### Markdown gate helpers
 
@@ -643,12 +640,6 @@ message names the offending value.
   Markdown file. It never raises a parser exception.
 - `glob_faults(workflow)` takes the parsed workflow and reports any `globs`
   input passed to the action step; the step must pass none.
-- `pairing_faults(revision, version)` takes an action commit SHA and a CLI
-  version and reports a revision absent from `APPROVED_PAIRINGS` or a version
-  that disagrees with its approved entry.
-- `pairing_faults_for(workflow, makefile)` applies that pairing to every
-  action step, using the version `makefile_version(makefile)` reads from
-  `MARKDOWNLINT_CLI2_VERSION`.
 - `makefile_version(makefile)` returns the pinned version, or an empty
   string when the assignment is absent.
 

@@ -10,6 +10,7 @@ so the mutations are what make the contract evidence.
 from __future__ import annotations
 
 import json
+import re
 import typing as typ
 from pathlib import Path
 
@@ -26,8 +27,6 @@ from markdown_gate import (
     _jsonc_to_json,
     config_faults,
     glob_faults,
-    pairing_faults,
-    pairing_faults_for,
 )
 from workflow_reader import Workflow
 
@@ -122,9 +121,6 @@ def parse_ci(text: str) -> Workflow:
 def test_the_reference_inputs_satisfy_the_contract() -> None:
     """The reference fixtures are fault-free, so each mutation isolates one."""
     assert glob_faults(parse_ci(_GOOD_CI)) == [], "the action must pass no globs"
-    assert pairing_faults_for(parse_ci(_GOOD_CI), _GOOD_MAKEFILE) == [], (
-        "the reference action must pair with the pinned CLI"
-    )
     assert prerequisite_faults(_GOOD_MAKEFILE, "all", ["markdownlint"]) == [], (
         "`all` must include `markdownlint`"
     )
@@ -155,24 +151,6 @@ def test_globs_passed_to_the_action_are_reported(old: str, new: str) -> None:
     assert old in _GOOD_CI, f"the mutation target {old!r} must exist"
     assert glob_faults(parse_ci(_GOOD_CI.replace(old, new))), (
         "a non-empty `globs` input must be reported"
-    )
-
-
-@pytest.mark.parametrize(
-    ("revision", "version"),
-    [
-        ("21c1be1b93ad9ed58fa840aacc3f279cde2a72ff", "0.23.1"),
-        ("deadbeef", "0.23.2"),
-        ("", "0.23.2"),
-    ],
-    ids=["version-mismatch", "unapproved-revision", "no-revision"],
-)
-def test_an_unapproved_or_mismatched_pairing_is_refused(
-    revision: str, version: str
-) -> None:
-    """An off-list revision or a mismatched CLI version is reported."""
-    assert pairing_faults(revision, version), (
-        "an off-list or mismatched pairing must be reported"
     )
 
 
@@ -415,7 +393,12 @@ def test_the_repository_holds_the_contract() -> None:
     configuration = (REPOSITORY_ROOT / CONFIG).read_text(encoding="utf-8")
     faults: dict[str, list[str]] = {
         "action globs": glob_faults(workflow),
-        "action/CLI pairing": pairing_faults_for(workflow, makefile),
+        "action pin": [
+            uses
+            for _job, step in workflow.steps()
+            if (uses := str(step.get("uses", ""))).split("@", 1)[0] == ACTION
+            and not re.fullmatch(r"[0-9a-f]{40}", uses.partition("@")[2])
+        ],
         "make all membership": prerequisite_faults(
             makefile, "all", ["markdownlint"]
         ),
