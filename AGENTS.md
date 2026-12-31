@@ -263,10 +263,10 @@ project:
   line: `markdownlint-cli2` appends the configuration globs to caller globs, so
   a caller glob widens the set rather than replacing it.
 - The target runs `markdownlint-cli2` through `npx`, at the version pinned by
-  `MARKDOWNLINT_CLI2_VERSION` in the `Makefile`. That version must match the
-  one bundled by the pinned CI action, and the local runner needs Node.js 22 or
-  later. Override `MDLINT` only to use a different runner for the same pinned
-  version.
+  `MARKDOWNLINT_CLI2_VERSION` in the `Makefile`. It may differ for a while from
+  the version the CI action bundles, and CI's result decides. The local runner
+  needs Node.js 22 or later. Override `MDLINT` only to use a different runner
+  for the same pinned version.
 - Quoted APIs and identifiers retain their upstream spelling. Put Markdown
   quotations in backticks or fenced code blocks where practical, and use only
   narrow exact patterns for source-code machine interfaces.

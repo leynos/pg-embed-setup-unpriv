@@ -396,7 +396,7 @@ def test_the_repository_holds_the_contract() -> None:
         "action pin": [
             uses
             for _job, step in workflow.steps()
-            if (uses := str(step.get("uses", ""))).startswith(f"{ACTION}@")
+            if (uses := str(step.get("uses", ""))).split("@", 1)[0] == ACTION
             and not re.fullmatch(r"[0-9a-f]{40}", uses.partition("@")[2])
         ],
         "make all membership": prerequisite_faults(

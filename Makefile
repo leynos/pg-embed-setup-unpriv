@@ -134,9 +134,9 @@ VERSION_GUARD := $(error VERSION is empty; set [package].version in Cargo.toml o
 endif
 CLIPPY_FLAGS ?= --all-targets --all-features -- -D warnings
 RUSTDOC_FLAGS ?= --cfg docsrs -D warnings
-# The local CLI must stay on the version bundled by the pinned
-# DavidAnson/markdownlint-cli2-action commit in `.github/workflows/ci.yml`.
-# `scripts/tests/test_markdown_gate_contract.py` holds the pairing.
+# The local CLI may differ for a while from the version bundled by the
+# DavidAnson/markdownlint-cli2-action step in `.github/workflows/ci.yml`; CI's
+# result decides.
 MARKDOWNLINT_CLI2_VERSION ?= 0.23.2
 MDLINT ?= npx --yes markdownlint-cli2@$(MARKDOWNLINT_CLI2_VERSION)
 # `make fmt` and `make check-fmt` call mdtablefix directly. `--git` selects the
