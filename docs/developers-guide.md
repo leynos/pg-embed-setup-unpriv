@@ -541,11 +541,10 @@ make lint
    everything the installation did not request and leaving only the aggregate
    suite. An older installer leaves standalone lint libraries beside the suite,
    and rustc then refuses the duplicate lint registration before any consumer
-   source compiles; keep the installer pin at 0.2.12 or later. Key lints include
-   `module_max_lines` (a 400-line cap per module) and
-   `no_expect_outside_tests` (bans `.expect()`/`.unwrap()` outside test-only
-   code). Cognitive complexity is not gated by Clippy, because Clippy's
-   `cognitive_complexity` scores code after macro expansion and counts
+   source compiles. Key lints include `module_max_lines` (a 400-line cap per
+   module) and `no_expect_outside_tests` (bans `.expect()`/`.unwrap()` outside
+   test-only code). Cognitive complexity is not gated by Clippy, because
+   Clippy's `cognitive_complexity` scores code after macro expansion and counts
    branching a macro generated. Whitaker's experimental
    `macro_aware_cognitive_complexity` gates it at `max_complexity = 9`,
    CodeScene's ceiling; `dylint.toml` opts in through the `experimental` key in
@@ -571,36 +570,21 @@ CI installs the pinned `interrogate==1.7.0` uv tool before running
 updating the docstring-coverage policy.
 
 The Whitaker suite itself is installed by the shared `install-whitaker` action,
-pinned to a commit SHA, which resolves a checksum-verified release archive for
-the installer version named by `WHITAKER_INSTALLER_VERSION`, currently
-`0.2.12`. That release prunes staged libraries by file name, which is what makes
-`--all` safe in `lint-whitaker`: everything the installation did not request
-is removed. Do not lower the pin. It also builds the Dylint driver from a
-verified Clippy snapshot (earlier versions clone Clippy's deleted `master`
-branch and fail on a cold build). The action is pinned to a full commit SHA of
-shared-actions, which the Dependabot shared-actions group bumps.
+pinned to a full commit SHA of shared-actions, which the Dependabot
+shared-actions group bumps. The action resolves a checksum-verified release
+archive of `whitaker-installer` at its own default version (0.4.1 at the pinned
+revision); the workflow passes no `installer-version`. It also builds the
+Dylint driver from a verified Clippy snapshot.
 
-Which revisions satisfy the concordat QG-002 rule is the rule's decision: its
-`compliant_install_whitaker_refs` list is derived from reviewed roots, not
-handwritten. `tests/whitaker_install_pin.rs` therefore checks the shape of the
-workflow's pin (a full lowercase SHA on the shared action, one `uses` entry)
-rather than a value or a copy of the rule's list. A value assertion passes for
-exactly one upstream commit and turns red on the next approved bump, and a
-copied list has to be refreshed by hand each time. Parameterized negative cases
-prove a truncated SHA, a branch name and an uppercase SHA are all refused.
-
-The previous inline step fell back to
-`cargo install --locked whitaker-installer`, building the tool from source in
-CI and verifying nothing; the suite still refuses every Cargo route to the
-installer. Note that the installer still resolves the lint suite from the tip
-of the Whitaker repository, so the lints themselves are not yet pinned; a suite
-change can turn this gate red without any commit here. That is what happened
-between 2026-08-19 and 2026-09-04, when the same installer version and
-toolchain built suite commit `b4d3101` instead of `2bc0c3f` and the gate failed
-on every branch. Two issues track closing the gap:
-[whitaker#402][whitaker-suite-pin] asks the installer for a ref or
-suite-version input, and [shared-actions#454][shared-actions-suite-pin] asks
-`install-whitaker` to expose and pass it through.
+Note that the installer still resolves the lint suite from the tip of the
+Whitaker repository, so the lints themselves are not yet pinned; a suite change
+can turn this gate red without any commit here. That is what happened between
+2026-08-19 and 2026-09-04, when the same installer version and toolchain built
+suite commit `b4d3101` instead of `2bc0c3f` and the gate failed on every
+branch. Two issues track closing the gap: [whitaker#402][whitaker-suite-pin]
+asks the installer for a ref or suite-version input, and
+[shared-actions#454][shared-actions-suite-pin] asks `install-whitaker` to
+expose and pass it through.
 
 [whitaker-suite-pin]: https://github.com/leynos/whitaker/issues/402
 [shared-actions-suite-pin]: https://github.com/leynos/shared-actions/issues/454
@@ -2402,11 +2386,11 @@ passes `--all`: installer 0.2.12 or later prunes staged libraries by file name,
 so everything the installation did not request is removed and the staging
 directory holds only the aggregate suite. An older installer leaves standalone
 lint libraries beside the suite, and `--all` then aborts rustc with a duplicate
-lint before any consumer source compiles, so the installer pin must stay at
-0.2.12 or later. `tests/build_standard_contract.rs` reads
-`make -n lint-whitaker` on a Linux and a macOS host for exactly that. In CI,
-the root job's direct `cargo build` assigns the standard's flags in its step
-environment, because `setup-rust` would otherwise export `-D warnings` alone.
+lint before any consumer source compiles. `tests/build_standard_contract.rs`
+reads `make -n lint-whitaker` on a Linux and a macOS host for exactly that. In
+CI, the root job's direct `cargo build` assigns the standard's flags in its
+step environment, because `setup-rust` would otherwise export `-D warnings`
+alone.
 
 ### The development footprint
 
