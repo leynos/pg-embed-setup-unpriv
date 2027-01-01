@@ -61,7 +61,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Rust
-        uses: leynos/shared-actions/.github/actions/setup-rust@20f4777cfc7619634408ce15b3761ec1f244d7ef
+        uses: leynos/shared-actions/.github/actions/setup-rust@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
         with:
           install-mold: 'true'
       - name: Fetch dependencies
@@ -74,7 +74,7 @@ jobs:
           # measurement, so it takes neither the parallel frontend nor the mold linker.
           # Assigning RUSTFLAGS displaces every `rustflags` table in .cargo/config.toml.
           RUSTFLAGS: -D warnings
-        uses: leynos/shared-actions/.github/actions/generate-coverage@20f4777cfc7619634408ce15b3761ec1f244d7ef
+        uses: leynos/shared-actions/.github/actions/generate-coverage@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
         with:
           output-path: lcov.info
           format: lcov
@@ -101,7 +101,7 @@ jobs:
         # `workflow_dispatch`, which can be run from any branch, and an upload
         # from one would be recorded by CodeScene as the trunk's coverage.
         if: ${{ steps.codescene-token.outputs.available == 'true' && github.ref == 'refs/heads/main' }}
-        uses: leynos/shared-actions/.github/actions/upload-codescene-coverage@20f4777cfc7619634408ce15b3761ec1f244d7ef
+        uses: leynos/shared-actions/.github/actions/upload-codescene-coverage@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
         with:
           format: lcov
           # Stated rather than left to the action's default, because the
