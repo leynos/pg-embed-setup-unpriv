@@ -56,17 +56,17 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Start CI telemetry
-        uses: leynos/shared-actions/.github/actions/ci-telemetry-start@20f4777cfc7619634408ce15b3761ec1f244d7ef
+        uses: leynos/shared-actions/.github/actions/ci-telemetry-start@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
       - name: Setup Rust
         id: setup-rust
-        uses: leynos/shared-actions/.github/actions/setup-rust@20f4777cfc7619634408ce15b3761ec1f244d7ef
+        uses: leynos/shared-actions/.github/actions/setup-rust@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
         with:
           install-mold: 'true'
       - name: Install mdtablefix
         # `make check-fmt` runs `mdtablefix --check --git`; 0.6.0 is the
         # first release with `--check` and `--git`.
         if: ${{ matrix.privilege == 'unprivileged' }}
-        uses: leynos/shared-actions/.github/actions/install-mdtablefix@20f4777cfc7619634408ce15b3761ec1f244d7ef
+        uses: leynos/shared-actions/.github/actions/install-mdtablefix@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
         with:
           version: "0.6.1"
 
@@ -140,7 +140,7 @@ jobs:
           # Every cluster test fails rather than skips when the live database
           # is missing; `PG_EMBEDDED_WORKER` comes from the staging step.
           PG_EMBED_REQUIRE_LIVE: 1
-        uses: leynos/shared-actions/.github/actions/generate-coverage@20f4777cfc7619634408ce15b3761ec1f244d7ef
+        uses: leynos/shared-actions/.github/actions/generate-coverage@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
         with:
           output-path: lcov.info
           format: lcov
@@ -254,7 +254,7 @@ jobs:
           RUSTFLAGS='' PG_EMBED_REQUIRE_LIVE=1 make test-doc
       - name: Report CI telemetry
         if: always()
-        uses: leynos/shared-actions/.github/actions/ci-telemetry-finish@20f4777cfc7619634408ce15b3761ec1f244d7ef
+        uses: leynos/shared-actions/.github/actions/ci-telemetry-finish@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
         with:
           sccache-status: ${{ steps.setup-rust.outputs.sccache-status }}
   non-rust-gates:
@@ -301,13 +301,13 @@ jobs:
       - name: Check the CV-005 contracts
         run: make test-workflow-contracts
       - name: Install the YAML lint tools
-        uses: leynos/shared-actions/.github/actions/install-yaml-lint@20f4777cfc7619634408ce15b3761ec1f244d7ef
+        uses: leynos/shared-actions/.github/actions/install-yaml-lint@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
       - name: Lint the YAML and the workflows
         # `make lint` is `lint-clippy lint-whitaker`, which `build-test` runs,
         # plus these two targets.
         run: /usr/bin/make yamllint actionlint
       - name: Install Nixie and Merman
-        uses: leynos/shared-actions/.github/actions/install-nixie@20f4777cfc7619634408ce15b3761ec1f244d7ef
+        uses: leynos/shared-actions/.github/actions/install-nixie@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
         with:
           nixie-version: '1.1.0'
           merman-version: ${{ env.MERMAN_CLI_VERSION }}
@@ -332,7 +332,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Rust
-        uses: leynos/shared-actions/.github/actions/setup-rust@20f4777cfc7619634408ce15b3761ec1f244d7ef
+        uses: leynos/shared-actions/.github/actions/setup-rust@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
         with:
           install-mold: 'true'
       - name: Setup uv
@@ -378,7 +378,7 @@ jobs:
         # that calls unzip, which current windows-latest images do not provide.
         run: choco install unzip -y --no-progress
       - name: Setup Rust
-        uses: leynos/shared-actions/.github/actions/setup-rust@20f4777cfc7619634408ce15b3761ec1f244d7ef
+        uses: leynos/shared-actions/.github/actions/setup-rust@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
         with:
           install-mold: 'true'
       # sccache expands every dependency search path into its rustc command.
@@ -477,7 +477,7 @@ jobs:
         # that calls unzip, which current windows-latest images do not provide.
         run: choco install unzip -y --no-progress
       - name: Setup Rust
-        uses: leynos/shared-actions/.github/actions/setup-rust@20f4777cfc7619634408ce15b3761ec1f244d7ef
+        uses: leynos/shared-actions/.github/actions/setup-rust@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
         with:
           install-mold: 'true'
       # See the Windows test job: sccache exceeds the command limit with the
