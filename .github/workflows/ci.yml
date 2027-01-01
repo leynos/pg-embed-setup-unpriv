@@ -46,7 +46,6 @@ jobs:
       CARGO_TERM_COLOR: always
       BUILD_PROFILE: debug
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      WHITAKER_INSTALLER_VERSION: '0.2.12'
       # Embedded-Postgres tests run slower under cold coverage
       # instrumentation than the default 600s cargo wall-clock cap.
       RUN_RUST_CARGO_WAIT_TIMEOUT: '1800'
@@ -87,9 +86,7 @@ jobs:
       # source in CI and verified nothing.
       - name: Install Whitaker Dylint suite
         if: ${{ matrix.privilege == 'unprivileged' }}
-        uses: leynos/shared-actions/.github/actions/install-whitaker@0eabb6bc07148981de5da395e30cd78d83f5c7c2
-        with:
-          installer-version: ${{ env.WHITAKER_INSTALLER_VERSION }}
+        uses: leynos/shared-actions/.github/actions/install-whitaker@66f936f1cafbddc24cb19587aebdc7f4c8dbd555
       - name: Lint
         if: ${{ matrix.privilege == 'unprivileged' }}
         # `make lint` is these two targets plus `yamllint` and `actionlint`,

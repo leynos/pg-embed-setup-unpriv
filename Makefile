@@ -329,12 +329,12 @@ WHITAKER_CLEAN_ENV = env -u CARGO_ENCODED_RUSTFLAGS \
 	-u CARGO_TARGET_X86_64_APPLE_DARWIN_RUSTFLAGS -u CFLAGS -u LDFLAGS \
 	RUSTFLAGS=
 
-# --all: installer 0.2.12 prunes staged libraries by file name, so every
-# library that the installation did not request is removed and the staging
-# directory holds only the aggregate suite. An earlier installer leaves
-# standalone lint libraries beside the suite, and `--all` then aborts rustc
-# with "duplicate specification of lint" before any consumer source compiles.
-# Keep WHITAKER_INSTALLER_VERSION at 0.2.12 or later.
+# --all: installer 0.2.12 and later prune staged libraries by file name, so
+# every library that the installation did not request is removed and the
+# staging directory holds only the aggregate suite. An earlier installer
+# leaves standalone lint libraries beside the suite, and `--all` then aborts
+# rustc with "duplicate specification of lint" before any consumer source
+# compiles.
 # --fail-on-no-libraries keeps a missing suite from passing as a clean lint.
 #
 # --ignore-rust-version: the Whitaker Dylint driver toolchain predates the
